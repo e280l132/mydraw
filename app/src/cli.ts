@@ -12,6 +12,7 @@ import { CLI_USAGE, CliUsageError, defaultOutput, inputKind, parseCliArgs, type 
 import { APP_VERSION_LABEL } from "../../shared/appVersion";
 import { batchFileStems } from "../../shared/names";
 import { APP_ORIGIN, registerSchemes, serveApp } from "./appProtocol";
+import { renderStencilRequests, setDrawioCacheDir } from "./packs";
 import { registerPdfIpc } from "./pdf";
 import { getStyleLibrary } from "./styles-store";
 
@@ -56,6 +57,10 @@ async function loadRunner(): Promise<BrowserWindow> {
   registerPdfIpc();
   // The renderer's style store asks for user presets on load (none here: temp userData).
   ipcMain.handle("styles:get", () => getStyleLibrary());
+  // draw.io stencil shapes: from the app's cached stencil bundle when there (no download: the CLI stays
+  // offline); otherwise they are drawn as rectangles and reported.
+  setDrawioCacheDir(process.env.MYDRAW_USER_DATA || path.join(app.getPath("appData"), "mydraw"));
+  ipcMain.handle("drawio:stencils", (_e, requests: unknown) => renderStencilRequests(requests, { download: false }));
   // No font store in the CLI (drawings carry their own fonts): the registry asks once at startup.
   ipcMain.handle("fonts:installed", () => []);
   const win = new BrowserWindow({

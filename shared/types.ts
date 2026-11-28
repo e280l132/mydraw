@@ -96,6 +96,8 @@ export interface PackStatus {
   approxMB: number;
   license: string;
   installed: boolean;
+  /** "drawio" = one of draw.io's shape libraries; absent = an official icon package. */
+  source?: "drawio";
 }
 
 export interface SaveStencilPayload {
@@ -261,6 +263,8 @@ export interface MydrawBridge {
   libraryOpenFolder(): Promise<void>;
   libraryChooseFolder(): Promise<string | null>;
   libraryPacks(): Promise<PackStatus[]>;
+  /** Draw draw.io stencil shapes (`shape=mxgraph.*`) of an imported file as SVG; null where it cannot. */
+  drawioStencils(requests: Array<{ style: Record<string, string>; width: number; height: number }>): Promise<Array<string | null>>;
   libraryInstallPacks(ids: string[]): Promise<Array<{ pack: string; ok: boolean; count?: number; error?: string }>>;
   /** Delete an installed icon pack (only folders the downloader created). */
   libraryUninstallPack(id: string): Promise<void>;

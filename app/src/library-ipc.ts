@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { PackStatus, SaveStencilPayload, Settings } from "../../shared/types";
 import { LibraryStore } from "./library";
-import { PACKS, installPacks, installedPacks, uninstallPack } from "./packs";
+import { PACKS, installPacks, installedPacks, renderStencilRequests, setDrawioCacheDir, uninstallPack } from "./packs";
 
 export const LIBRARY_SCHEME = "mdlib";
 
@@ -26,6 +26,7 @@ export function setupLibrary(
   updateSettings: (patch: Partial<Settings>) => void,
 ): LibraryStore {
   const send = (channel: string, payload: unknown) => getWin()?.webContents.send(channel, payload);
+  setDrawioCacheDir(app.getPath("userData"));
   const store = new LibraryStore(
     libraryPathFor(settings),
     (index) => send("library:changed", index),
@@ -121,6 +122,9 @@ export function setupLibrary(
     store.rescan();
   });
 
+  // draw.io stencil shapes of an imported .drawio file (downloads draw.io's stencil bundle once).
+  ipcMain.handle("drawio:stencils", (_e, requests: unknown) => renderStencilRequests(requests, { download: !process.env.MYDRAW_NO_DRAWIO_DOWNLOAD }));
+
   ipcMain.handle("library:packs", (): PackStatus[] => {
     const installed = new Set(installedPacks(store.rootPath));
     return PACKS.map((p) => ({
@@ -130,6 +134,7 @@ export function setupLibrary(
       approxMB: p.approxMB,
       license: p.license,
       installed: installed.has(p.id),
+      ...(p.source ? { source: p.source } : {}),
     }));
   });
   let installing = false;

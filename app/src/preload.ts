@@ -64,6 +64,7 @@ const bridge: MydrawBridge = {
   libraryOpenFolder: () => ipcRenderer.invoke("library:open-folder"),
   libraryChooseFolder: () => ipcRenderer.invoke("library:choose-folder"),
   libraryPacks: () => ipcRenderer.invoke("library:packs"),
+  drawioStencils: (requests) => ipcRenderer.invoke("drawio:stencils", requests),
   libraryInstallPacks: (ids) => ipcRenderer.invoke("library:install-packs", ids),
   libraryUninstallPack: (id) => ipcRenderer.invoke("library:uninstall-pack", id),
   pathForFile: (file) => webUtils.getPathForFile(file),

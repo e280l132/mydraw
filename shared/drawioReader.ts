@@ -1,11 +1,13 @@
 // draw.io (.drawio / mxGraph XML) -> a neutral list of shapes, zones and edges per page, which the
 // renderer turns into Excalidraw elements (web/src/drawioImport.ts). Pure; best effort:
-// - vertices: rectangle (also every unknown stencil shape, reported), ellipse, rhombus -> diamond,
+// - vertices: rectangle, ellipse, rhombus -> diamond; draw.io stencil shapes (mxgraph.*) become SVG
+//   images when `renderStencils` can draw them, else rectangles (reported),
 //   text, image (embedded data URIs only), containers/swimlanes -> zones, mydraw frames -> frames
 // - group cells only offset their children; edge-label cells join their edge's label
 // - edges: bound when source/target were imported, else free arrows from their points
 // - html labels are reduced to text; <object> attributes become properties (customData)
 // - compressed diagrams (base64 + deflate-raw + URI encoding) are inflated
+import { svgToDataURL } from "./recolor";
 import { childElements, decodeEntities, parseXml, textContent, type XmlElement } from "./xml";
 
 export interface Pt {
@@ -49,6 +51,23 @@ export interface ImportShape {
   shadow?: boolean;
   link?: string;
   data: Record<string, string>;
+  /** draw.io stencil shape (`shape=mxgraph.*`) still to be drawn; see ReadDrawioOptions.renderStencils. */
+  stencil?: Record<string, string>;
+}
+
+/** A draw.io stencil shape to draw as SVG (style = the cell's whole style). */
+export interface StencilRequest {
+  style: Record<string, string>;
+  width: number;
+  height: number;
+}
+
+export interface ReadDrawioOptions {
+  /**
+   * Draws draw.io stencil shapes (Cisco, AWS, ...) as SVG, one result per request (null = unknown).
+   * Without it, or when it fails, they stay rectangles and are reported.
+   */
+  renderStencils?: (requests: StencilRequest[]) => Promise<Array<string | null>>;
 }
 
 export type ImportArrowhead = "arrow" | "triangle" | "triangle_outline" | "dot" | "circle_outline" | "diamond" | "diamond_outline" | "bar" | "crowfoot_one" | "crowfoot_many" | "crowfoot_one_or_many" | null;
@@ -278,7 +297,6 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
     return "rectangle";
   };
 
-  const unknownShapes = new Map<string, number>();
   const kinds = new Map<string, ReturnType<typeof kindOf>>();
   for (const c of cells) if (c.vertex && c.visible) kinds.set(c.id, kindOf(c));
 
@@ -322,9 +340,7 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
         warnings.add("images that link to a URL (not embedded) were drawn as boxes");
       }
     }
-    if (k === "rectangle" && kind === "rectangle" && s.shape && !["rect", "rectangle", "label", "process"].includes(s.shape)) {
-      unknownShapes.set(s.shape, (unknownShapes.get(s.shape) ?? 0) + 1);
-    }
+    const stencil = k === "rectangle" && kind === "rectangle" && s.shape && !["rect", "rectangle", "label", "process"].includes(s.shape);
     const sketch = s.sketch === "1";
     shapes.push({
       id: c.id,
@@ -354,11 +370,8 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
       ...(s.shadow === "1" ? { shadow: true } : {}),
       link: c.link,
       data: c.data,
+      ...(stencil ? { stencil: s } : {}),
     });
-  }
-  if (unknownShapes.size) {
-    const list = [...unknownShapes].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, k]) => `${n} (${k})`);
-    warnings.add(`drew ${[...unknownShapes.values()].reduce((a, b) => a + b, 0)} stencil shapes as rectangles: ${list.join(", ")}${unknownShapes.size > 8 ? ", ..." : ""}`);
   }
 
   const imported = new Set(shapes.filter((s) => s.kind !== "zone" && s.kind !== "frame").map((s) => s.id));
@@ -424,7 +437,7 @@ async function inflateDiagram(text: string): Promise<string> {
 }
 
 /** Read a .drawio / mxGraph XML file. */
-export async function readDrawio(xml: string): Promise<DrawioImport> {
+export async function readDrawio(xml: string, opts: ReadDrawioOptions = {}): Promise<DrawioImport> {
   const doc = parseXml(xml);
   const warnings = new Set<string>();
   const pages: ImportPage[] = [];
@@ -451,5 +464,40 @@ export async function readDrawio(xml: string): Promise<DrawioImport> {
     throw new Error(`not a draw.io file (root element <${doc.name}>)`);
   }
   if (!pages.length) throw new Error("the draw.io file has no pages");
+  await drawStencils(pages, opts, warnings);
   return { pages, warnings: [...warnings] };
+}
+
+/** Turn stencil shapes into SVG images where `renderStencils` can draw them; report the rest. */
+async function drawStencils(pages: ImportPage[], opts: ReadDrawioOptions, warnings: Set<string>): Promise<void> {
+  const pending = pages.flatMap((p) => p.shapes.filter((s) => s.stencil));
+  const drawable = pending.filter((s) => (s.stencil!.shape ?? "").toLowerCase().startsWith("mxgraph."));
+  if (drawable.length && opts.renderStencils) {
+    try {
+      const out = await opts.renderStencils(drawable.map((s) => ({ style: s.stencil!, width: s.width, height: s.height })));
+      drawable.forEach((s, i) => {
+        const svg = out[i];
+        if (typeof svg !== "string" || !svg.startsWith("<svg")) return;
+        s.kind = "image";
+        s.image = svgToDataURL(svg);
+        s.fill = undefined;
+        s.stroke = undefined;
+        s.gradient = undefined;
+        delete s.stencil;
+      });
+    } catch (e) {
+      warnings.add(`draw.io shapes could not be drawn (${(e as Error).message})`);
+    }
+  }
+  const unknown = new Map<string, number>();
+  for (const s of pending) {
+    if (!s.stencil) continue;
+    const name = s.stencil.shape ?? "?";
+    unknown.set(name, (unknown.get(name) ?? 0) + 1);
+    delete s.stencil;
+  }
+  if (unknown.size) {
+    const list = [...unknown].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, k]) => `${n} (${k})`);
+    warnings.add(`drew ${[...unknown.values()].reduce((a, b) => a + b, 0)} stencil shapes as rectangles: ${list.join(", ")}${unknown.size > 8 ? ", ..." : ""}`);
+  }
 }

@@ -10,6 +10,7 @@ import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalid
 import type { AppState, BinaryFileData, DataURL } from "@excalidraw/excalidraw/types";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
 import { readDrawio, type ImportEdge, type ImportPage, type ImportShape } from "../../shared/drawioReader";
+import type { MydrawBridge } from "../../shared/types";
 import { makeIconNode, makeZone } from "./agent/diagram";
 import { boundsOf, buildElements, measureText, type El } from "./agent/sceneOps";
 import { trueColorFile } from "./library/trueColor";
@@ -264,7 +265,9 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
 
 /** Convert draw.io XML into elements (+ image files) for a new drawing. */
 export async function drawioToScene(xml: string, st: AppState): Promise<DrawioScene> {
-  const doc = await readDrawio(xml);
+  // draw.io stencil shapes (Cisco, AWS, ...) are drawn by main from draw.io's stencil bundle.
+  const bridge = (window as { mydraw?: Pick<MydrawBridge, "drawioStencils"> }).mydraw;
+  const doc = await readDrawio(xml, bridge?.drawioStencils ? { renderStencils: (r) => bridge.drawioStencils(r) } : {});
   const warnings = new Set(doc.warnings);
   const many = doc.pages.length > 1;
   const elements: El[] = [];

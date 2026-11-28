@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { MY_STENCILS, type LibraryIndex, type LibraryItem } from "../../../shared/library";
-import { filterAndSortPacks, type PackSort } from "../../../shared/packList";
+import { filterAndSortPacks, type PackSort, type PackSource } from "../../../shared/packList";
 import type { PackStatus } from "../../../shared/types";
 import type { StencilContent } from "./stencilContent";
 
@@ -161,6 +161,7 @@ export function PacksDialog({ onClose, onDone }: { onClose(): void; onDone(msg: 
   const [log, setLog] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<PackSort>("name");
+  const [source, setSource] = useState<PackSource>("all");
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
   useEffect(() => {
@@ -176,7 +177,17 @@ export function PacksDialog({ onClose, onDone }: { onClose(): void; onDone(msg: 
       return n;
     });
   const totalMB = (packs ?? []).filter((p) => chosen.has(p.id)).reduce((a, p) => a + p.approxMB, 0);
-  const shown = filterAndSortPacks(packs ?? [], query, sort);
+  const shown = filterAndSortPacks(packs ?? [], query, sort, source);
+  const allShownChosen = shown.length > 0 && shown.every((p) => chosen.has(p.id));
+  const chooseShown = (on: boolean) =>
+    setChosen((s) => {
+      const n = new Set(s);
+      for (const p of shown) {
+        if (on) n.add(p.id);
+        else n.delete(p.id);
+      }
+      return n;
+    });
 
   async function install() {
     setBusy(true);
@@ -225,7 +236,8 @@ export function PacksDialog({ onClose, onDone }: { onClose(): void; onDone(msg: 
     <Modal title="Icon packs" onClose={busy ? () => {} : onClose} width={560}>
       <p className="md-form-note">
         Icon sets are downloaded into your library folder (not bundled with the app) for use in your own diagrams; see
-        LICENSES.md in the library folder. Tick the packs to download, or remove an installed one.
+        LICENSES.md in the library folder. Tick the packs to download, or remove an installed one. The draw.io libraries are
+        draw.io&apos;s own shape sets (Cisco, AWS, Azure, Rack, Electrical…), converted to icons.
       </p>
       <div className="md-packs-tools">
         <input
@@ -236,12 +248,26 @@ export function PacksDialog({ onClose, onDone }: { onClose(): void; onDone(msg: 
           autoFocus
           onChange={(e) => setQuery(e.target.value)}
         />
+        <select className="md-packs-source" value={source} onChange={(e) => setSource(e.target.value as PackSource)} aria-label="Which packs">
+          <option value="all">All packs</option>
+          <option value="icons">Icon packs</option>
+          <option value="drawio">draw.io libraries</option>
+        </select>
         <select className="md-packs-sort" value={sort} onChange={(e) => setSort(e.target.value as PackSort)} aria-label="Sort packs">
           <option value="name">Name</option>
           <option value="size-asc">Smallest first</option>
           <option value="size-desc">Largest first</option>
           <option value="installed">Installed first</option>
         </select>
+      </div>
+      <div className="md-packs-bulk">
+        <span>
+          {shown.length} {shown.length === 1 ? "pack" : "packs"}
+          {chosen.size > 0 && ` · ${chosen.size} ticked`}
+        </span>
+        <button className="md-packs-all" disabled={busy || !shown.length} onClick={() => chooseShown(!allShownChosen)}>
+          {allShownChosen ? "Untick all shown" : "Tick all shown"}
+        </button>
       </div>
       <div className="md-packs">
         {shown.map((p) => (
@@ -256,7 +282,8 @@ export function PacksDialog({ onClose, onDone }: { onClose(): void; onDone(msg: 
             />
             <label htmlFor={`md-pack-${p.id}`} className="md-pack-body">
               <div className="md-pack-title">
-                {p.title} {p.installed && <span className="md-badge">installed</span>}
+                {p.title} {p.source === "drawio" && <span className="md-badge md-badge-drawio">draw.io</span>}{" "}
+                {p.installed && <span className="md-badge">installed</span>}
               </div>
               <div className="md-pack-desc">{p.description}</div>
               <div className="md-pack-meta">

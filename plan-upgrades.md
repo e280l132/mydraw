@@ -1,0 +1,336 @@
+# mydraw upgrades: draw.io + Lucidchart gap round
+
+## Context
+Reviews of draw.io (2026-11-27) and Lucidchart (2026-11-28) against mydraw found these useful features missing. mydraw already covers most of both (stencils incl. 47 draw.io packs, .drawio read/write, ELK layout, zones, pages, properties/inventory, imports, PDF/PPTX/SVG/HTML export, format painter, find & replace, history, presentation, grid, routing around shapes, effects, fonts, lint, MCP + Ask Claude).
+This file merges both lists, plus ideas from other tools (Figma, Visio, OmniGraffle, Eraser.io, D2, Structurizr, IcePanel, Ilograph, tldraw, Miro), into one build order. Each item says where it came from (`draw.io #n`, `Lucid #n`) and what it needs first. Related features are combined into one item where they share code.
+
+## Rules for every item (from CLAUDE.md)
+- Pure logic in `shared/` with a vitest file in `tests/`; renderer glue in `web/src/`.
+- Every scene change is one undo step (`commitElements` / executor `commit()`); previews use `CaptureUpdateAction.NEVER`.
+- Anything that patches Excalidraw goes through `scripts/excalidrawPatch.mjs` (same Vite plugin as `patchShadow` / `patchDash`) and gets a row in `EXCALIDRAW-UPGRADE.md`.
+- New per-drawing state goes in the drawing meta (`shared/drawingMeta.ts`, `"mydraw"` key; absent = old behaviour, so old files stay valid). Per-element state in `customData.mydraw*`.
+- MCP exposure: zod schema + description in `mcp/src/index.ts`, handler `case` in `web/src/agent/executor.ts` (or `app/src/agent.ts`), mention in MCP `instructions` if a new capability, bump `VERSION`; `get_scene` shows the new state.
+- Shortcuts only in `shared/shortcuts.ts`; Help text (`helpSections()`) and README kept in step; palette entries in `web/src/paletteItems.ts`; menu in `AppMenu.tsx` + `app/src/menu.ts`.
+- Smoke step in `scripts/smoke.mjs` per item; CLAUDE.md section per item; CHANGELOG entry.
+- Checks before each commit: `npm run typecheck && npm test && npm run smoke`. One commit per item (or per sub-item when large).
+
+## Build order
+
+| # | Item | Source | Needs |
+|---|---|---|---|
+| **A. Quick wins** ||||
+| 1 | Layout commands in the UI | draw.io #4 | — |
+| 2 | Arrange & select polish (select by type, same size, edit style, spellcheck) | draw.io #16, own | — |
+| 3 | Named versions + compare + history scrubber | Lucid #11, own | — |
+| 4 | Replace shape, keep connections | Visio, Lucidchart | — |
+| 5 | Minimap | draw.io #5 | — |
+| 6 | Canvas guides: page view, rulers, guide lines | draw.io #10, #16 | — |
+| 7 | Drawing scale + dimension lines | Lucid #10 | 6 (rulers show real units) |
+| **B. Data-driven diagrams** ||||
+| 8 | Element pipeline hook (foundation) | — | — |
+| 9 | Label placeholders | draw.io #3 | — |
+| 10 | Conditional formatting | Lucid #1 | — |
+| 11 | Data badges | Lucid #2 | 8, 10 (rules can add badges) |
+| 12 | Live data linking | Lucid #3 | 9-11 make it useful |
+| 13 | Infrastructure import | Lucid #4 | 12 (live status) |
+| 14 | Diagram-as-code pane | Eraser.io, D2, Structurizr | stored spec (exists), 13 (rebuild keeping positions) |
+| **C. Claude features** ||||
+| 15 | Show what Claude is changing | tldraw agent | — |
+| 16 | Explain / document this diagram | Eraser | — (27 flows enrich it) |
+| 17 | Image to diagram | Miro, Eraser | Ask image input |
+| 18 | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
+| **D. Reuse and structure** ||||
+| 19 | Components (linked instances) | Figma, Visio masters | — |
+| 20 | Master page (title block on every page) | OmniGraffle, Visio backgrounds | 9, 19 (21 optional) |
+| 21 | Layers and tags | draw.io #1 | 8 |
+| 22 | Collapsible zones | draw.io #8 | 8 |
+| 23 | Swimlanes | Lucid #5 | zones (22 for folding lanes) |
+| **E. Arrows and motion** ||||
+| 24 | Labels at both arrow ends | Visio | — |
+| 25 | Line jumps at crossings | draw.io #2 | — |
+| 26 | Flow animation + SVG presentation slides | draw.io #9 | 8 |
+| **F. Stories, change planning and interaction** ||||
+| 27 | Flows / story playback | IcePanel | 8, 26 |
+| 28 | Sequence view from a flow | Ilograph | 27 |
+| 29 | Drafts / future state | IcePanel | 3 |
+| 30 | Click actions (hotspots) | Lucid #6 | 21, 10, 26, 27 |
+
+Why this order: A ships visible value fast and mostly avoids Excalidraw internals. B suits the homelab most (live status diagrams) and builds the one shared render foundation (8); 14 ends B because it shares the rebuild-by-spec code with 13. C makes Claude more useful and visible; it only needs the existing Ask Claude box. D starts with components, which the master page is built from; layers, folding and lanes reuse the foundation (8), as do E's animation and F's flow dimming. F needs SVG slides (26) and, for click actions, layers, rules and flows, so it comes last. Drafts (29) only needs compare (3) and can move earlier if wanted.
+
+---
+
+# A. Quick wins
+
+## 1. Layout commands in the UI  (draw.io #4)
+**What**: Diagram menu → Layout section and palette: Flow down, Flow right, Tree down, Tree right, Radial, Circle, Organic (force), Org chart, Grid. Selection or whole drawing; one undo step.
+**Build**: `web/src/tidyLayout.ts` gains `layoutAs(api, kind)` → `autoLayout(scene, st, {ids, algorithm, direction})` (`web/src/agent/diagram.ts`, algorithms in `shared/layout.ts` `LayoutAlgorithm` = layered|tree|radial|force|grid). Add `circle` to `LayoutAlgorithm` / `ELK_ALGORITHM` (ELK radial with no root, or own pure circle placement in `shared/layout.ts` if ELK's is poor) and `orgchart` (mrtree down + compaction). No `onlyIfBetter`: the user asked for that shape. Zones/legend handling as in `autoLayout`.
+**UI**: `MenuCommand` `layoutAs` with kind, in-app menu section "Layout" under Diagram, a real submenu in `app/src/menu.ts`, palette "Layout: tree down" etc.
+**MCP**: `auto_layout {algorithm}` exists; add the new enum values and describe them (also in `ALGORITHMS`, `shared/diagram.ts`).
+**Tests**: `tests/layout.test.ts` cases for circle/orgchart (no overlaps, root on top). Smoke: palette "Layout: radial" on 6 nodes moves them, one undo restores.
+
+## 2. Arrange & select polish  (draw.io #16)
+- **Select by type**: palette + Edit menu: Select all shapes / arrows / text / icons / in zone / same color as selection (later: same layer / tag, item 21). `web/src/uiActions.ts` `selectWhere(pred)` (NEVER). MCP `select {where: {type, kind, color, zone}}`.
+- **Make same size**: Same width / Same height / Same size as the first (or largest) selected unit. Pure `sameSizeMoves` in `shared/arrange.ts` (next to `alignMoves`), applied through `applyUpdates` (labels re-fit, arrows re-route), one undo step. Palette + a popover button in the Align section (`.md-arrange`, 4-button rule). MCP `match_size {ids, dimension, to?}`.
+- **Edit style (raw)**: context menu "Edit style…" on one element: a dialog with its style fields as JSON (stroke, fill, widths, roughness, opacity, font, shadow, gradient, dash, outline; jump/flow once 25/26 land), validated with the same normalizers the agent uses, applied as one update. `web/src/EditStyleDialog.tsx`.
+- **Spellcheck in labels**: Chromium spellcheck in Excalidraw's text editor: `webPreferences.spellcheck: true` + `session.setSpellCheckerLanguages`; make sure the editor textarea has `spellcheck="true"` (Excalidraw may set false: set it when the editor mounts, MutationObserver; EXCALIDRAW-UPGRADE row); main's `context-menu` event with `dictionarySuggestions` → native menu with suggestions + "Add to dictionary" (only for the text editor). Setting `Settings.spellcheck {enabled, languages}` in Preferences.
+- Smoke: one step each (spellcheck: textarea `spellcheck` is true).
+
+## 3. Named versions + compare  (Lucid #11)
+**What**: name a history snapshot ("before VLAN change"), keep named ones from pruning, compare two versions: added (green), removed (red ghost), changed (amber outline), with a list to step through; restore one element from an old version.
+**Model**: `shared/snapshots.ts` gains `name`, `pinned` (`snapshotsToPrune` skips pinned); `shared/sceneDiff.ts` (pure, tests): `diffScenes(a, b)` → added/removed/changed by id (changed = position, size, style, text, properties; ignore version/nonce noise).
+**Main**: `app/src/snapshots.ts` keeps names in a sidecar `index.json` per history folder; IPC `snapshots:rename|pin`.
+**UI**: `VersionHistoryDialog.tsx`: inline rename, pin star, "Save named version…" (palette / File menu, ⇧⌥⌘S), Compare mode (pick two; overlay drawn on a read-only preview), "Restore this element".
+**MCP**: `save_version {name}`, `list_versions`, `compare_versions {a, b}` → diff summary (Claude can explain what changed).
+**History scrubber**: a slider over all snapshots in the dialog: dragging shows each version (low-res thumbnails via `exportToBlob`, cached, neighbours prefetched), Play steps through them like a time-lapse, optional diff highlight against the previous version (`diffScenes`).
+**Smoke**: save named version, change a shape, compare shows 1 changed; prune keeps pinned; scrubber moves through 3 versions.
+
+## 4. Replace shape, keep connections  (Visio "Change shape", Lucidchart)
+**What**: select one or more shapes / icon nodes → "Replace with…" (shape row like `QUICK_SHAPES` + stencil search). The new one takes the old one's place (centre), size (same box, or its natural size), label, properties, zone, group and layer; arrows stay attached and re-route; one undo step. Works shape → icon, icon → icon, icon → shape.
+**Build**: `web/src/replaceShape.ts`: build the new unit (`loadStencil` / `makeIconNode` / `buildElements`), keep the bindable container's id when possible so `boundElements` and arrow bindings stay, else rebind via `bindTarget` + `reroute`; pure `shared/replaceShape.ts` `replacementBox(old, natural, mode)` with tests.
+**UI**: context menu "Replace with…", palette, and dropping a stencil from the panel onto a shape with ⌥ held replaces it.
+**MCP**: `replace_shape {ids, shape | stencil, keepSize?}`.
+**Smoke**: shape with 2 arrows → replace with a stencil → arrows bound to the new node, label and properties kept, one undo restores.
+
+## 5. Minimap  (draw.io #5)
+**What**: floating window with a thumbnail of the whole drawing and a rectangle for the current view. Drag the rectangle to pan, click elsewhere to jump, wheel on it to zoom.
+**Build**: `web/src/Minimap.tsx` (`useFloating(kind "minimap")`, open state `localStorage mydraw.minimap`, ⇧⌥⌘O / View menu check row / palette). Thumbnail via `exportToBlob` as in `web/src/pageThumbs.ts` (400 ms after edits stop, keyed by `hashElementsVersion` + theme, object URLs revoked), max 240 px wide; viewport rect from `appState.scrollX/scrollY/zoom/width/height` per rAF while open; pan = `updateScene({appState: {scrollX, scrollY}}, NEVER)`. Pure maths `shared/minimap.ts` (`sceneBox`, `viewRect`, `scrollFor`), tests. Follows the active tab; hidden elements excluded once item 8 exists.
+**Smoke**: open, `.md-minimap-view` exists, drag it, `scrollX` changed.
+
+## 6. Canvas guides: page view, rulers, guide lines  (draw.io #10 + #16 rulers)
+All three are painted by the static canvas hook (`web/src/canvasHook.ts` / `web/src/gridPaint.ts`, next to `paintGrid`), never exported, with the `GridOverlay.tsx` fallback.
+- **Page view**: View → Page view shows the sheets a PDF export would use (A4 / Letter, portrait / landscape, actual size) as numbered outlined tiles behind the drawing. Setting `Settings.pageView {enabled, size, orientation}` (global, `mergeSettings`). Tiles from `planPdfPages` (`shared/pdfLayout.ts`, the `actualSize` path: reuse, don't duplicate) for the drawing bounds or each frame; `paintPages`. Export dialog PDF section gets "Show on canvas".
+- **Rulers**: View → Rulers: top and left rulers (`web/src/Rulers.tsx`, DOM strips over the canvas edges), follow zoom/scroll, tick spacing thinned like `planGrid`, selection extent highlighted. Units = px, or the drawing scale (item 7). Setting `Settings.rulers`.
+- **Guide lines**: drag from a ruler creates a guide (drawing meta `guides: [{axis, at}]`, so they stay with the drawing), drag back onto the ruler deletes it; painted by the hook. Snapping to guides: optional follow-up.
+- UI: View menu check rows, palette "Page view (on / off)", "Rulers (on / off)", size/orientation in the Grid panel. Pure: page tiles + ruler ticks in `shared/canvasGuides.ts`, tests. Smoke: toggles on, `__mydrawTest.canvasStatus()` reports pages painted, ruler visible, guide created.
+
+## 7. Drawing scale + dimension lines  (Lucid #10)
+**What**: a drawing scale (e.g. 100 px = 1 m) and a dimension-line tool: a line with end ticks and its real length as the label, updating when moved; selected sizes shown in real units; rulers (item 6) switch to real units. For floor plans, Wi-Fi AP placement, cable runs.
+**Model** (`shared/scale.ts`, pure, tests): drawing meta `scale: {pxPerUnit, unit: mm|cm|m|in|ft}`; `formatLength(px, scale)`; dimension = arrow with `customData.mydrawDimension = {offset}` and bar heads.
+**Behaviour**: label re-computed in App's onChange when a dimension's points change (EVENTUALLY). Palette "Measure selected lines" (sum of polyline lengths = cable run).
+**UI**: "Drawing scale…" dialog (Diagram menu / palette); palette "Dimension line" (starts Excalidraw's arrow tool with a flag, stamps the new arrow); size readout `.md-measure` near the panel foot.
+**MCP**: `set_scale`, `add_elements {type: "dimension", from, to}`; get_scene shows lengths in units.
+**Smoke**: scale 100 px = 1 m, 300 px dimension shows "3 m", drag end → "4 m".
+
+---
+
+# B. Data-driven diagrams
+
+## 8. Element pipeline hook (foundation)
+**What**: one general per-element hook that later items plug into, instead of each patching Excalidraw on its own.
+**Build**: extend the existing delegation (`renderElement` / `renderElementToSvg` → `globalThis.__mydrawShadowRender` / `__mydrawSvgShadow`, `patchShadow` in `scripts/excalidrawPatch.mjs`) into `web/src/elementPipeline.ts` with registered stages:
+- `skip(el)`: element not drawn (hidden layers 21, folded zones 22, flow arrows drawn by their overlay 26).
+- `after(el, ctx | svgGroup)`: draw decorations after the element (badges 11).
+- Hit-test filter: hidden ids are not selectable. Patch Excalidraw's element-at-position / selection candidates to ask `globalThis.__mydrawHitFilter` (find the exact functions; EXCALIDRAW-UPGRADE row); fallback: App's onChange deselects hidden ids (NEVER). Our own hit tests (`elementAt`, QuickConnect, PropertyTip, style brush) use the same filter.
+- `exportElements` (`web/src/exportImage.ts`) drops skipped elements; minimap and page thumbs follow.
+Shadows keep working through the same entry point (one delegation, stages in order: shadow, element, after).
+**Tests**: pure stage ordering / id-set logic in `shared/pipeline.ts`; smoke: a test stage that skips one id: not drawn, not selectable, absent from SVG export.
+
+## 9. Label placeholders  (draw.io #3)
+**What**: a label may contain `%ip%`, `%hostname%`, `%vlan%` (any property key, aliases via `shared/properties.ts`). The canvas shows the values; editing the property (Properties, Inventory, `set_properties`, live data 11) updates the label. While being edited the raw template shows.
+**Model** (`shared/placeholders.ts`, pure, tests): `renderTemplate(template, props)` (unknown keys stay `%key%`, `%%` = %), `hasPlaceholders`.
+**Store**: `customData.mydrawTemplate` on the TEXT element; `text`/`originalText` hold the rendered value (exports, search, Mermaid/CSV and other apps see real text). Props from the container (bound label) or the icon node / group a free text belongs to.
+**Sync** (`web/src/placeholderSync.ts`, App's onChange): a finished edit containing `%...%` stores the template and renders; a container's property change re-renders its templated labels through `relabel` (EVENTUALLY, joins the edit). Entering edit mode swaps the editor content to the template (capture-phase dblclick or before `editingTextElement` mounts; EXCALIDRAW-UPGRADE row). Text without `%` drops the template.
+**UI**: Properties section hint "Used in label"; palette "Show IP under label".
+**MCP**: `%key%` in any label; `get_scene` shows `labelTemplate`; `build_diagram labelTemplate` (e.g. `"{label}\n%ip%"`).
+**draw.io**: writer `placeholders=1` with the template; reader keeps the template.
+**Smoke**: node with `%ip%`, set_properties ip, label updates; edit shows template.
+
+## 10. Conditional formatting  (Lucid #1)
+**What**: ordered rules on shape data change the look live: `status = down → fill red`, `cpu > 80 → outline orange`, `role = db → badge`. Rule sets can be switched on/off (a "status view").
+**Model** (`shared/rules.ts`, pure, `tests/rules.test.ts`): drawing meta `rules: [{id, name, enabled, set?, when: [{key, op: = != > < >= <= contains empty notEmpty, value}], match: all|any, then: StyleSpec patch + badges?}]`. `evaluate(props, rules)` → style patch + badges. Keys via property aliases; numbers compared numerically.
+**Apply**: never lose the user's own style: the base is kept in `customData.mydrawBaseStyle` the first time a rule changes an element; effective look = base + rule patch (through `stylePatch` / `styleElements`, `web/src/agent/styles.ts`). Re-evaluated in App's onChange when properties or rules change (`web/src/rulesSync.ts`, EVENTUALLY). Disabling a rule restores the base; hand-styling a rule-styled element updates its base.
+**UI**: `web/src/RulesDialog.tsx` (Diagram menu "Conditional formatting…", palette): rule list, editor (property picker from `PROPERTY_FIELDS` + keys in the drawing, operator, value, style from presets/colours, badge), enable toggles, "matches 4 shapes".
+**MCP**: `list_rules`, `set_rules {rules}`, `delete_rule {id}`; `get_scene` shows `ruleStyled`.
+**Export / draw.io**: effective look (already in the elements).
+**Smoke**: rule status=down → red; set_properties status down → red; disable → original fill.
+
+## 11. Data badges  (Lucid #2)
+**What**: small indicators drawn on a shape from its data: status dot, text badge (`VLAN 10`), progress bar (0-100), corner icon (stencil). Corner / top / bottom; separate from the label; move, resize and hide with the shape.
+**Model** (`shared/badges.ts`, pure, tests): `customData.mydrawBadges = [{kind: dot|text|progress|icon, key?, value?, colorMap?, position, icon?}]` on the shape/icon node, or from a rule (10). `badgeLayout(box, badges)` → boxes.
+**Render**: an `after` stage of the pipeline (8): canvas, SVG and every export; no extra elements, so nothing to keep in place. Dot colours from `colorMap` (`up: green, down: red`) or a default status map. Icon badges load the stencil via `mdlib://`, cached.
+**UI**: "Badges" in the Properties section (kind, property, position); palette "Show status dots from `status`" (all nodes with that property).
+**MCP**: `badges` on `add_elements` / `update_elements` / `build_diagram` nodes and diagram-wide; `get_scene` shows them. Lint skips badges. draw.io: small child cells, or dropped with a warning.
+**Smoke**: dot badge from status, SVG export contains it, value change recolours.
+
+## 12. Live data linking  (Lucid #3)
+**What**: attach a CSV / JSON file (or http(s) URL, opt-in) to a drawing; rows match shapes by a key column (id, hostname, name or label); matched properties update when the source changes. With 9-11 the drawing becomes a live dashboard (a cron writes `status.csv`).
+**Model** (`shared/dataLink.ts`, pure, tests): drawing meta `dataSources: [{id, name, path|url, format csv|json, key, columns?, refresh: watch|interval|manual}]`; `matchRows(rows, nodes, key)` → property patches + unmatched rows. Parsing via `shared/csv.ts` `parseCsv`; JSON = array of objects or `{rows}`.
+**Main**: `app/src/dataSources.ts`: file watcher (like the library watcher in `app/src/library.ts`), interval fetch for URLs (http/https only, 2 MB cap, no redirects to file:), IPC `data:rows`; paths allowed only when the user picked them or via MCP; relative paths resolve from the drawing's folder (portable).
+**Renderer**: `web/src/dataLinkSync.ts` applies patches through `applyProperties` (customData, not undoable, like properties); linked properties read-only in the Properties section ("from status.csv"); Inventory shows the source.
+**UI**: Diagram menu "Data sources…" (add file/URL, key mapping, preview matches, unmatched list, Refresh now); tab-bar warning when a source fails.
+**MCP**: `add_data_source`, `list_data_sources`, `refresh_data`, `remove_data_source`.
+**Smoke**: link a temp CSV, change the file, properties update and a rule (10) recolours.
+
+## 13. Infrastructure import  (Lucid #4)
+**What**: generate a diagram from real infrastructure: docker-compose files, Docker / Portainer API (containers, networks, ports, volumes), Kubernetes (`kubectl get -o json` or a kubeconfig context), Terraform state / `terraform show -json`, Proxmox API (nodes, VMs, LXCs, bridges, storage). Filters (namespace, label, only running, hide sidecars). Re-import updates the diagram and keeps hand edits.
+**Model** (`shared/infraImport/*.ts`, pure, one file per source; `tests/infraImport.test.ts`, fixtures `tests/fixtures/infra/`): each parser → raw `DiagramSpec` (icons by type via `findStencil`, zones per host / network / namespace / VPC, edges: depends_on, network membership, service → pod, VM → bridge; properties: ip, ports, image, status) → `normalizeSpec`.
+**Fetchers** (`app/src/infraSources.ts`, main): files via dialog; APIs (Portainer URL + token, Proxmox URL + token, kubectl via the login-shell PATH like `findClaude`); tokens in the OS keychain (`safeStorage`), never in the drawing; network only on an explicit Import / Refresh click; per-source opt-in for self-signed certificates.
+**Rebuild**: stored spec + `build_diagram {replace}` (`commitReplace`); node ids = stable infra ids (container name, k8s uid, VMID), so moved/restyled nodes keep place and look; new nodes laid out near their zone; removed ones dimmed with a "removed" badge (11) until confirmed.
+**Live status**: an imported source can also register as a data source (12) for status only (no re-layout).
+**UI**: Import dialog (`web/src/ImportDialog.tsx`) tab "From infrastructure": source, connection, filters, preview counts. "Refresh from source" on an imported diagram.
+**MCP**: `import_infra {source, path?|connection?, filters?, replace?}`.
+**Smoke**: compose fixture → zones per network, containers, depends_on arrows; re-import after editing the fixture keeps a moved node's position.
+
+## 14. Diagram-as-code pane  (Eraser.io, D2, Structurizr)
+**What**: a text pane beside the canvas holding the diagram as code: mydraw YAML spec (the `import_diagram` YAML) or a Mermaid flowchart. Typing updates the canvas live; canvas edits on a built diagram (rename, add/delete node or arrow, recolour, move into a zone) write back into the code. Parse errors show inline with line numbers and leave the canvas as it was. Also imports D2 and Structurizr DSL.
+**Model**: the stored spec (`customData.mydrawDiagramSpec`, `diagramsIn`, `get_diagram_spec`) is the source. Code → spec: `yamlToSpec` (`shared/importers.ts`), `parseMermaidFlowchart` (`shared/mermaid.ts`). Spec → code: new `specToYaml` (`shared/specWriter.ts`, pure, round-trip tests) and `toMermaid` (`shared/mermaidWriter.ts`). Canvas → spec: `specFromScene(diagram elements, stored spec)` (pure): labels, edges, zones, colours read back from elements by node id; positions kept as `x/y` pins.
+**Rebuild**: debounced 600 ms → `build_diagram {replace}` in a keep-positions mode shared with item 13: nodes that exist keep their place (ELK fixed positions or layout only the new ones near their neighbours), new nodes placed, removed ones deleted; one undo step per settle. "Re-layout" button in the pane does a full layout.
+**New parsers** (`shared/d2.ts`, `shared/structurizr.ts`, pure, tests): subsets: D2 nodes, edges, labels, containers → zones, `shape:` → drawn shapes; Structurizr `model` (person, softwareSystem, container, relationships) + one view → zones per system. `import_diagram format: d2 | structurizr`.
+**UI**: `web/src/CodePane.tsx` docked right (like the lint panel), ⌥⌘E / View menu / palette; format switch YAML | Mermaid; CodeMirror 6 (bundled devDependency, own chunk) with highlighting; selecting a node on the canvas highlights its line and vice versa. Works on the selected built diagram; "Make diagram from selection" converts loose shapes into a spec (`extractGraph`, `shared/sceneGraph.ts`).
+**MCP**: `get_diagram_code {format}`, `set_diagram_code {format, code}` (Claude can edit the code instead of elements).
+**Smoke**: open pane, edit YAML (add a node) → canvas gains it and other nodes keep their positions; rename a node on the canvas → code updates; bad YAML shows an error, canvas unchanged.
+
+---
+
+# C. Claude features
+
+## 15. Show what Claude is changing  (tldraw agent)
+**What**: during Ask runs and any MCP command, the elements a command touches flash with an outline in Claude's colour; each step in the Ask box links to its elements (click = select + zoom); optional "Follow Claude" zooms to each change.
+**Build**: executor `commit()` already knows changed/added ids: emit them on an in-renderer event bus → `web/src/AgentActivity.tsx` overlay (scene → screen rects like QuickConnect's outline, fades in 1.5 s). Ask steps (`web/src/askRun.ts`) keep the ids of each tool result (executor results carry ids; `parseStreamLine` sees tool results). Settings `askClaude.showActivity`, `askClaude.follow`.
+**Smoke**: MCP `add_elements` → `.md-agent-flash` for those ids; Ask step click selects them.
+
+## 16. Explain / document this diagram  (Eraser)
+**What**: "Document this diagram" writes Markdown: overview, each zone and node's role, data flows (arrows, steps, flows from item 27), dependencies, single points of failure, open questions, plus the image and the inventory table. Saved as `<drawing>.md` beside the drawing after a Save click.
+**Build**: without Claude: `shared/docExport.ts` (pure) template doc (title, image link, zones, inventory, arrows list) as export format `doc` (`.md` + `.svg`). With Claude: Ask mode `document` + `DOCUMENT_RECIPE` (`shared/recipes.ts`; read-only tools: get_scene, get_inventory, screenshot, lint) whose answer fills the prose; the app writes the file (Ask runs never write files). MCP prompt `document_diagram`.
+**Smoke**: doc export writes `.md` + `.svg`; fake claude document run fills the text.
+
+## 17. Image to diagram  (Miro, Eraser)
+**What**: paste or drop a whiteboard photo, a screenshot of an old Visio / draw.io diagram or a hand sketch → "Rebuild as diagram" → Claude builds an editable diagram (nodes, labels, icons matched from the stencil library, zones, arrows, roughly the same arrangement) beside the image; keep or delete the image afterwards.
+**Build**: image input for Ask: `claude -p --input-format=stream-json` with an image content block (verify the CLI accepts it); fallback: image written to `<userData>/ask-claude/inputs/<sha1>.png` and only `Read` of that folder allowed. `IMAGE_RECIPE` (`shared/recipes.ts`): list nodes / zones / edges, `search_stencils` for icons, `build_diagram` with a grid or positions matching the picture, screenshot and compare with the source, fix. MCP tool `get_image {id}` returns an image element's bytes so an outside Claude Code session can read images in the drawing.
+**UI**: context menu on an image "Rebuild as diagram", drop zone / paste in the Ask box, Import dialog "From image".
+**Smoke**: fake claude receives the image (block or path) and builds a node; real run checked by hand.
+
+## 18. Sketch cleanup  (tldraw, Miro)
+**What**: draw rough boxes, circles, diamonds, lines and arrows with the pen; "Clean up sketch" turns them into real shapes and arrows at the same place and size, arrows bound to the shapes they touch; handwritten words become labels (through Claude, optional). Optional "Recognise shapes while drawing" converts a clear stroke right after it is drawn (undo restores the stroke).
+**Model** (`shared/shapeRecognize.ts`, pure, tests with recorded strokes in `tests/fixtures/strokes/`): resample, closedness, corners (Douglas-Peucker), fits for rectangle / diamond / ellipse / triangle / line / arrow (head = short strokes at a line end), confidence; strokes close in space and time grouped into one shape. Text-like strokes → cropped image → handwriting via item 17's image path, or left as freehand.
+**Apply**: `buildElements` (arrows `from`/`to` bound via `bindTarget`), keeps the drawing style (Sketch roughness), one undo step.
+**UI**: palette + context menu on freehand selections; Preferences toggle for while-drawing recognition. **MCP**: `clean_up_sketch {ids}`.
+**Smoke**: synthetic rectangle + arrow strokes → a rectangle and a bound arrow.
+
+---
+
+# D. Reuse and structure
+
+## 19. Components (linked instances)  (Figma components, Visio masters)
+**What**: turn a selection into a component (e.g. a standard server node: icon, label, badges, properties). Copies are linked instances: editing the component updates every instance. Instances keep their own label text, properties and (optionally) colour as overrides. Detach turns an instance back into plain shapes.
+**Model** (`shared/components.ts`, pure, tests): drawing meta `components: [{id, name, version, elements (relative to the top-left)}]`; instance members carry `customData.mydrawInstance = {component, version, key, overrides}` (key = member id in the definition). `instantiate(def, at, overrides)` (via `cloneForInsert`, `web/src/library/stencilContent.ts`), `syncInstance(members, def)` → updates that keep the instance's position, uniform scale, overrides and ids (so arrows bound to the instance's container stay bound).
+**Editing**: double-click an instance → Edit component mode (others dimmed, banner Done / Cancel); Done saves the definition (version + 1) and syncs all instances in one undo step. Resize scales an instance uniformly.
+**UI**: context menu Create component / Edit component / Detach / Select all instances; a "This drawing" components tab in the Stencils panel (drag or click to insert); "Save to My Stencils" stores a copy (`.stencil.json`, not linked across files). Properties shows "Instance of Server (v3)".
+**MCP**: `create_component {ids, name}`, `place_component {name, at | right_of…, label, properties}`, `update_component {name, ids}` (from an edited instance), `list_components`; `build_diagram` node `component`; get_scene shows `instanceOf`.
+**draw.io / other apps**: instances are plain elements (they render anywhere); the link lives in customData + meta.
+**Smoke**: create a component, place 3 instances with different labels, edit one's icon colour in Edit mode → all 3 change, labels kept; detach one → no longer follows.
+
+## 20. Master page (title block on every page)  (OmniGraffle shared layers, Visio backgrounds)
+**What**: a title block / legend / logo / date / page number drawn once and shown on every page (frame) and in every export. Fields `{title}`, `{page}`, `{pages}`, `{date}`, `{file}`, `{version}` (latest named version, item 3), `{author}`.
+**Build**: a master = a component (19) flagged `master` with an anchor (frame corner + offset). Each frame gets a locked instance (added for new frames, removed with the frame, re-placed when a frame is resized or moved, via App's onChange like `zoneFollow.ts`); in a "Master" layer once item 21 exists. Fields rendered with the placeholder engine (9) using page context (page order from `byPosition`, `shared/pageOrder.ts`). Drawings without frames: added at export time only, anchored to the drawing bounds. Per-page opt-out (`customData.mydrawNoMaster` on a frame).
+**UI**: Diagram menu "Master page…": edit the master (Edit component mode), anchor picker, fields help, on/off. Starter title blocks (simple, engineering, network).
+**MCP**: `set_master {ids | template, anchor}`, `remove_master`; export gets `master: false` to omit it.
+**Smoke**: master with `{page}/{pages}`, 3 frames → each has it with right numbers; PDF export of frames shows it; edit master → all pages update.
+
+## 21. Layers and tags  (draw.io #1)
+**What**: named layers (Physical, L2, L3, Notes…); each element in one layer; show/hide and lock per layer; rename, reorder, delete (contents move to the default layer). Tags = free-form labels (`prod`, `vlan10`); a tag filter shows only matching elements.
+**Model** (`shared/layers.ts`, pure, tests): drawing meta `layers: [{id, name, visible, locked}]` (first = default "Layer 1"); `customData.mydrawLayer`, `customData.mydrawTags: string[]`; `hiddenIds(elements, meta, tagFilter)` (bound text follows its container; an arrow is in its own layer), `normalizeLayers`.
+**Hide / lock**: through the pipeline (8): hidden = `skip` + hit filter; layer lock = hit filter only (visible, not selectable), never Excalidraw's `locked`, so user locks are untouched.
+**Exports**: hidden layers left out by default; export dialog + MCP `export` get `layers: "visible" | "all" | string[]`; CLI `--layers`.
+**UI**: `web/src/LayersPanel.tsx` floating panel (⇧⌥⌘L, View menu): eye / lock / name / count rows, drag to reorder, + New layer, "Move selection here", active layer = where new elements land (stamped like `stampNewShadows`). Tags chips in `PropertiesSection`, tag filter in the Layers panel. Select by type (2) gains layer / tag.
+**Undo**: membership is customData, visibility is meta: neither undoable (like properties / palette). Documented.
+**MCP**: `list_layers`, `set_layer {name, visible?, locked?, rename?, order?}`, `layer` and `tags` on add/update/build_diagram nodes and zones; `get_scene` shows them. `build_diagram views` stays (frames); docs point to layers for toggled views.
+**draw.io**: layers both ways (children of cell 0; `visible="0"`).
+**Smoke**: two layers, hide one: not drawn, not selectable, absent from SVG; lock blocks selection.
+
+## 22. Collapsible zones  (draw.io #8)
+**What**: a chevron on a zone title folds it to its title bar: contents hidden, zone shrinks; arrows to hidden contents attach to the folded zone. Unfold restores sizes, positions and bindings exactly.
+**Model** (`shared/zoneFold.ts`, pure, tests): `foldPlan(zone, members, arrows)` → folded box, hidden ids, arrow changes; `unfoldPlan`.
+**Store**: `customData.mydrawFolded = {w, h}` on the zone rect; members hidden through the pipeline (8). Arrows: real geometry change (bound to the zone while folded, old binding in `customData.mydrawFoldBinding`) so exports and other apps see it; unfold restores and `reroute`s.
+**UI**: chevron at the right of the title (App's capture pointerdown next to `zoneTitleAt`, `web/src/zoneEdit.ts`); folded title `▸ Title (5)`; palette "Fold / unfold zone", "Unfold all". Folding doesn't move neighbours.
+**Interplay**: `zoneFollow.ts` skips hidden members; lint/quality skip hidden; `auto_layout` unfolds in memory, lays out, re-folds.
+**MCP**: `fold_zone {id, folded}`; `get_scene` shows `folded` and hidden members; `build_diagram` zone `folded`.
+**Smoke**: fold a zone with an incoming arrow; arrow bound to zone; unfold restores box and binding.
+
+## 23. Swimlanes  (Lucid #5)
+**What**: a pool split into horizontal or vertical lanes with headers; lanes resize together, add / delete / reorder / rename; shapes belong to a lane and move with it; lanes fold like zones (22).
+**Model** (`shared/swimlanes.ts`, pure, tests): pool = zone with `customData.mydrawPool = {orientation, lanes: [{id, label, size}]}`; lane = child zone (`mydrawZoneKind: lane`). `laneBoxes`, `resizeLane` (later lanes shift), `laneAt(point)`.
+**Behaviour**: membership by drop position (App onChange, like `zoneFollow.ts`); dragging a lane border (zone-edit flow) shifts later lanes and their contents; lanes grow to fit.
+**UI**: insert "Swimlanes" (palette / quick connect shape picker, 2-6 lanes); lane header context menu (add above/below, delete, move).
+**MCP**: `build_diagram lanes {orientation, lanes}` + node `lane`; `create_swimlanes`; get_scene shows pools and lanes. draw.io `swimlane` / pool both ways.
+**Smoke**: 3 lanes, move a node between lanes, resize a lane, the next one shifts.
+
+---
+
+# E. Arrows and motion
+
+## 24. Labels at both arrow ends  (Visio network diagrams)
+**What**: besides the middle label, an arrow can have a start and an end label (`eth0`, `port 12`, `1..*`) placed near each end, to one side, following the arrow when it or its shapes move. Edit by double-clicking near an end or in the Properties section (Start / Middle / End label).
+**Model** (`shared/endLabels.ts`, pure, tests): `endLabelPoint(points, end, along 14, aside 10, side)` (side away from the attached shape and clear of the other end label).
+**Store**: real free text elements (exports, search and other apps see them) with `customData.mydrawEndLabelOf = {arrow, end}`; kept in place like step badges: a fixer in executor `commit()` (next to `badgeFixes`, `shared/stepBadges.ts`) and on user edits (next to `followBadges`, `web/src/zoneFollow.ts`); deleted with the arrow. Lint / quality count them for collisions.
+**MCP**: `startLabel` / `endLabel` on arrows (add_elements, connect, update_elements), `build_diagram` edge `fromLabel` / `toLabel`; CSV import columns `from_port` / `to_port`; get_scene shows them. draw.io: edge label children at x = -1 / 1, both ways.
+**Smoke**: arrow with both end labels; move a node → labels follow; SVG export contains them.
+
+
+## 25. Line jumps at crossings  (draw.io #2)
+**What**: where two arrows cross, the upper one shows a hop (arc) or a gap. Per arrow `jump: none | arc | gap`, size 6-16 px (default 8); default for new arrows.
+**Model** (`shared/lineJumps.ts`, pure, tests): `crossingsOf(arrow, below)` (crossings with arrows lower in z-order, not near ends or bends; segment intersection from `shared/diagramQuality.ts`), `jumpPath(points, crossings, style, size)`.
+**Store**: `customData.mydrawJump = {style, size}`.
+**Render**: patch linear-element shape generation to ask `globalThis.__mydrawJumps` (`web/src/jumpRender.ts`) for straight and elbow arrows (curved skip). Crossings depend on other arrows: cache per scene version and invalidate an arrow's cached shape when a crossing arrow moves (decide: shape-cache delete vs NEVER nonce bump; EXCALIDRAW-UPGRADE row). SVG export via the same hook.
+**UI**: arrow row `.md-jump` (None / Arc / Gap + size popover), new-shape default `localStorage mydraw.newJump`.
+**MCP**: `jump` on add/update/connect/build_diagram (edge + diagram-wide); design guide suggests jumps when `quality` reports crossings.
+**draw.io**: `jumpStyle` / `jumpSize` both ways.
+**Smoke**: crossing arrows with arc: SVG path has an arc at the crossing; moving the lower one away removes it.
+
+## 26. Flow animation + SVG presentation slides  (draw.io #9)
+**What**: an arrow option "Flow" makes dashes march toward the arrowhead (slow / normal / fast). Animated on screen, in presentation mode and in HTML / SVG exports; static formats show it dashed.
+**Store**: `customData.mydrawFlow = {speed}`; forces a dash (`strokeStyle` dashed, fallback for other apps).
+**Screen**: `web/src/FlowOverlay.tsx` canvas above the static canvas (like `GridOverlay`), same scroll/zoom, redraws only flow arrows with an advancing `lineDashOffset` per rAF; their static copies are `skip`ped by the pipeline (8). Paused when the window is hidden or with `prefers-reduced-motion`.
+**SVG / HTML**: `@keyframes md-flow` style + class on the arrow path (SVG hook); check the CSP in `shared/htmlExport.ts`.
+**Presentation**: `PresentationMode.tsx` switches from PNG slides to inline SVG slides (needed for animation, and by item 30 for click areas).
+**UI**: arrow row toggle `.md-flow` + speed; palette "Animate arrows (flow)".
+**MCP**: `flow: true | {speed}` on arrows in add/update/connect/build_diagram edges and kinds.
+**draw.io**: `flowAnimation=1` both ways.
+**Smoke**: SVG contains `@keyframes`; overlay present; dash offset changes between frames; presentation slide is SVG.
+
+---
+
+# F. Stories, change planning and interaction
+
+## 27. Flows / story playback  (IcePanel Flows)
+**What**: named flows on a diagram: ordered steps, each = caption + elements to highlight (nodes, arrows, zones) + camera (fit them, or keep). Play: everything else dims, highlighted elements get an accent outline, caption bar at the bottom, arrows / space step, Esc ends. A step can open a more detailed flow and return. Plays in the editor, in presentation mode and in the HTML export.
+**Model** (`shared/flows.ts`, pure, tests): drawing meta `flows: [{id, name, steps: [{caption, ids, camera, sub?}]}]`; `stepView(flow, i, scene)` → highlighted ids (+ arrows between highlighted nodes), dimmed ids, camera box; missing ids dropped with a warning.
+**Render**: dimming through an `opacity(el)` stage added to the pipeline (8), outline via overlay; playback state is never saved or undoable.
+**Authoring**: `web/src/FlowsPanel.tsx` (floating): + Flow, + Step from selection, caption, reorder, sub-flow link, Play. `build_diagram` edge `step`s also produce a flow automatically.
+**Presentation / HTML**: each step = a slide on the SVG slides (26); HTML export gets prev / next through a small shared runtime (`shared/htmlRuntime.ts`, also used by item 30).
+**MCP**: `list_flows`, `set_flow {name, steps}`, `play_flow` (screenshot per step); `build_diagram flows`.
+**Smoke**: 3-step flow, play: step 2 dims the others, Esc restores; HTML export has the steps.
+
+## 28. Sequence view from a flow  (Ilograph sequence perspectives)
+**What**: "Show as sequence diagram" on a flow: a lifeline per participant node (first-appearance order, with its icon), one message per step between its two nodes (direction from the step's arrow), captions as message labels, sub-flows as nested boxes; drawn in a new frame beside the diagram and regenerated when the flow changes (`customData.mydrawSequenceOf`).
+**Model** (`shared/sequence.ts`, pure, tests): `flowToSequence(flow, graph)` → participants, messages, activations; layout with column widths from label sizes, one row per message. Elements through `buildElements` + `makeIconNode` heads. Mermaid `sequenceDiagram` import can use the same renderer for a consistent look.
+**MCP**: `sequence_from_flow {flow}`. **Smoke**: flow → frame with N lifelines and M messages.
+
+## 29. Drafts / future state  (IcePanel drafts)
+**What**: start a draft ("Add NAS backup") and edit freely; view Current / Draft / Diff (added green, removed red ghost, changed amber); Apply (draft becomes current: one undo step + a named version, item 3) or Discard. Several drafts per drawing. Claude can propose changes as a draft instead of editing live (Ask box option "Propose as draft").
+**Model** (`shared/drafts.ts`, pure, tests): stored in the file as `mydrawDrafts: [{id, name, baseHash, changed, added, removed}]` (a delta against the base); `draftFromScenes(base, edited)`, `applyDraft(scene, draft)`, conflicts when the base changed meanwhile (element edited on both sides → listed, user picks). Diff via `diffScenes` (3).
+**Editing**: a draft opens as its own tab tied to the drawing (separate undo history, every tool works in it); leaving it stores the delta in the parent drawing. Tab badge "Draft: …", Diff toggle, Apply / Discard.
+**MCP**: `create_draft {name}` (returns the draft tab id), `diff_draft`, `apply_draft`, `discard_draft`.
+**Smoke**: draft adds a node → diff shows 1 added → apply puts it in the drawing; discard leaves the drawing unchanged.
+
+
+## 30. Click actions (hotspots)  (Lucid #6)
+**What**: click actions on shapes in presentation mode and the HTML export: go to page (frame), show / hide / toggle a layer (21), switch a rule set (10), play a flow (27), open link. Clickable drill-down network maps and prototypes.
+**Model** (`shared/actions.ts`, pure, tests): `customData.mydrawAction = {kind: page|layer|rules|flow|link, target, mode?: show|hide|toggle}`; validated like links (`shared/links.ts`).
+**Runtime**: presentation SVG slides (26) get hit areas; HTML export uses the shared runtime from item 27 (`shared/htmlRuntime.ts`, hash-allowed inline script in its CSP) that toggles `<g data-layer>` / `<g data-rule>` groups and switches pages (elements tagged during export). In the editor, ⌘-click runs the action (plain click selects).
+**UI**: Properties section "On click" row (kind + target picker); pointer cursor in presentation.
+**MCP**: `action` on add/update; get_scene shows it.
+**Smoke**: HTML export with a toggle-layer action: click in the page hides the layer group; presentation go-to-page works.
+
+---
+
+## Future: real-time collaboration (design later, not in this round)
+Goal: two or more people (or a person and Claude on another machine) edit the same drawing at once, with comments.
+Questions to design first:
+- **Transport**: LAN peer-to-peer (WebRTC with a local signalling step, or a mydraw-hosted relay), self-hosted server (Excalidraw's `excalidraw-room` socket server, runs on the homelab docker host), or a shared file on a synced folder (iCloud/Syncthing) with merge-on-change. Offline-first app: collaboration must be opt-in and never required.
+- **Merging**: Excalidraw's own collab model (element `version` / `versionNonce` reconciliation, `reconcileElements`) vs. a CRDT (Yjs) over elements; files (images, embedded fonts) by SHA-1 id, fetched on demand; `customData` and drawing meta (properties, layers, rules, data sources, templates) must merge too; one MCP call = one undo step must still hold per user.
+- **Presence**: cursors, selections, follow mode, names/colours; Claude runs as a participant.
+- **Security**: end-to-end encryption of the scene (Excalidraw uses a key in the URL fragment), invite links, read-only share, no data to third parties unless the user chooses a relay; control server stays loopback-only.
+- **Comments**: threads pinned to elements or scene points (`customData.mydrawComments` or a side file), resolve/reopen, optional in exports; works without live collaboration (review by file). Lucidchart inputs: comment threads, sticky notes with voting, @mentions.
+- **Conflicts with existing features**: version history per participant (named versions, item 3), autosave owner, file-watch conflicts, layers/visibility per user vs. shared, live data sources (who refreshes).
+Output of that design: a `plan-collab.md` with a chosen transport, merge model and a first milestone (likely: comments + shared-folder sync, then live sessions).

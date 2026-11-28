@@ -5,7 +5,25 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
+import {
+  DRAWIO_LICENSE,
+  DRAWIO_LICENSE_URL,
+  DRAWIO_PACKS,
+  DRAWIO_TAG,
+  STENCILS_PATH,
+  drawioCollection,
+  isNearBlackOnly,
+  planDrawioPack,
+  rawUrl,
+  sidebarPath,
+  type DrawioPackDef,
+} from "../../shared/drawioPacks";
+import { renderDrawioShape } from "../../shared/drawioShapes";
+import { extractSidebarEntries, type SidebarEntry } from "../../shared/drawioSidebar";
+import { StencilRegistry, base64ToBytes, decodeStencilSet, extractStencilEntries } from "../../shared/drawioStencils";
 import type { CollectionMeta } from "../../shared/library";
+import { recolorSvg } from "../../shared/recolor";
 import { safeSegment } from "../../shared/library";
 import {
   MONO_ICON_COLOR,
@@ -25,9 +43,11 @@ export interface PackInfo {
   approxMB: number;
   license: string;
   licenseUrl: string;
+  /** Where the icons come from: official vendor/icon-set packages, or draw.io's shape libraries. */
+  source?: "drawio";
 }
 
-export const PACKS: PackInfo[] = [
+const OFFICIAL_PACKS: PackInfo[] = [
   {
     id: "aws",
     collection: "AWS",
@@ -136,6 +156,23 @@ export const PACKS: PackInfo[] = [
     license: "CC0-1.0 (Simple Icons)",
     licenseUrl: "https://github.com/simple-icons/simple-icons",
   },
+];
+
+/** draw.io's shape libraries (shared/drawioPacks.ts), one pack each, collection "draw.io <title>". */
+export const PACKS: PackInfo[] = [
+  ...OFFICIAL_PACKS,
+  ...DRAWIO_PACKS.map(
+    (p): PackInfo => ({
+      id: p.id,
+      collection: drawioCollection(p),
+      title: drawioCollection(p),
+      description: p.description,
+      approxMB: p.approxMB,
+      license: DRAWIO_LICENSE,
+      licenseUrl: DRAWIO_LICENSE_URL,
+      source: "drawio",
+    }),
+  ),
 ];
 
 export type Progress = (msg: string) => void;
@@ -565,6 +602,182 @@ async function buildDashboard(w: PackWriter, _tmp: string, log: Progress): Promi
   await Promise.all(Array.from({ length: 12 }, worker));
 }
 
+// ---------- draw.io shape libraries ----------
+// One download (stencils.min.js, all ~9,000 stencils) serves every draw.io pack; each pack also reads its
+// sidebar file(s) for names, palettes and colors. Both are parsed as data (shared/drawioStencils.ts,
+// shared/drawioSidebar.ts), never run. Repo SVG files (Azure, IBM, ...) are downloaded one by one.
+
+const DRAWIO_ORIGIN = () => process.env.MYDRAW_DRAWIO_ORIGIN || "https://raw.githubusercontent.com";
+let drawioCacheDir: string | null = null;
+
+/** Keep draw.io downloads in `<dir>/drawio/<tag>/` (reused by later installs and by .drawio import). */
+export function setDrawioCacheDir(dir: string | null): void {
+  drawioCacheDir = dir;
+}
+
+/** Where the cached stencil bundle lives (or would), for the .drawio importer. */
+export function drawioStencilsFile(dir = drawioCacheDir): string | null {
+  return dir ? path.join(dir, "drawio", DRAWIO_TAG, "stencils.min.js") : null;
+}
+
+async function fetchCapped(url: string, maxBytes: number): Promise<Buffer> {
+  const res = await fetch(url, { headers: UA, redirect: "follow" });
+  if (!res.ok) throw new Error(`download failed (${res.status}): ${url}`);
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > maxBytes) throw new Error(`download too large: ${url}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new Error(`download too large: ${url}`);
+  return buf;
+}
+
+/** A file of the pinned draw.io release: from the cache folder when there, else downloaded (and cached). */
+async function drawioFile(repoPath: string, maxBytes: number): Promise<string> {
+  const cached = drawioCacheDir ? path.join(drawioCacheDir, "drawio", DRAWIO_TAG, path.basename(repoPath)) : null;
+  if (cached && fs.existsSync(cached)) return fs.readFileSync(cached, "utf8");
+  const text = (await fetchCapped(rawUrl(repoPath, DRAWIO_ORIGIN()), maxBytes)).toString("utf8");
+  if (cached) {
+    fs.mkdirSync(path.dirname(cached), { recursive: true });
+    fs.writeFileSync(`${cached}.part`, text);
+    fs.renameSync(`${cached}.part`, cached);
+  }
+  return text;
+}
+
+/** Parse a stencils.min.js bundle into a registry (sets that fail to decode are skipped). */
+export function stencilRegistryFrom(js: string): StencilRegistry {
+  if (!js.includes("mxStencilRegistry.loadStencil")) throw new Error("not a draw.io stencil bundle");
+  const reg = new StencilRegistry();
+  for (const b64 of extractStencilEntries(js).values()) {
+    try {
+      reg.addSet(decodeStencilSet(new Uint8Array(zlib.inflateRawSync(base64ToBytes(b64), { maxOutputLength: 32 * 1024 * 1024 }))));
+    } catch {
+      // one bad set must not stop the others
+    }
+  }
+  if (!reg.size) throw new Error("no stencils in the draw.io bundle");
+  return reg;
+}
+
+/** Registry shared by the draw.io packs of one install run. */
+let drawioRun: Promise<StencilRegistry> | null = null;
+const drawioSidebars = new Map<string, SidebarEntry[]>();
+
+async function drawioRegistry(log: Progress): Promise<StencilRegistry> {
+  if (!drawioRun) {
+    log("draw.io: loading the stencil library…");
+    drawioRun = drawioFile(STENCILS_PATH, 32 * 1024 * 1024).then(stencilRegistryFrom);
+    drawioRun.catch(() => (drawioRun = null));
+  }
+  return drawioRun;
+}
+
+async function sidebarEntries(name: string, log: Progress): Promise<SidebarEntry[]> {
+  let entries = drawioSidebars.get(name);
+  if (!entries) {
+    try {
+      entries = extractSidebarEntries(await drawioFile(sidebarPath(name), 8 * 1024 * 1024));
+    } catch (e) {
+      log(`draw.io: sidebar ${name} unavailable (${(e as Error).message})`);
+      entries = [];
+    }
+    drawioSidebars.set(name, entries);
+  }
+  return entries;
+}
+
+// --- draw.io stencils for .drawio import (main renders, the renderer asks over IPC) ---
+
+let importRegistry: Promise<StencilRegistry | null> | null = null;
+let importRelease: ReturnType<typeof setTimeout> | null = null;
+
+/** The registry for imports: the cached bundle, else (when `download`) fetched and cached; null if neither. */
+function registryForImport(download: boolean): Promise<StencilRegistry | null> {
+  if (importRelease) clearTimeout(importRelease);
+  importRelease = setTimeout(() => (importRegistry = null), 120_000);
+  importRelease.unref?.();
+  if (!importRegistry) {
+    const file = drawioStencilsFile();
+    importRegistry = (async () => {
+      if (file && fs.existsSync(file)) return stencilRegistryFrom(fs.readFileSync(file, "utf8"));
+      if (!download || !drawioCacheDir) return null;
+      return stencilRegistryFrom(await drawioFile(STENCILS_PATH, 32 * 1024 * 1024));
+    })();
+    importRegistry.catch(() => (importRegistry = null));
+  }
+  return importRegistry;
+}
+
+const MAX_REQUESTS = 5000;
+
+/**
+ * Draw draw.io stencil shapes of an imported file as SVG (one result per request; null = cannot).
+ * Input comes from the renderer: validated here.
+ */
+export async function renderStencilRequests(raw: unknown, opts: { download: boolean }): Promise<Array<string | null>> {
+  if (!Array.isArray(raw)) return [];
+  const reqs = raw.slice(0, MAX_REQUESTS);
+  const reg = await registryForImport(opts.download).catch(() => null);
+  const memo = new Map<string, string | null>();
+  return reqs.map((r): string | null => {
+    if (!reg || !r || typeof r !== "object") return null;
+    const { style, width, height } = r as { style?: unknown; width?: unknown; height?: unknown };
+    if (!style || typeof style !== "object" || Array.isArray(style)) return null;
+    const entries = Object.entries(style as Record<string, unknown>).filter(
+      (e): e is [string, string] => typeof e[1] === "string" && e[0].length < 64 && e[1].length < 4096,
+    );
+    if (entries.length > 80) return null;
+    const w = Math.min(4000, Math.max(1, Number(width) || 0));
+    const h = Math.min(4000, Math.max(1, Number(height) || 0));
+    const st = Object.fromEntries(entries);
+    const key = JSON.stringify([st, w, h]);
+    if (!memo.has(key)) {
+      let svg: string | null = null;
+      try {
+        svg = renderDrawioShape(reg, st, w, h)?.svg ?? null;
+      } catch {
+        svg = null;
+      }
+      memo.set(key, svg);
+    }
+    return memo.get(key)!;
+  });
+}
+
+function buildDrawio(def: DrawioPackDef) {
+  return async (w: PackWriter, _tmp: string, log: Progress): Promise<void> => {
+    const reg = await drawioRegistry(log);
+    const sidebars = new Map<string, SidebarEntry[]>();
+    for (const name of def.sidebars) sidebars.set(name, await sidebarEntries(name, log));
+    const plan = planDrawioPack(def, sidebars, reg);
+    const label = drawioCollection(def);
+    const tint = (svg: string) => (def.mono && isNearBlackOnly(svg) ? recolorSvg(svg, MONO_ICON_COLOR) : svg);
+    const files: typeof plan.items = [];
+    for (const item of plan.items) {
+      const src = item.source;
+      if (src.kind === "file") files.push(item);
+      else if (src.kind === "svg") w.add(item.group, item.title, src.svg, item.tags);
+      else {
+        const r = renderDrawioShape(reg, src.style, src.w, src.h);
+        if (r) w.add(item.group, item.title, tint(r.svg), item.tags);
+      }
+    }
+    let done = 0;
+    const worker = async () => {
+      for (let item = files.shift(); item; item = files.shift()) {
+        if (item.source.kind !== "file") continue;
+        try {
+          const svg = (await fetchCapped(rawUrl(item.source.path, DRAWIO_ORIGIN()), 2 * 1024 * 1024)).toString("utf8");
+          if (/<svg[\s>]/i.test(svg.slice(0, 4096))) w.add(item.group, item.title, svg, item.tags);
+        } catch {
+          // a missing file must not fail the pack
+        }
+        if (++done % 200 === 0) log(`${label}: ${done} files…`);
+      }
+    };
+    await Promise.all(Array.from({ length: 12 }, worker));
+  };
+}
+
 const BUILDERS: Record<string, (w: PackWriter, tmp: string, log: Progress) => Promise<void>> = {
   aws: buildAws,
   azure: buildAzure,
@@ -578,6 +791,7 @@ const BUILDERS: Record<string, (w: PackWriter, tmp: string, log: Progress) => Pr
   lucide: infraBuilder("lucide", "Lucide"),
   devicon: buildDevicon,
   simple: buildSimple,
+  ...Object.fromEntries(DRAWIO_PACKS.map((p) => [p.id, buildDrawio(p)])),
 };
 
 /** Is `collection` in `root` managed by the downloader (or absent)? User folders are never overwritten. */
@@ -636,6 +850,8 @@ export async function installPacks(root: string, ids: string[], log: Progress = 
     }
   }
   writeLicenses(root);
+  drawioRun = null; // the registry is large; keep it only for one run
+  drawioSidebars.clear();
   return results;
 }
 

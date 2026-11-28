@@ -1384,6 +1384,36 @@ li[data-testid="addToLibrary"] {
   font-size: 13px;
 }
 
+.md-packs-bulk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -2px 2px 6px;
+  color: var(--md-muted);
+  font-size: 12px;
+}
+
+.md-packs-all {
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  color: var(--md-accent, #4589ff);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.md-packs-all:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.md-badge-drawio {
+  margin-left: 2px;
+  background: color-mix(in srgb, #f08705 18%, transparent);
+  color: #c46c00;
+}
+
+.md-packs-source,
 .md-packs-sort {
   padding: 6px 8px;
   border: 1px solid var(--md-border);

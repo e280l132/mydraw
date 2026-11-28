@@ -43,3 +43,13 @@ describe("pack sort", () => {
     expect(packs).toEqual(copy);
   });
 });
+
+describe("pack source filter", () => {
+  const mixed: PackLike[] = [...packs, { ...pack("drawio-cisco", "draw.io Cisco", 1), source: "drawio" }];
+  it("lists official packs, draw.io libraries, or both", () => {
+    expect(filterAndSortPacks(mixed, "", "name", "drawio").map((p) => p.id)).toEqual(["drawio-cisco"]);
+    expect(filterAndSortPacks(mixed, "", "name", "icons").map((p) => p.id)).toEqual(["aws", "dashboard", "network"]);
+    expect(filterAndSortPacks(mixed, "", "name").length).toBe(4);
+    expect(filterAndSortPacks(mixed, "cisco", "name", "icons")).toEqual([]);
+  });
+});

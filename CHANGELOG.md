@@ -6,6 +6,12 @@ under "What's new" when it offers the update.
 
 ## 0.2.2
 
+draw.io shape libraries:
+
+- The Icon packs dialog now also offers draw.io's shape libraries (about 11,600 shapes in 47 libraries): Cisco, Cisco 19, Cisco SAFE, Network, Rack, AWS (current, 2017-2018, classic, 3D), Azure, Google Cloud, Kubernetes, Microsoft, Office, IBM, Alibaba, Cloudflare, Citrix, Veeam, VMware, Electrical, Process Engineering (P&ID), Signs, Mockups and more. Each installs as a "draw.io …" collection in the Stencils panel, grouped as in draw.io
+- Show only icon packs or only draw.io libraries, and tick every listed pack at once
+- Opening a .drawio file now draws its Cisco, AWS, Rack… shapes instead of plain boxes (draw.io's stencil library is downloaded once, or reused from a pack install)
+
 - Install without admin rights: when you can't add apps to /Applications, the Set up window offers "Just for me" and moves mydraw to your own Applications folder (~/Applications), no password needed. Updates work from there too
 - The Set up window lets you choose All users (/Applications) or Just for me, and warns when another copy of mydraw is in the other folder
 

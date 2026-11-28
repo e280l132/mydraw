@@ -33,6 +33,7 @@ const http = await import("node:http");
 const fakeFontDir = path.join(root, "node_modules/@fontsource/bangers");
 const fakeRanges = JSON.parse(fs.readFileSync(path.join(fakeFontDir, "unicode.json"), "utf8"));
 const fakeFont = { id: "smoke-display", family: "Smoke Display", subsets: ["latin", "latin-ext"], weights: [400], styles: ["normal"], defSubset: "latin", category: "display", license: "OFL-1.1", type: "google" };
+const drawioHits = { bundle: 0 };
 const fontServer = http.createServer((req, res) => {
   const send = (code, body, type = "application/json") => {
     res.writeHead(code, { "Content-Type": type });
@@ -42,6 +43,25 @@ const fontServer = http.createServer((req, res) => {
   if (req.url === "/repos/e280l132/mydraw/releases/latest") {
     const dmg = "mydraw-99.0.0-arm64.dmg";
     return send(200, JSON.stringify({ tag_name: "v99.0.0", draft: false, prerelease: false, body: "## 99.0\n- smoke", html_url: "https://github.com/e280l132/mydraw/releases", assets: [{ name: dmg, browser_download_url: `https://github.com/e280l132/mydraw/releases/download/v99.0.0/${dmg}`, size: 1 }, { name: `${dmg}.sha256`, browser_download_url: `https://github.com/e280l132/mydraw/releases/download/v99.0.0/${dmg}.sha256`, size: 1 }] }));
+  }
+  // Also a stand-in for raw.githubusercontent.com/jgraph/drawio (draw.io packs, MYDRAW_DRAWIO_ORIGIN):
+  // a two-set stencil bundle and a one-palette PID sidebar; other sidebars are missing.
+  if (req.url === "/jgraph/drawio/v32.7.7/src/main/webapp/js/stencils.min.js") {
+    drawioHits.bundle++;
+    return send(200, fs.readFileSync(path.join(root, "tests/fixtures/drawio/stencils-sample.js")), "text/javascript");
+  }
+  if (req.url === "/jgraph/drawio/v32.7.7/src/main/webapp/js/diagramly/sidebar/Sidebar-PID.js") {
+    return send(
+      200,
+      `Sidebar.prototype.addPidMixersPalette = function() {
+        var s = 'shape=mxgraph.pid.mixers.';
+        this.addPaletteFunctions('pidMixers', 'Process Engineering / Mixers', false, [
+          this.createVertexTemplateEntry(s + 'kneader;', 50, 40, '', 'Kneader'),
+          this.createVertexTemplateEntry('shape=mxgraph.pid2valves.valve;', 50, 40, '', 'JS drawn (skipped)')
+        ]);
+      };`,
+      "text/javascript",
+    );
   }
   if (req.url === "/v1/fonts") return send(200, JSON.stringify([fakeFont, { ...fakeFont, id: "smoke-icons", family: "Smoke Icons", category: "icons" }]));
   if (req.url === "/v1/fonts/smoke-display") return send(200, JSON.stringify({ ...fakeFont, unicodeRange: fakeRanges }));
@@ -106,7 +126,7 @@ async function launch() {
   const app = await electron.launch({
     executablePath: electronBinary(),
     args: [root],
-    env: { ...process.env, MYDRAW_TEST: "1", MYDRAW_USER_DATA: userData, MYDRAW_LIBRARY: libraryDir, MYDRAW_FONT_API: fontOrigin, MYDRAW_FONT_CDN: fontOrigin, MYDRAW_UPDATE_API: fontOrigin, MYDRAW_CLAUDE: fakeClaude },
+    env: { ...process.env, MYDRAW_TEST: "1", MYDRAW_USER_DATA: userData, MYDRAW_LIBRARY: libraryDir, MYDRAW_FONT_API: fontOrigin, MYDRAW_FONT_CDN: fontOrigin, MYDRAW_UPDATE_API: fontOrigin, MYDRAW_DRAWIO_ORIGIN: fontOrigin, MYDRAW_CLAUDE: fakeClaude },
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1400, height: 860 });
@@ -835,6 +855,37 @@ await waitFor(async () => (await page.locator('.md-pack[data-pack="network"] .md
 await page.keyboard.press("Escape");
 await waitFor(async () => (await page.locator(".md-packs-search").count()) === 0, "dialog closes");
 
+step("draw.io libraries: source filter, tick all shown, install one (one stencil download), .drawio import draws stencils");
+await page.click(".md-panel-head .md-packs-btn");
+await page.selectOption(".md-packs-source", "drawio");
+await waitFor(async () => (await page.locator(".md-pack").count()) > 40, "draw.io libraries listed");
+const shownPacks = await page.locator(".md-pack").evaluateAll((els) => els.map((e) => e.getAttribute("data-pack")));
+assert.ok(shownPacks.every((id) => id.startsWith("drawio-")), "only draw.io libraries in that view");
+assert.ok(shownPacks.includes("drawio-aws") && shownPacks.includes("drawio-azure") && shownPacks.includes("drawio-kubernetes"), "cloud libraries too");
+assert.equal(await page.locator('.md-pack[data-pack="drawio-cisco"] .md-badge-drawio').count(), 1, "draw.io badge");
+await page.click(".md-packs-all");
+assert.equal(await page.locator(".md-pack input:checked").count(), shownPacks.length, "Tick all shown ticks every listed pack");
+await page.click(".md-packs-all");
+assert.equal(await page.locator(".md-pack input:checked").count(), 0, "...and untick");
+await page.selectOption(".md-packs-source", "icons");
+await waitFor(async () => (await page.locator('.md-pack[data-pack^="drawio-"]').count()) === 0 && (await page.locator(".md-pack").count()) > 5, "official packs only");
+await page.selectOption(".md-packs-source", "drawio");
+await page.fill(".md-packs-search", "valves pumps");
+await waitFor(async () => (await page.locator(".md-pack").count()) === 1, "search finds the P&ID library");
+await page.check('.md-pack[data-pack="drawio-pid"] input');
+await page.click(".md-modal-actions .primary");
+const pidDir = path.join(libraryDir, "draw.io Process Engineering (P&ID)");
+await waitFor(() => fs.existsSync(path.join(pidDir, "collection.json")), "draw.io pack installed", 30000);
+const pidMeta = JSON.parse(fs.readFileSync(path.join(pidDir, "collection.json"), "utf8"));
+assert.equal(pidMeta.managedBy, "mydraw-packs");
+assert.equal(pidMeta.pack, "drawio-pid");
+assert.ok(fs.existsSync(path.join(pidDir, "Mixers", "Kneader.svg")), "sidebar entry under its palette folder");
+assert.ok(fs.readdirSync(path.join(pidDir, "More", "Mixers")).length >= 3, "the set's other stencils under More");
+assert.ok(fs.readFileSync(path.join(pidDir, "Mixers", "Kneader.svg"), "utf8").startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="'), "drawn as SVG");
+assert.ok(fs.existsSync(path.join(userData, "drawio", "v32.7.7", "stencils.min.js")), "stencil bundle cached for later");
+await waitFor(async () => (await page.locator(".md-packs-search").count()) === 0, "dialog closes after a clean install");
+
+
 step("new tab + crash recovery of unsaved drawing");
 await t((x) => x.newTab());
 await waitFor(async () => (await t((x) => x.elementCount())) === 0, "new tab mounted");
@@ -924,6 +975,22 @@ assert.ok((await client.listTools()).tools.length >= 30, "MCP tools listed");
   const text = got.messages[0].content.text;
   assert.ok(/screenshot/.test(text) && /lint_diagram/.test(text) && /do NOT run auto_layout/.test(text) && /request path/.test(text), "tidy_diagram recipe honours its arguments");
 }
+
+step("draw.io shapes: installed library is searchable; a .drawio file's stencil shapes come in drawn");
+const pidHits = await call("search_stencils", { query: "kneader" });
+assert.ok(JSON.stringify(pidHits).includes("draw.io Process Engineering"), "installed shapes are searchable");
+const stencilXml = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="k" value="Mixer A" style="shape=mxgraph.pid.mixers.kneader;fillColor=#ffffff;strokeColor=#000000" vertex="1" parent="1"><mxGeometry x="40" y="300" width="100" height="80" as="geometry"/></mxCell>
+  <mxCell id="u" value="Odd" style="shape=mxgraph.nope.thing" vertex="1" parent="1"><mxGeometry x="240" y="300" width="80" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel>`;
+const stencilDrawio = path.join(work, "stencils.drawio");
+fs.writeFileSync(stencilDrawio, stencilXml);
+await call("open_drawing", { path: stencilDrawio });
+const stencilScene = await call("get_scene");
+const kneader = stencilScene.elements.find((e) => e.label === "Mixer A" || e.text === "Mixer A");
+assert.ok(kneader && kneader.type !== "rectangle", `a draw.io stencil comes in as a drawing, not a box (${kneader?.type})`);
+assert.ok(stencilScene.elements.some((e) => e.type === "rectangle" && (e.label === "Odd" || e.text === "Odd")), "an unknown stencil is still a box");
+assert.equal(drawioHits.bundle, 1, "draw.io's stencil bundle was downloaded once (install), reused for the import");
 
 const drawing = await call("new_drawing", { title: "MCP test" });
 assert.equal(drawing.active, true);
