@@ -1,16 +1,29 @@
 // Installs the packaged app (after `npm run package`): npm run install-app
-//  - copies release/mac-arm64/mydraw.app to /Applications (replacing an older copy)
+//  - copies release/mac-arm64/mydraw.app to /Applications, or ~/Applications when /Applications is
+//    not writable (no admin rights); MYDRAW_INSTALL_DIR picks another folder. Replaces an older copy.
 //  - links ~/.local/bin/mydraw to the app's `mydraw` command (never overwrites another file)
 //  - prints the command that registers the app's MCP server with Claude Code (it does not run it)
+// For release downloads use install.sh (curl | bash) instead: it does the same from GitHub.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pickTarget } from "../shared/setup.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = path.join(root, "release", "mac-arm64", "mydraw.app");
-const dest = process.env.MYDRAW_INSTALL_DIR ? path.join(process.env.MYDRAW_INSTALL_DIR, "mydraw.app") : "/Applications/mydraw.app";
+const canWrite = (dir) => {
+  try {
+    fs.accessSync(dir, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const destDir = process.env.MYDRAW_INSTALL_DIR || (pickTarget(canWrite("/Applications")) === "system" ? "/Applications" : path.join(os.homedir(), "Applications"));
+fs.mkdirSync(destDir, { recursive: true });
+const dest = path.join(destDir, "mydraw.app");
 const binDir = path.join(os.homedir(), ".local", "bin");
 const link = path.join(binDir, "mydraw");
 const wrapper = path.join(dest, "Contents", "Resources", "bin", "mydraw");
@@ -36,7 +49,7 @@ const version = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleS
 console.log(`Installing mydraw ${version} to ${dest}`);
 fs.rmSync(dest, { recursive: true, force: true });
 execFileSync("ditto", [src, dest]);
-execFileSync("xattr", ["-dr", "com.apple.quarantine", dest], { stdio: "ignore" });
+execFileSync("xattr", ["-cr", dest], { stdio: "ignore" });
 
 // The `mydraw` command: a symlink into the app, so updates of the app update it too.
 fs.mkdirSync(binDir, { recursive: true });
@@ -66,7 +79,7 @@ try {
 if (!onPath) console.warn(`\n${binDir} is not on your PATH. Add it (e.g. in ~/.zshrc: export PATH="$HOME/.local/bin:$PATH").`);
 
 console.log(`
-Done. Open mydraw from Applications.
+Done. Open mydraw from ${destDir}.
 Try the command:  mydraw --version
 
 Claude Code: open mydraw, Preferences → Command line & Claude Code… → Connect Claude Code.

@@ -6,14 +6,24 @@ A local desktop diagramming app built on [Excalidraw](https://github.com/excalid
 
 mydraw is one macOS app (Apple Silicon): the editor, the `mydraw` command and the Claude Code server are all inside `mydraw.app`.
 
-1. Download `mydraw-<version>-arm64.dmg` from [GitHub Releases](https://github.com/e280l132/mydraw/releases) and open it. Its window shows these same steps.
-2. Drag mydraw onto Applications.
-3. The first time only: right-click mydraw in Applications, choose **Open**, then **Open** again (the app is not signed by Apple, so a plain double-click is blocked once).
-4. mydraw opens a **Set up mydraw** window: **Install the command** (`mydraw` in Terminal, a link at `~/.local/bin/mydraw`) and **Connect Claude Code** (registers the built-in MCP server with Claude Code for all projects; asks before replacing another "mydraw" entry). Nothing happens until you click, every step has an undo button, and the window is in Preferences → Command line & Claude Code… later. If mydraw runs from the disk image or Downloads, the window first offers **Move** (needed for updates) to **All users** (`/Applications`) or **Just for me** (`~/Applications`).
+mydraw is not signed or notarized by Apple, so macOS blocks a copy downloaded with a browser. The installer avoids that:
 
-**Without admin rights** (a standard macOS user can't add apps to `/Applications`): don't drag; right-click mydraw in the disk image window → **Open**. The Set up window sees that `/Applications` isn't writable and picks **Just for me**: mydraw copies itself to `~/Applications` (no password) and restarts from there. Updates, the `mydraw` command and Claude Code work the same from there.
+```bash
+curl -fsSL https://raw.githubusercontent.com/e280l132/mydraw/main/install.sh | bash
+```
 
-From this checkout: `npm install`, `npm run package` (builds `release/mydraw-<version>-arm64.dmg` and `release/mac-arm64/mydraw.app`), then either open the DMG as above or `npm run install-app` (quit mydraw first; copies the app to `/Applications` and links the command). `npm run verify-package` checks a built package end to end. The DMG window's background is `packaging/dmg-background.html`; after editing it, `npm run dmg-background` re-renders the committed `dmg-background.tiff`.
+It downloads the latest release DMG from GitHub with curl (curl downloads aren't quarantined), checks its SHA-256, copies `mydraw.app` to `/Applications` (or `~/Applications` when you have no admin rights; no password either way), clears the quarantine flags, links the `mydraw` command at `~/.local/bin/mydraw` (never replaces another file) and opens mydraw. Quit mydraw before re-running it. Read [install.sh](install.sh) first if you like; it is short.
+
+mydraw then opens a **Set up mydraw** window: **Install the command** and **Connect Claude Code** (registers the built-in MCP server with Claude Code for all projects; asks before replacing another "mydraw" entry). Nothing happens until you click, every step has an undo button, and the window is in Preferences → Command line & Claude Code… later.
+
+**By hand from the DMG** (download `mydraw-<version>-arm64.dmg` from [GitHub Releases](https://github.com/e280l132/mydraw/releases)):
+1. Drag mydraw onto Applications. Without admin rights, drag it into the `Applications` folder in your home folder instead (create it if missing). Don't run mydraw from the disk image: macOS keeps blocking it there and updates can't work.
+2. Open it once; macOS says it can't verify it. Then **System Settings → Privacy & Security → Open Anyway** and confirm. (Right-click → Open no longer skips this on current macOS.)
+3. Still refused? In Terminal: `xattr -cr ~/Applications/mydraw.app` (or `/Applications/mydraw.app`), then open it.
+
+After the first install, updates need none of this: the app downloads them itself (see Updates).
+
+From this checkout: `npm install`, `npm run package` (builds `release/mydraw-<version>-arm64.dmg` and `release/mac-arm64/mydraw.app`), then `npm run install-app` (quit mydraw first; copies the app to `/Applications`, or `~/Applications` without admin rights, `MYDRAW_INSTALL_DIR` picks another folder, and links the command), or `MYDRAW_DMG=release/mydraw-<version>-arm64.dmg bash install.sh`. `npm run verify-package` checks a built package end to end. The DMG window's background is `packaging/dmg-background.html`; after editing it, `npm run dmg-background` re-renders the committed `dmg-background.tiff`.
 
 By hand, without the window: `ln -sf /Applications/mydraw.app/Contents/Resources/bin/mydraw ~/.local/bin/mydraw` and `claude mcp add --scope user mydraw -- /Applications/mydraw.app/Contents/Resources/bin/mydraw mcp`.
 

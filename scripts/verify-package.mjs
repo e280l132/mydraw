@@ -90,6 +90,7 @@ try {
   const fakeDmg = path.join(work, dmgName);
   execFileSync("hdiutil", ["create", "-quiet", "-volname", "mydraw", "-srcfolder", newerDir, "-ov", "-format", "UDZO", fakeDmg]);
   const sha = crypto.createHash("sha256").update(fs.readFileSync(fakeDmg)).digest("hex");
+  let badSha = false; // install.sh step: serve a wrong checksum
   server = http.createServer((req, res) => {
     const base = `http://127.0.0.1:${server.address().port}`;
     if (req.url === "/repos/e280l132/mydraw/releases/latest") {
@@ -114,11 +115,63 @@ try {
       res.setHeader("content-length", String(fs.statSync(fakeDmg).size));
       fs.createReadStream(fakeDmg).pipe(res);
     } else if (req.url === `/dl/${dmgName}.sha256`) {
-      res.end(`${sha}  ${dmgName}\n`);
+      res.end(`${badSha ? "0".repeat(64) : sha}  ${dmgName}\n`);
     } else res.writeHead(404).end();
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const api = `http://127.0.0.1:${server.address().port}`;
+
+  // ---------------------------------------------------------------------------------------------
+  step("install.sh (curl | bash installer)");
+  {
+    const ihome = path.join(work, "install-home");
+    fs.mkdirSync(ihome);
+    const ienv = (extra) => ({ ...process.env, HOME: ihome, MYDRAW_USER_DATA: path.join(work, "install-ud"), MYDRAW_NO_OPEN: "1", ...extra });
+    // Async: the fake release server runs in this process, so a sync spawn would starve it.
+    const sh = (extra) =>
+      new Promise((resolve) => {
+        const p = spawn("bash", [path.join(root, "install.sh")], { env: ienv(extra) });
+        let stdout = "";
+        let stderr = "";
+        p.stdout.on("data", (d) => (stdout += d));
+        p.stderr.on("data", (d) => (stderr += d));
+        p.on("close", (status) => resolve({ status, stdout, stderr }));
+      });
+    const appsA = path.join(work, "install-apps-a");
+    if (fs.existsSync(dmg)) {
+      // From the built DMG, quarantined like a browser download.
+      const q = path.join(work, "quarantined.dmg");
+      fs.copyFileSync(dmg, q);
+      execFileSync("xattr", ["-w", "com.apple.quarantine", "0081;00000000;Safari;", q]);
+      const r = await sh({ MYDRAW_DMG: q, MYDRAW_INSTALL_DIR: appsA });
+      assert.equal(r.status, 0, `install.sh from the DMG failed:\n${r.stdout}${r.stderr}`);
+      const inst = path.join(appsA, "mydraw.app");
+      assert.equal(plist(inst, "CFBundleShortVersionString"), version);
+      // com.apple.provenance is system-protected and stays; it does not block launching. Quarantine must be gone.
+      assert.ok(!/com\.apple\.quarantine/.test(execFileSync("xattr", ["-r", inst], { encoding: "utf8" })), "no quarantine flag left");
+      execFileSync("codesign", ["--verify", "--deep", "--strict", inst]);
+      assert.equal(fs.readlinkSync(path.join(ihome, ".local", "bin", "mydraw")), path.join(inst, "Contents", "Resources", "bin", "mydraw"));
+      // Refuses to replace an app that isn't mydraw.
+      const appsB = path.join(work, "install-apps-b");
+      fs.mkdirSync(path.join(appsB, "mydraw.app", "Contents"), { recursive: true });
+      fs.writeFileSync(path.join(appsB, "mydraw.app", "Contents", "Info.plist"), '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.other</string></dict></plist>');
+      const r2 = await sh({ MYDRAW_DMG: q, MYDRAW_INSTALL_DIR: appsB });
+      assert.notEqual(r2.status, 0, "must not replace another app");
+      assert.match(r2.stderr, /is not mydraw/);
+    }
+    // From the (fake) GitHub release: download, checksum, newer version replaces the copy.
+    const r3 = await sh({ MYDRAW_RELEASE_API: api, MYDRAW_INSTALL_DIR: appsA });
+    assert.equal(r3.status, 0, `install.sh from the release failed:\n${r3.stdout}${r3.stderr}`);
+    assert.match(r3.stdout, /Checksum OK/);
+    assert.equal(plist(path.join(appsA, "mydraw.app"), "CFBundleShortVersionString"), next);
+    badSha = true;
+    const r4 = await sh({ MYDRAW_RELEASE_API: api, MYDRAW_INSTALL_DIR: path.join(work, "install-apps-c") });
+    badSha = false;
+    assert.notEqual(r4.status, 0, "a wrong checksum must fail");
+    assert.match(r4.stderr, /checksum mismatch/);
+    assert.ok(!fs.existsSync(path.join(work, "install-apps-c", "mydraw.app")), "nothing installed after a bad checksum");
+    console.log("  DMG, release download, bad checksum and foreign app all behave");
+  }
 
   // ---------------------------------------------------------------------------------------------
   step("start a copy of the app");

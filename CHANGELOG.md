@@ -14,6 +14,8 @@ draw.io shape libraries:
 
 - Install without admin rights: when you can't add apps to /Applications, the Set up window offers "Just for me" and moves mydraw to your own Applications folder (~/Applications), no password needed. Updates work from there too
 - The Set up window lets you choose All users (/Applications) or Just for me, and warns when another copy of mydraw is in the other folder
+- One-line installer: `curl -fsSL https://raw.githubusercontent.com/e280l132/mydraw/main/install.sh | bash` downloads the latest release, checks its checksum and installs it to /Applications or ~/Applications without the macOS "can't verify" block (mydraw has no Apple signature). The disk image window now explains Privacy & Security → Open Anyway instead of right-click → Open, which current macOS no longer allows
+- Updates clear every macOS download flag from the new version, so an update can never be blocked
 
 ## 0.2.1
 

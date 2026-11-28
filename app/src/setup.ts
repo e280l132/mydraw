@@ -239,7 +239,7 @@ async function moveToApplications(bundle: string | null, target: InstallTarget):
   const staging = path.join(destDir, ".mydraw-move.app");
   fs.rmSync(staging, { recursive: true, force: true });
   await run("ditto", [bundle, staging]);
-  await run("xattr", ["-dr", "com.apple.quarantine", staging]).catch(() => undefined);
+  await run("xattr", ["-cr", staging]).catch(() => undefined);
   fs.rmSync(dest, { recursive: true, force: true });
   fs.renameSync(staging, dest);
   app.relaunch({ execPath: path.join(dest, "Contents", "MacOS", "mydraw"), args: [] });

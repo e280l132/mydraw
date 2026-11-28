@@ -110,10 +110,13 @@ fs.writeFileSync(
   `${notes}
 
 ### Install (Apple Silicon Macs)
-1. Download \`${path.basename(dmg)}\` below and open it.
-2. Drag mydraw onto Applications.
-3. First time only: right-click mydraw in Applications, choose **Open**, then **Open** again (the app is not signed by Apple).
-4. In the **Set up mydraw** window, click **Install the command** and **Connect Claude Code** if you want them.
+Paste this into Terminal (downloads this release, checks its SHA-256, installs to /Applications or, without admin rights, ~/Applications, no Gatekeeper warning):
+
+\`\`\`
+curl -fsSL https://raw.githubusercontent.com/e280l132/mydraw/main/install.sh | bash
+\`\`\`
+
+Or by hand: download \`${path.basename(dmg)}\` below, drag mydraw onto Applications (or ~/Applications), open it once, then System Settings → Privacy & Security → **Open Anyway** (the app is not signed by Apple). In the **Set up mydraw** window, click **Install the command** and **Connect Claude Code** if you want them.
 
 Already installed? mydraw offers this update itself (Help → Check for Updates).
 `,

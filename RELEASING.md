@@ -12,7 +12,7 @@ How to publish a new version that installed apps will offer as an update. For th
 | The disk image you give people | `release/mydraw-<version>-arm64.dmg` |
 | Checksum (made by the release script) | `release/mydraw-<version>-arm64.dmg.sha256` |
 
-The DMG window shows the app, an Applications shortcut and, on its background, the drag arrow and the first-launch note (`packaging/dmg-background.html`; after editing it run `npm run dmg-background` and commit the TIFF). To try the app yourself without publishing: `npm run install-app` copies `mydraw.app` into `/Applications` (quit mydraw first) and creates the `mydraw` command.
+The DMG window shows the app, an Applications shortcut and, on its background, the drag arrow and the first-launch note (Privacy & Security → Open Anyway; `packaging/dmg-background.html`; after editing it run `npm run dmg-background` and commit the TIFF). The release notes lead with the one-line installer (`install.sh` on `main`), which reads the latest release, so it must keep finding `mydraw-<version>-arm64.dmg` + `.sha256`. To try the app yourself without publishing: `npm run install-app` copies `mydraw.app` into `/Applications` (or `~/Applications` without admin rights; quit mydraw first) and creates the `mydraw` command; `MYDRAW_DMG=release/mydraw-<version>-arm64.dmg bash install.sh` tries the installer on the built DMG.
 
 ## Version numbers
 

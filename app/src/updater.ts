@@ -186,6 +186,9 @@ async function install(): Promise<void> {
     const dest = path.join(path.dirname(target), ".mydraw-update.app");
     fs.rmSync(dest, { recursive: true, force: true });
     await run("ditto", [src, dest]);
+    // Node-written files carry no quarantine, but clear any flag macOS may still attach
+    // (quarantine, provenance) so Gatekeeper never blocks the swapped-in app.
+    await run("xattr", ["-cr", dest]).catch(() => undefined);
     const plist = path.join(dest, "Contents", "Info.plist");
     const read = async (key: string) => (await run("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, plist])).stdout.trim();
     if ((await read("CFBundleIdentifier")) !== BUNDLE_ID) throw new Error("the downloaded app is not mydraw");
