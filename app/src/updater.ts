@@ -35,6 +35,7 @@ import {
   type UpdateStatus,
 } from "../../shared/update";
 import type { Settings } from "../../shared/types";
+import { fetchNoRedirect } from "./netFetch";
 
 const run = promisify(execFile);
 const BUNDLE_ID = "dev.mydraw.app";
@@ -242,17 +243,13 @@ async function fetchChecked(url: string, accept = "*/*"): Promise<Response> {
   const extra = testApi ? [new URL(testApi).origin] : [];
   for (let hop = 0; hop < 6; hop++) {
     if (!allowedDownloadUrl(url, extra)) throw new Error(`refusing to download from ${new URL(url).host}`);
-    const res = await fetch(url, {
-      redirect: "manual",
-      headers: { Accept: accept, "User-Agent": `mydraw-updater/${APP_VERSION}` },
-      signal: AbortSignal.timeout(hop === 0 && accept !== "*/*" ? 10_000 : 600_000),
-    });
-    const location = res.headers.get("location");
-    if (res.status >= 300 && res.status < 400 && location) {
-      url = new URL(location, url).href;
+    // Chromium's network stack, so the system proxy (manual, PAC, keychain certificates) applies.
+    const hopRes = await fetchNoRedirect(url, { Accept: accept, "User-Agent": `mydraw-updater/${APP_VERSION}` }, hop === 0 && accept !== "*/*" ? 20_000 : 60_000);
+    if (hopRes.location) {
+      url = hopRes.location;
       continue;
     }
-    return res;
+    return hopRes.response!;
   }
   throw new Error("too many redirects");
 }

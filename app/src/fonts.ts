@@ -24,6 +24,7 @@ import {
 } from "../../shared/fonts";
 import type { CatalogFont } from "../../shared/types";
 import { isWoff2, woff2Metrics } from "../../shared/woff2";
+import { proxyFetch } from "./netFetch";
 
 export const FONT_SCHEME = "mdfont";
 
@@ -79,13 +80,13 @@ function metricsOf(bytes: Buffer): FontMetrics {
 }
 
 async function getJson(url: string): Promise<unknown> {
-  const res = await net.fetch(url);
+  const res = await proxyFetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }
 
 async function getBytes(url: string): Promise<Buffer> {
-  const res = await net.fetch(url);
+  const res = await proxyFetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
 }

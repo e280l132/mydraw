@@ -31,7 +31,7 @@ The version is shown at the bottom of the main menu (☰), in Help → mydraw fe
 
 ## Updates
 
-Versions are major.minor (0.1, 0.2, …; a third number for bug-fix builds). The installed app checks GitHub once a day (Preferences → "Check for updates automatically"; Help → Check for Updates… any time). When a newer version is out, a banner offers **Update** (downloads the DMG, checks its SHA-256, prepares the new app next to the old one), **What's new** and **Skip this version**; **Restart now** swaps in the new version, or it is swapped when you next quit. The checksum proves the download is complete, not who made it: the app trusts the GitHub repository (there is no Apple signature).
+Versions are major.minor (0.1, 0.2, …; a third number for bug-fix builds). The installed app checks GitHub once a day (Preferences → "Check for updates automatically"; Help → Check for Updates… any time). When a newer version is out, a banner offers **Update** (downloads the DMG, checks its SHA-256, prepares the new app next to the old one), **What's new** and **Skip this version**; **Restart now** swaps in the new version, or it is swapped when you next quit. The checksum proves the download is complete, not who made it: the app trusts the GitHub repository (there is no Apple signature). Behind a proxy, updates (and icon packs, fonts, Ask Claude) use the Mac's proxy settings from System Settings → Network; proxies that ask for a password are not supported yet. The installer uses curl, which needs `export HTTPS_PROXY=http://proxy:port` in that Terminal first.
 
 Publishing a release (maintainer): see [RELEASING.md](RELEASING.md). In short: add a `## <version>` section to `CHANGELOG.md`, commit, then `npm run release -- minor`.
 

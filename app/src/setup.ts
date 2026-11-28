@@ -12,6 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
+import { proxyEnvFor } from "../../shared/proxy";
+import { proxyFor } from "./netFetch";
 import {
   bundleCommand,
   canReplaceCommand,
@@ -129,6 +131,10 @@ function isExecutable(p: string): boolean {
 export async function claudeEnv(): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: (await loginPath()) || process.env.PATH };
   for (const k of ["ELECTRON_RUN_AS_NODE", "MYDRAW_TEST", "MYDRAW_DEV_URL"]) delete env[k];
+  // Claude Code only reads HTTPS_PROXY & co.; pass on the system proxy (Chromium's answer, PAC
+  // included) unless the environment already names one.
+  const pac = await proxyFor("https://api.anthropic.com/").catch(() => null);
+  Object.assign(env, proxyEnvFor(env, pac));
   return env;
 }
 

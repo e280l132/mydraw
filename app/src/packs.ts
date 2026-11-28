@@ -179,14 +179,21 @@ export type Progress = (msg: string) => void;
 
 const UA = { "User-Agent": "mydraw-stencil-downloader" };
 
+// Plain Node by default (scripts/fetch-packs.mjs runs without Electron). The app swaps in Chromium's
+// network stack (netFetch.ts proxyFetch) so downloads use the system proxy.
+let doFetch: typeof fetch = (input, init) => fetch(input, init);
+export function setPackFetch(f: typeof fetch): void {
+  doFetch = f;
+}
+
 async function download(url: string, dest: string): Promise<void> {
-  const res = await fetch(url, { headers: UA, redirect: "follow" });
+  const res = await doFetch(url, { headers: UA, redirect: "follow" });
   if (!res.ok) throw new Error(`download failed (${res.status}): ${url}`);
   fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
 }
 
 async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url, { headers: UA, redirect: "follow" });
+  const res = await doFetch(url, { headers: UA, redirect: "follow" });
   if (!res.ok) throw new Error(`request failed (${res.status}): ${url}`);
   return res.text();
 }
@@ -621,7 +628,7 @@ export function drawioStencilsFile(dir = drawioCacheDir): string | null {
 }
 
 async function fetchCapped(url: string, maxBytes: number): Promise<Buffer> {
-  const res = await fetch(url, { headers: UA, redirect: "follow" });
+  const res = await doFetch(url, { headers: UA, redirect: "follow" });
   if (!res.ok) throw new Error(`download failed (${res.status}): ${url}`);
   const len = Number(res.headers.get("content-length") ?? 0);
   if (len > maxBytes) throw new Error(`download too large: ${url}`);

@@ -4,7 +4,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { PackStatus, SaveStencilPayload, Settings } from "../../shared/types";
 import { LibraryStore } from "./library";
-import { PACKS, installPacks, installedPacks, renderStencilRequests, setDrawioCacheDir, uninstallPack } from "./packs";
+import { PACKS, installPacks, installedPacks, renderStencilRequests, setDrawioCacheDir, setPackFetch, uninstallPack } from "./packs";
+import { proxyFetch } from "./netFetch";
 
 export const LIBRARY_SCHEME = "mdlib";
 
@@ -27,6 +28,7 @@ export function setupLibrary(
 ): LibraryStore {
   const send = (channel: string, payload: unknown) => getWin()?.webContents.send(channel, payload);
   setDrawioCacheDir(app.getPath("userData"));
+  setPackFetch(proxyFetch); // system proxy for pack and draw.io downloads
   const store = new LibraryStore(
     libraryPathFor(settings),
     (index) => send("library:changed", index),
