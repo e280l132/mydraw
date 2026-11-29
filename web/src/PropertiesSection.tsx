@@ -8,6 +8,8 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { applyProperties, PROPERTY_FIELDS, readProperties, type PropertyKey } from "../../shared/properties";
 import type { El } from "./agent/sceneOps";
 import { commitElements, linkOwners } from "./uiActions";
+import { pinStateOf, pinUnits, setPinnedUnits } from "./pinOps";
+import { PinIcon } from "./PinMarks";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
@@ -30,6 +32,9 @@ export function PropertiesSection({ api, tick }: Props) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const target = useMemo(() => (api ? propertyTarget(api) : null), [api, tick]);
   const stored = useMemo(() => readProperties(target?.customData), [target]);
+  // Pinned (shared/pin.ts): the node's unit (its group) carries the flag.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const pinned = useMemo(() => !!api && !!target && pinStateOf(pinUnits([target.id], api.getSceneElements() as El[])) === "pinned", [api, target, tick]);
   const [draft, setDraft] = useState<Record<PropertyKey, string>>(stored);
   const cancelled = useRef(false);
   // A new shape resets every field. The same shape changed elsewhere (MCP, inventory table, undo)
@@ -72,6 +77,11 @@ export function PropertiesSection({ api, tick }: Props) {
       <legend onClick={toggle}>
         <span className="md-legend-text">Properties</span>
         {collapsed && setCount > 0 && <span className="md-props-count">{setCount} set</span>}
+        {pinned && (
+          <span className="md-props-pinned" title="Pinned: Tidy, Re-layout, align, snap and Claude keep it in place">
+            <PinIcon size={11} /> Pinned
+          </span>
+        )}
         <button
           type="button"
           className="md-collapse-btn"
@@ -88,6 +98,14 @@ export function PropertiesSection({ api, tick }: Props) {
           </svg>
         </button>
       </legend>
+      {!collapsed && pinned && (
+        <div className="md-props-pin">
+          <span>Layout, tidy, align and snap keep it in place.</span>
+          <button type="button" className="md-props-unpin" onClick={() => setPinnedUnits(api, pinUnits([target.id], api.getSceneElements() as El[]), false)}>
+            Unpin
+          </button>
+        </div>
+      )}
       {!collapsed && PROPERTY_FIELDS.map((f) => {
         const multiline = "multiline" in f && f.multiline;
         const common = {

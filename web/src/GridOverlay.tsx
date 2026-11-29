@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { GridSettings } from "../../shared/grid";
 import { paintGrid } from "./gridPaint";
+import { GUIDES_EVENT } from "./drawingMeta";
 
 export interface GridViewRef {
   current: { scrollX: number; scrollY: number; zoom: number };
@@ -16,9 +17,11 @@ interface Props {
   viewRef: GridViewRef;
   /** DrawingView calls this after each change of scroll/zoom. */
   registerRedraw(fn: () => void): void;
+  /** Also paint page view sheets and guide lines (only when the in-canvas hook is not working). */
+  extras?: (ctx: CanvasRenderingContext2D, view: { scrollX: number; scrollY: number; zoom: number; width: number; height: number }, dpr: number) => void;
 }
 
-export function GridOverlay({ grid, viewRef, registerRedraw }: Props) {
+export function GridOverlay({ grid, viewRef, registerRedraw, extras }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
   const draw = useCallback(() => {
@@ -36,9 +39,15 @@ export function GridOverlay({ grid, viewRef, registerRedraw }: Props) {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!grid.enabled || w === 0 || h === 0) return;
-    paintGrid(ctx, { ...viewRef.current, width: w, height: h }, grid, grid.color, dpr);
-  }, [grid, viewRef]);
+    if (w === 0 || h === 0) return;
+    if (extras) extras(ctx, { ...viewRef.current, width: w, height: h }, dpr);
+    if (grid.enabled) paintGrid(ctx, { ...viewRef.current, width: w, height: h }, grid, grid.color, dpr);
+  }, [grid, viewRef, extras]);
+
+  useEffect(() => {
+    window.addEventListener(GUIDES_EVENT, draw);
+    return () => window.removeEventListener(GUIDES_EVENT, draw);
+  }, [draw]);
 
   useLayoutEffect(() => {
     registerRedraw(draw);

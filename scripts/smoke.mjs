@@ -253,7 +253,7 @@ const menuShape = await page.evaluate((sel) => {
   const items = [...m.querySelectorAll(".dropdown-menu-item")];
   return { sections, bodies: m.querySelectorAll(".md-menu-section-body").length, last: items[items.length - 1]?.textContent.trim() };
 }, MENU);
-assert.deepEqual(menuShape.sections, ["recent", "view", "diagram", "preferences"], `menu sections: ${menuShape.sections}`);
+assert.deepEqual(menuShape.sections, ["recent", "view", "diagram", "layout", "preferences"], `menu sections: ${menuShape.sections}`);
 assert.equal(menuShape.bodies, 0, "sections collapsed by default");
 assert.match(menuShape.last, /reset the canvas/i, `last item: ${menuShape.last}`);
 assert.ok(await page.isVisible(`${MENU} .md-menu-row-inline [aria-label="Copy as"] >> text=Mermaid`), "copy as chip row");
@@ -3877,6 +3877,425 @@ const viaMcp = await call("tidy", { ids: ["tg1", "tg2", "tg3", "tg4"] });
 assert.ok(viaMcp.overlaps >= 1 && viaMcp.rows >= 1, `MCP tidy reports what it did (${JSON.stringify(viaMcp)})`);
 const second = await call("tidy", { ids: ["tg1", "tg2", "tg3", "tg4"] });
 assert.equal(second.unchanged, true, "tidying a tidy drawing changes nothing");
+
+step("Pin in place: pinned shapes stay put for Re-layout, tidy, align and snap; palette, ⇧⌥⌘P, right-click, pin mark, Properties; MCP pin and rebuilds");
+await call("new_drawing", { title: "Pins" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "pn1", x: 300, y: 520, width: 120, height: 60, label: "a" },
+    { type: "rectangle", id: "pn2", x: 760, y: 340, width: 120, height: 60, label: "pinned" },
+    { type: "rectangle", id: "pn3", x: 380, y: 860, width: 120, height: 60, label: "c" },
+    { type: "rectangle", id: "pn4", x: 1100, y: 700, width: 120, height: 60, label: "d" },
+    { type: "rectangle", id: "pn5", x: 620, y: 1040, width: 120, height: 60, label: "e" },
+    { type: "arrow", id: "pnA", from: "pn1", to: "pn2" },
+    { type: "arrow", id: "pnB", from: "pn2", to: "pn3" },
+    { type: "arrow", id: "pnC", from: "pn3", to: "pn4" },
+    { type: "arrow", id: "pnD", from: "pn4", to: "pn5" },
+  ],
+});
+const pinOf = async (id) => (await call("get_scene")).elements.find((e) => e.id === id)?.pinned === true;
+// Palette pins the selection; the pin mark shows on it; Properties says so.
+await call("select", { ids: ["pn2"] });
+await arrangeRun("pin unpin selection");
+await waitFor(() => pinOf("pn2"), "palette pinned pn2");
+await waitFor(async () => (await page.locator(".md-pin-mark").count()) === 1, "a pin mark shows on the selected pinned shape");
+await waitFor(async () => (await page.locator(".md-props-pinned").count()) === 1, "Properties shows Pinned");
+// ⇧⌥⌘P toggles it off and on again.
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+await page.keyboard.press(`${MOD}+Alt+Shift+KeyP`);
+await waitFor(async () => !(await pinOf("pn2")), "⇧⌥⌘P unpins");
+await waitFor(async () => (await page.locator(".md-pin-mark").count()) === 0, "pin mark gone after unpinning");
+// Right-click → Pin in place.
+const pnAt = await screenOf(820, 370);
+await page.mouse.click(pnAt.x, pnAt.y, { button: "right" });
+await waitFor(async () => (await page.locator(".context-menu .md-ctx-pin").count()) === 1, "context menu offers Pin in place");
+await page.locator(".context-menu .md-ctx-pin").click();
+await waitFor(() => pinOf("pn2"), "context menu pinned pn2");
+const pnBox = (id) => t((x, i) => { const e = x.api().getSceneElements().find((el) => el.id === i); return [Math.round(e.x), Math.round(e.y)]; }, id);
+const pinnedAt = await pnBox("pn2");
+const othersAt = await Promise.all(["pn1", "pn3", "pn4", "pn5"].map(pnBox));
+// Re-layout (MCP auto_layout, the same code as the menu command) moves the rest, never the pinned one.
+const pnLayout = await call("auto_layout", {});
+assert.ok(pnLayout.kept?.includes("pn2"), `auto_layout reports the pinned node as kept (${JSON.stringify(pnLayout.kept)})`);
+assert.deepEqual(await pnBox("pn2"), pinnedAt, "auto_layout keeps the pinned node exactly where it was");
+const othersAfter = await Promise.all(["pn1", "pn3", "pn4", "pn5"].map(pnBox));
+assert.notDeepEqual(othersAfter, othersAt, "auto_layout moved the others");
+const pnScene = await call("get_scene");
+const pnEl = (id) => pnScene.elements.find((e) => e.id === id);
+const pnHit = (a, b) => Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y);
+for (const id of ["pn1", "pn3", "pn4", "pn5"]) assert.ok(!pnHit(pnEl(id), pnEl("pn2")), `the new layout keeps ${id} off the pinned node`);
+assert.equal(pnEl("pnA").to, "pn2", "arrows to the pinned node stay bound");
+// The Re-layout command on the whole drawing (palette) also leaves it alone.
+await call("select", { ids: [] });
+await arrangeRun("re-layout");
+await sleep(400);
+assert.deepEqual(await pnBox("pn2"), pinnedAt, "Re-layout command keeps the pinned node");
+// Tidy keeps it.
+await call("update_elements", { updates: [{ id: "pn1", x: pinnedAt[0] - 300, y: pinnedAt[1] + 9 }] });
+const pnTidy = await call("tidy", {});
+assert.deepEqual(await pnBox("pn2"), pinnedAt, "tidy keeps the pinned node");
+assert.ok(pnTidy.kept?.includes("pn2") || pnTidy.unchanged, `tidy reports it as kept (${JSON.stringify(pnTidy)})`);
+// Align lines the others up to the pinned one; moving it is refused.
+await call("align", { ids: ["pn1", "pn2", "pn3"], edge: "left" });
+assert.equal((await pnBox("pn1"))[0], pinnedAt[0], "align lines up to the pinned node");
+assert.equal((await pnBox("pn3"))[0], pinnedAt[0], "...all of them");
+assert.deepEqual(await pnBox("pn2"), pinnedAt, "...which stays put");
+await assert.rejects(call("align", { ids: ["pn2", "pn4"], edge: "top", to: "pn5" }), /pinned/, "align refuses to move a pinned node");
+// Snap to grid skips it.
+await call("update_elements", { updates: [{ id: "pn2", x: pinnedAt[0] + 3 }] });
+const pinnedNow = await pnBox("pn2");
+await call("select", { ids: ["pn2", "pn4"] });
+await arrangeRun("snap selection to grid");
+await sleep(300);
+assert.deepEqual(await pnBox("pn2"), pinnedNow, "snap to grid skips pinned shapes (update_elements still moves them when asked)");
+// MCP pin / unpin and pinned on add_elements.
+await call("pin", { ids: ["pn4"] });
+assert.ok(await pinOf("pn4"), "MCP pin");
+await call("pin", { ids: ["pn4"], pinned: false });
+assert.ok(!(await pinOf("pn4")), "MCP unpin");
+await call("add_elements", { elements: [{ type: "rectangle", id: "pn6", x: 2000, y: 400, width: 80, height: 40, pinned: true }] });
+assert.ok(await pinOf("pn6"), "add_elements pinned: true");
+// A rebuild keeps a pinned node where the user moved it.
+const pnDiag = await call("build_diagram", { x: 300, y: 1400, nodes: [{ id: "pq1", label: "one" }, { id: "pq2", label: "two" }, { id: "pq3", label: "three", pinned: true }], edges: [{ from: "pq1", to: "pq2" }, { from: "pq2", to: "pq3" }], zoom: false });
+assert.ok(await pinOf("pq3"), "build_diagram node pinned: true");
+await call("move", { ids: ["pq3"], dx: 400, dy: 260 });
+const pq3At = await pnBox("pq3");
+const pnSpec = await call("get_diagram_spec", { diagram: pnDiag.diagram });
+assert.equal(pnSpec.spec.nodes.find((n) => n.id === "pq3").pinned, true, "get_diagram_spec shows the pin");
+const rebuilt = await call("build_diagram", { ...pnSpec.spec, nodes: [...pnSpec.spec.nodes, { id: "pq4", label: "four" }], replace: pnDiag.diagram, zoom: false });
+assert.deepEqual(await pnBox("pq3"), pq3At, `a rebuild keeps the pinned node where it was (${JSON.stringify(rebuilt.kept)})`);
+assert.ok(await pinOf("pq3"), "...and pinned");
+
+step("Layout commands: palette Layout: radial / circle and the Diagram menu's Layout section lay out the selection; pinned stays; one undo step; MCP circle and orgchart");
+await call("new_drawing", { title: "Layouts" });
+await call("add_elements", {
+  elements: [
+    ...["lk1", "lk2", "lk3", "lk4", "lk5", "lk6"].map((id, i) => ({ type: "rectangle", id, x: 300 + (i % 3) * 260, y: 400 + Math.floor(i / 3) * 220, width: 110, height: 56, label: id })),
+    { type: "arrow", id: "lkA", from: "lk1", to: "lk2" },
+    { type: "arrow", id: "lkB", from: "lk1", to: "lk3" },
+    { type: "arrow", id: "lkC", from: "lk2", to: "lk4" },
+    { type: "arrow", id: "lkD", from: "lk2", to: "lk5" },
+    { type: "arrow", id: "lkE", from: "lk3", to: "lk6" },
+  ],
+});
+const lkBoxes = () => t((x) => x.api().getSceneElements().filter((e) => /^lk\d$/.test(e.id)).sort((a, b) => a.id.localeCompare(b.id)).map((e) => [Math.round(e.x), Math.round(e.y)]));
+const lkStart = await lkBoxes();
+await call("select", { ids: ["lk1", "lk2", "lk3", "lk4", "lk5", "lk6"] });
+await arrangeRun("layout: radial");
+await waitFor(async () => JSON.stringify(await lkBoxes()) !== JSON.stringify(lkStart), "Layout: radial moved the nodes");
+const lkScene = await call("get_scene");
+const lkEls = ["lk1", "lk2", "lk3", "lk4", "lk5", "lk6"].map((id) => lkScene.elements.find((e) => e.id === id));
+const lkHit = (a, b) => Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y);
+assert.ok(lkEls.every((a, i) => lkEls.slice(i + 1).every((b) => !lkHit(a, b))), "radial layout has no overlaps");
+assert.equal(lkScene.elements.find((e) => e.id === "lkA").from, "lk1", "arrows stay bound");
+await call("undo");
+assert.deepEqual(await lkBoxes(), lkStart, "Layout undoes as one step");
+// The Diagram menu's Layout section: Circle, with lk4 pinned (it stays put).
+await call("pin", { ids: ["lk4"] });
+const lk4At = (await lkBoxes())[3];
+await call("select", { ids: [] });
+// (Many tabs are open by now: use the visible tab's menu.)
+const LIVE = ".md-drawing:not([style*='none'])";
+await page.click(`${LIVE} [data-testid="main-menu-trigger"]`);
+await page.waitForSelector(`${LIVE} ${MENU}`);
+if (!(await page.$(`${LIVE} ${MENU} .md-menu-section[data-section="layout"].open`))) await page.click(`${LIVE} ${MENU} .md-menu-section[data-section="layout"]`);
+await page.click(`${LIVE} ${MENU} [data-section-body="layout"] >> text=Circle`);
+await waitFor(async () => JSON.stringify(await lkBoxes()) !== JSON.stringify(lkStart), "menu Layout → Circle moved the nodes");
+assert.deepEqual((await lkBoxes())[3], lk4At, "a pinned node stays put in a layout command");
+// MCP: circle and orgchart, with a bad algorithm refused.
+await call("pin", { ids: ["lk4"], pinned: false });
+const org = await call("auto_layout", { algorithm: "orgchart", routing: "elbow" });
+assert.ok(org.nodes >= 6, "auto_layout orgchart");
+const ys = Object.fromEntries((await lkBoxes()).map((b, i) => [`lk${i + 1}`, b[1]]));
+assert.ok(ys.lk1 < ys.lk2 && ys.lk2 === ys.lk3 && ys.lk2 < ys.lk4, `org chart: root on top, levels below (${JSON.stringify(ys)})`);
+await call("auto_layout", { algorithm: "circle" });
+await assert.rejects(call("auto_layout", { algorithm: "spiral" }), /algorithm/, "unknown algorithm refused");
+// Four boxes without arrows in a 2x2 grid: Flow right makes a row, Flow down a column, in reading order.
+await call("new_drawing", { title: "Loose boxes" });
+await call("add_elements", { elements: [["lb1", 360, 400], ["lb2", 580, 400], ["lb3", 360, 580], ["lb4", 580, 580]].map(([id, x, y]) => ({ type: "rectangle", id, x, y, width: 160, height: 120 })) });
+const lbBoxes = () => t((x) => x.api().getSceneElements().filter((e) => /^lb\d$/.test(e.id)).sort((a, b) => a.id.localeCompare(b.id)).map((e) => [Math.round(e.x), Math.round(e.y)]));
+await call("select", { ids: ["lb1", "lb2", "lb3", "lb4"] });
+await arrangeRun("layout: flow right");
+await waitFor(async () => new Set((await lbBoxes()).map((b) => b[1])).size === 1, "Flow right puts unconnected boxes in one row");
+const lbRow = (await lbBoxes()).map((b) => b[0]);
+assert.deepEqual(lbRow, [...lbRow].sort((a, b) => a - b), `...in reading order (${lbRow})`);
+await arrangeRun("layout: flow down");
+await waitFor(async () => new Set((await lbBoxes()).map((b) => b[0])).size === 1, "Flow down puts them in one column");
+const lbCol = (await lbBoxes()).map((b) => b[1]);
+assert.deepEqual(lbCol, [...lbCol].sort((a, b) => a - b), `...in reading order (${lbCol})`);
+// The style panel's Layout section: only with something to lay out; row buttons and the popover.
+const LIVE_PANEL = ".md-drawing:not([style*='none']) .App-menu__left";
+await call("select", { ids: ["lb1"] });
+await sleep(300);
+assert.equal(await page.locator(`${LIVE_PANEL} .md-layout`).count(), 0, "no Layout section for a single shape");
+await call("select", { ids: ["lb1", "lb2", "lb3", "lb4"] });
+await waitFor(async () => (await page.locator(`${LIVE_PANEL} .md-layout`).count()) === 1, "Layout section shows with four shapes selected");
+await page.click(`${LIVE_PANEL} .md-layout-btn[data-layout="flow-right"]`);
+await waitFor(async () => new Set((await lbBoxes()).map((b) => b[1])).size === 1, "panel Flow right makes a row");
+await page.click(`${LIVE_PANEL} .md-layout-open`);
+await page.waitForSelector('.md-more-pop[data-more-pop="layout"] .md-layout-tile[data-layout="grid"]');
+assert.equal(await page.locator('.md-more-pop[data-more-pop="layout"] .md-layout-tile').count(), 9, "popover lists all nine layouts");
+await page.click('.md-more-pop[data-more-pop="layout"] .md-layout-tile[data-layout="grid"]');
+await waitFor(async () => new Set((await lbBoxes()).map((b) => b[1])).size > 1, "popover Grid packs the row into rows");
+await page.screenshot({ path: path.join(shots, "layout-section.png") });
+await page.keyboard.press("Escape");
+await call("select", { ids: [] });
+
+step("Arrange & select polish: select by type, same size (Align section row, MCP), Edit style…, spellcheck in the text editor");
+await call("new_drawing", { title: "Select polish" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "sp1", x: 300, y: 400, width: 100, height: 50, label: "one", backgroundColor: "#a5d8ff", fillStyle: "solid" },
+    { type: "rectangle", id: "sp2", x: 520, y: 400, width: 160, height: 90, label: "two" },
+    { type: "ellipse", id: "sp3", x: 760, y: 400, width: 70, height: 70, backgroundColor: "#a5d8ff", fillStyle: "solid" },
+    { type: "arrow", id: "spA", from: "sp1", to: "sp2" },
+    { type: "arrow", id: "spB", from: "sp2", to: "sp3" },
+    { type: "text", id: "spT", x: 300, y: 600, text: "free text" },
+  ],
+});
+const selNow = () => t((x) => Object.keys(x.api().getAppState().selectedElementIds).sort());
+await arrangeRun("select all arrows");
+await waitFor(async () => JSON.stringify(await selNow()) === JSON.stringify(["spA", "spB"]), "palette Select all arrows");
+await call("select", { ids: ["sp1"] });
+await arrangeRun("select elements with the same color");
+await waitFor(async () => JSON.stringify(await selNow()) === JSON.stringify(["sp1", "sp3"]), "same color as the selection (fill)");
+const viaWhere = await call("select", { where: { type: "shape" } });
+assert.deepEqual(viaWhere.selected.sort(), ["sp1", "sp2", "sp3"], "MCP select where type shape");
+// Same size from the Align section's row: the largest (sp2) is the reference; centres stay.
+const spBox = (id) => t((x, i) => { const e = x.api().getSceneElements().find((el) => el.id === i); return [Math.round(e.x), Math.round(e.y), Math.round(e.width), Math.round(e.height)]; }, id);
+const sp1Before = await spBox("sp1");
+await call("select", { ids: ["sp1", "sp2", "sp3"] });
+await page.waitForSelector(`${LIVE_PANEL} .md-arrange .md-size-btn[data-size="both"]`);
+await page.click(`${LIVE_PANEL} .md-arrange .md-size-btn[data-size="both"]`);
+await waitFor(async () => (await spBox("sp1"))[2] === 160 && (await spBox("sp3"))[3] === 90, "Same size makes them as big as the largest");
+const sp1After = await spBox("sp1");
+assert.equal(sp1After[0] + sp1After[2] / 2, sp1Before[0] + sp1Before[2] / 2, "each keeps its centre");
+assert.equal((await call("get_scene")).elements.find((e) => e.id === "spA").from, "sp1", "arrows stay bound");
+await call("undo");
+assert.deepEqual(await spBox("sp1"), sp1Before, "Same size undoes as one step");
+const ms = await call("match_size", { ids: ["sp1", "sp3"], dimension: "width", to: "sp3" });
+assert.deepEqual(ms.resized, ["sp1"], "MCP match_size to a reference");
+assert.equal((await spBox("sp1"))[2], 70, "...width taken from sp3");
+// Edit style…: right-click one shape, change its stroke color as JSON, apply; a bad field is refused.
+await call("select", { ids: ["sp2"] });
+const sp2At = await screenOf(600, 445);
+await page.mouse.click(sp2At.x, sp2At.y, { button: "right" });
+await waitFor(async () => (await page.locator(".context-menu .md-ctx-editstyle").count()) === 1, "context menu offers Edit style…");
+await page.locator(".context-menu .md-ctx-editstyle").click();
+await page.waitForSelector(".md-edit-style .md-edit-style-text");
+const styleJson = JSON.parse(await page.inputValue(".md-edit-style .md-edit-style-text"));
+assert.equal(styleJson.strokeWidth !== undefined && styleJson.opacity, 100, `style JSON lists the fields (${JSON.stringify(styleJson)})`);
+await page.fill(".md-edit-style .md-edit-style-text", JSON.stringify({ ...styleJson, colour: "red" }));
+await page.click(".md-edit-style .md-edit-style-apply");
+await waitFor(async () => (await page.locator(".md-edit-style .md-import-error").count()) === 1, "an unknown field is refused in the dialog");
+await page.fill(".md-edit-style .md-edit-style-text", JSON.stringify({ ...styleJson, strokeColor: "#e03131", shadow: "soft" }));
+await page.click(".md-edit-style .md-edit-style-apply");
+await waitFor(async () => !(await page.$(".md-edit-style")), "Edit style closes on apply");
+const sp2Styled = (await call("get_scene")).elements.find((e) => e.id === "sp2");
+assert.equal(sp2Styled.strokeColor, "#e03131", "Edit style applied the stroke color");
+assert.equal(sp2Styled.shadow, "soft", "...and the shadow preset");
+// Spellcheck: Excalidraw's text editor gets spellcheck="true" (Preferences → Check spelling).
+await call("select", { ids: ["spT"] });
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+await page.keyboard.press("Enter");
+await page.waitForSelector("textarea.excalidraw-wysiwyg");
+assert.equal(await page.getAttribute("textarea.excalidraw-wysiwyg", "spellcheck"), "true", "the text editor is spellchecked");
+await page.keyboard.press("Escape");
+assert.equal((await getSettings()).spellcheck.enabled, true, "spellcheck on by default");
+
+step("Named versions + compare: save_version / list / compare over MCP; dialog names, stars, scrubber, compare with highlights, restore one element");
+await call("new_drawing", { title: "Versions" });
+await call("add_elements", { elements: [
+  { type: "rectangle", id: "vh1", x: 300, y: 400, width: 120, height: 60, label: "router" },
+  { type: "rectangle", id: "vh2", x: 520, y: 400, width: 120, height: 60, label: "switch" },
+  { type: "arrow", id: "vhA", from: "vh1", to: "vh2" },
+] });
+const vhFile = path.join(work, "versions.excalidraw");
+await call("save", { path: vhFile });
+const vhBase = await call("save_version", { name: "baseline" });
+assert.ok(vhBase.id, "save_version names a version");
+// Change the drawing: move one, rename one, delete the arrow, add a shape; save (a second version).
+await call("update_elements", { updates: [{ id: "vh1", dx: 60 }, { id: "vh2", label: "core switch" }] });
+await call("delete_elements", { ids: ["vhA"] });
+await call("add_elements", { elements: [{ type: "rectangle", id: "vh3", x: 300, y: 600, width: 120, height: 60, label: "firewall" }] });
+await call("save", {});
+const vhList = await call("list_versions");
+assert.ok(vhList.length >= 2 && vhList.some((v) => v.name === "baseline" && v.kept), `list_versions shows the named, kept version (${JSON.stringify(vhList)})`);
+const vhDiff = await call("compare_versions", { a: "baseline" });
+assert.deepEqual(vhDiff.added.map((x) => x.id), ["vh3"], `compare: added (${vhDiff.summary})`);
+assert.deepEqual(vhDiff.removed.map((x) => x.id), ["vhA"], "compare: removed");
+const vhChanged = Object.fromEntries(vhDiff.changed.map((c) => [c.id, c.what]));
+assert.deepEqual(vhChanged, { vh1: ["position"], vh2: ["text"] }, `compare: changed (${JSON.stringify(vhChanged)})`);
+// The dialog: named + starred versions, scrubber, compare with the current drawing, restore one element.
+await page.keyboard.press(`${MOD}+Alt+KeyV`);
+await page.waitForSelector(".md-hist .md-hist-item.named");
+assert.match(await page.textContent(".md-hist .md-hist-item.named .md-hist-label"), /baseline/, "named version listed by name");
+const unnamed = page.locator(".md-hist .md-hist-item:not(.named) .md-hist-star").first();
+await unnamed.click();
+await waitFor(async () => (await page.locator(".md-hist .md-hist-item:not(.named) .md-hist-star.on").count()) === 1, "star keeps a version");
+await page.waitForSelector(".md-hist .md-hist-scrub");
+await page.locator(".md-hist .md-hist-scrub").fill("0");
+await waitFor(async () => (await page.getAttribute(".md-hist .md-hist-item.on", "data-version")) === vhList[vhList.length - 1].id, "scrubber selects the oldest version");
+await page.click(`.md-hist .md-hist-item[data-version="${vhBase.id}"]`);
+await page.selectOption(".md-hist .md-hist-compare", "current");
+await page.waitForSelector('.md-hist .md-hist-diff-row[data-diff="removed"][data-id="vhA"]');
+assert.equal(await page.locator(".md-hist .md-hist-diff-row").count(), 4, "compare lists every change");
+await page.waitForSelector(".md-hist .md-hist-preview img");
+await page.click('.md-hist .md-hist-diff-row[data-id="vhA"] .md-hist-restore-el');
+await waitFor(async () => (await call("get_scene")).elements.some((e) => e.id === "vhA"), "Restore brings the deleted arrow back");
+await page.keyboard.press("Escape");
+await waitFor(async () => !(await page.$(".md-hist")), "history closes");
+await call("undo");
+assert.ok(!(await call("get_scene")).elements.some((e) => e.id === "vhA"), "restoring one element is one undo step");
+// ⇧⌥⌘S opens the history with the name field ready.
+await page.keyboard.press(`${MOD}+Alt+Shift+KeyS`);
+await page.waitForSelector(".md-hist .md-hist-name:focus");
+await page.keyboard.type("after review");
+await page.keyboard.press("Enter");
+await waitFor(async () => (await call("list_versions")).some((v) => v.name === "after review"), "Save named version from the dialog");
+await page.keyboard.press("Escape");
+await waitFor(async () => !(await page.$(".md-hist")), "Esc in the name field closes the history");
+
+step("Replace shape, keep connections: MCP replace_shape with a stencil and a shape; right-click Replace with…; label, properties, arrows, undo");
+await call("new_drawing", { title: "Replace" });
+await call("add_elements", { elements: [
+  { type: "rectangle", id: "rp1", x: 300, y: 400, width: 120, height: 60, label: "left" },
+  { type: "rectangle", id: "rpMid", x: 560, y: 400, width: 160, height: 80, label: "core-1" },
+  { type: "rectangle", id: "rp3", x: 860, y: 400, width: 120, height: 60, label: "right" },
+  { type: "arrow", id: "rpA", from: "rp1", to: "rpMid" },
+  { type: "arrow", id: "rpB", from: "rpMid", to: "rp3" },
+] });
+await call("set_properties", { id: "rpMid", properties: { ip: "10.0.0.9" } });
+const rpRouter = (await call("search_stencils", { query: "testrouter" })).items[0];
+assert.ok(rpRouter, "test stencil available");
+const rpOut = await call("replace_shape", { ids: ["rpMid"], stencil: rpRouter.id });
+assert.deepEqual(rpOut.replaced, ["rpMid"], "replace_shape keeps the id");
+let rpScene = await call("get_scene");
+const rpNode = rpScene.elements.find((e) => e.id === "rpMid");
+assert.equal(rpNode.type, "icon-node", `the shape became an icon node (${rpNode.type})`);
+assert.equal(rpNode.label, "core-1", "label kept as the caption");
+assert.equal(rpNode.data?.ip, "10.0.0.9", "properties kept");
+assert.equal(rpScene.elements.find((e) => e.id === "rpA").to, "rpMid", "incoming arrow still bound");
+assert.equal(rpScene.elements.find((e) => e.id === "rpB").from, "rpMid", "outgoing arrow still bound");
+await call("undo");
+rpScene = await call("get_scene");
+assert.equal(rpScene.elements.find((e) => e.id === "rpMid").type, "rectangle", "replace undoes as one step");
+// Right-click → Replace with… → Database: a drawn shape with the label inside.
+await call("select", { ids: ["rpMid"] });
+const rpAt = await screenOf(640, 440);
+await page.mouse.click(rpAt.x, rpAt.y, { button: "right" });
+await waitFor(async () => (await page.locator(".context-menu .md-ctx-replace").count()) === 1, "context menu offers Replace with…");
+await page.locator(".context-menu .md-ctx-replace").click();
+await page.waitForSelector('.md-replace .md-replace-shape[data-shape="cylinder"]');
+assert.ok((await page.locator(".md-replace .md-replace-icon").count()) >= 1, "the picker lists icons");
+await page.click('.md-replace .md-replace-shape[data-shape="cylinder"]');
+await waitFor(async () => (await call("get_scene")).elements.find((e) => e.id === "rpMid")?.shape === "cylinder", "picker replaced it with a database shape");
+rpScene = await call("get_scene");
+assert.equal(rpScene.elements.find((e) => e.id === "rpMid").label, "core-1", "label kept inside the drawn shape");
+assert.equal(rpScene.elements.find((e) => e.id === "rpA").to, "rpMid", "arrow still bound after the picker");
+const rpBox = rpScene.elements.find((e) => e.id === "rpMid");
+assert.ok(Math.abs(rpBox.x + rpBox.width / 2 - 640) < 2 && Math.abs(rpBox.y + rpBox.height / 2 - 440) < 2, "centred where the old shape was");
+
+step("Minimap: ⇧⌥⌘O opens it with a thumbnail and the view rectangle; dragging the rectangle pans; a click jumps; wheel zooms; closes again");
+await call("zoom_to_fit", {});
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+await page.keyboard.press(`${MOD}+Alt+Shift+KeyO`);
+await page.waitForSelector(".md-minimap .md-minimap-view");
+await page.waitForSelector(".md-minimap .md-minimap-map img", { timeout: 10000 });
+const mmScroll = () => t((x) => { const st = x.api().getAppState(); return [Math.round(st.scrollX), Math.round(st.scrollY), Math.round(st.zoom.value * 100)]; });
+const mm0 = await mmScroll();
+const mmView = await page.locator(".md-minimap .md-minimap-view").boundingBox();
+await page.mouse.move(mmView.x + mmView.width / 2, mmView.y + mmView.height / 2);
+await page.mouse.down();
+await page.mouse.move(mmView.x + mmView.width / 2 + 30, mmView.y + mmView.height / 2 + 10, { steps: 4 });
+await page.mouse.up();
+await waitFor(async () => (await mmScroll())[0] !== mm0[0], "dragging the view rectangle pans the drawing");
+const mmMap = await page.locator(".md-minimap .md-minimap-map").boundingBox();
+const mm1 = await mmScroll();
+await page.mouse.click(mmMap.x + 8, mmMap.y + 8);
+await waitFor(async () => JSON.stringify(await mmScroll()) !== JSON.stringify(mm1), "a click on the map jumps there");
+const mm2 = await mmScroll();
+await page.mouse.move(mmMap.x + mmMap.width / 2, mmMap.y + mmMap.height / 2);
+await page.mouse.wheel(0, -100);
+await waitFor(async () => (await mmScroll())[2] > mm2[2], "wheel on the map zooms in");
+await page.screenshot({ path: path.join(shots, "minimap.png") });
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+await page.keyboard.press(`${MOD}+Alt+Shift+KeyO`);
+await waitFor(async () => !(await page.$(".md-minimap")), "⇧⌥⌘O closes the minimap");
+
+step("Canvas guides: page view sheets painted in the canvas, rulers, a guide dragged out of a ruler (saved in the file) and dragged back to remove it");
+await call("new_drawing", { title: "Guides" });
+await call("add_elements", { elements: [{ type: "rectangle", id: "cg1", x: 300, y: 400, width: 300, height: 200, label: "page" }] });
+await call("zoom_to_fit", {});
+await page.evaluate(() => window.mydraw.updateSettings({ pageView: { enabled: true, size: "a4", orientation: "auto" }, rulers: true }));
+await waitFor(async () => (await t((x) => x.canvasStatus()))?.pagesPainted >= 1, "page view sheet painted inside the canvas");
+await page.waitForSelector(".md-ruler-top canvas");
+await page.waitForSelector(".md-ruler-left canvas");
+// The rulers have ticks: some pixels of the top ruler's canvas are painted.
+await waitFor(() => page.evaluate(() => {
+  const c = document.querySelector(".md-ruler-top canvas");
+  if (!c || !c.width) return false;
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
+  return false;
+}), "the top ruler shows ticks");
+const topRuler = await page.locator(".md-ruler-top").boundingBox();
+// Drag from the top ruler down onto the drawing: a horizontal guide.
+await page.mouse.move(topRuler.x + 200, topRuler.y + 10);
+await page.mouse.down();
+await page.mouse.move(topRuler.x + 200, topRuler.y + 160, { steps: 5 });
+await page.waitForSelector(".md-guide-preview");
+await page.mouse.up();
+await page.waitForSelector('.md-ruler-left .md-ruler-guide[data-axis="y"]');
+await waitFor(async () => (await t((x) => x.canvasStatus()))?.guidesPainted >= 1, "the guide line is painted in the canvas");
+const cgFile = path.join(work, "guides.excalidraw");
+await call("save", { path: cgFile });
+assert.match(fs.readFileSync(cgFile, "utf8"), /"guides":\["y:-?\d/, "the guide is saved in the drawing file");
+// Drag its marker back onto the top ruler: removed.
+const cgMarker = await page.locator('.md-ruler-left .md-ruler-guide[data-axis="y"]').boundingBox();
+await page.mouse.move(cgMarker.x + 5, cgMarker.y + 5);
+await page.mouse.down();
+await page.mouse.move(topRuler.x + 200, topRuler.y + 8, { steps: 5 });
+await page.mouse.up();
+await waitFor(async () => (await page.locator(".md-ruler-guide").count()) === 0, "dragging a guide back onto the ruler removes it");
+await page.screenshot({ path: path.join(shots, "canvas-guides.png") });
+await page.evaluate(() => window.mydraw.updateSettings({ pageView: { enabled: false, size: "a4", orientation: "auto" }, rulers: false }));
+await waitFor(async () => !(await page.$(".md-ruler-top")), "rulers off");
+
+step("Drawing scale + dimension lines: set_scale, dimension labels in metres that follow edits and the scale, the Dimension line tool, Measure");
+await call("new_drawing", { title: "Floor plan" });
+await call("set_scale", { px: 100, units: 1, unit: "m" });
+const dimAdd = await call("add_elements", { elements: [{ type: "dimension", id: "dm1", start: [300, 500], end: [600, 500] }] });
+assert.deepEqual(dimAdd.ids, ["dm1"], "dimension line added");
+const dimLabel = async (id) => (await call("get_scene")).elements.find((e) => e.id === id)?.label;
+assert.equal(await dimLabel("dm1"), "3 m", "a 300 px dimension at 100 px = 1 m reads 3 m");
+const dmScene = await call("get_scene");
+assert.equal(dmScene.scale, "100 px = 1 m", "get_scene shows the scale");
+assert.ok(dmScene.elements.find((e) => e.id === "dm1").dimension, "get_scene marks dimension lines");
+// Lengthen it like a drag of its end point: the label follows.
+await t((x) => {
+  const api = x.api();
+  api.updateScene({ elements: api.getSceneElementsIncludingDeleted().map((e) => (e.id === "dm1" ? { ...e, points: [[0, 0], [400, 0]], width: 400, version: e.version + 1, versionNonce: e.versionNonce + 1 } : e)) });
+});
+await waitFor(async () => (await dimLabel("dm1")) === "4 m", "the label follows the new length");
+// The scale dialog: 50 px = 1 m doubles every length.
+await arrangeRun("drawing scale");
+await page.waitForSelector(".md-scale .md-scale-px");
+await page.fill(".md-scale .md-scale-px", "50");
+await page.click(".md-scale .md-scale-apply");
+await waitFor(async () => (await dimLabel("dm1")) === "8 m", "a new scale relabels dimension lines");
+// The Dimension line tool: the next arrow drawn becomes one.
+await arrangeRun("dimension line");
+const dA = await screenOf(300, 700);
+const dB = await screenOf(400, 700);
+await page.mouse.move(dA.x, dA.y);
+await page.mouse.down();
+await page.mouse.move(dB.x, dB.y, { steps: 6 });
+await page.mouse.up();
+await waitFor(async () => (await call("get_scene")).elements.some((e) => e.type === "arrow" && e.dimension && /^(1\.9\d|2(\.0\d)?) m$/.test(e.label ?? "")), "a drawn line became a dimension line of about 2 m");
+await call("select", { where: { type: "arrow" } });
+await arrangeRun("measure selected lines");
+await waitFor(async () => /Total length: (9\.9\d|10(\.0\d)?) m/.test((await page.textContent(".md-toast").catch(() => "")) ?? ""), "Measure sums the selected lines in metres");
 
 step("Dark mode: icons keep their exact colours on screen (in-canvas theme), shapes look as before, fallback = Excalidraw's own filter");
 // If this step fails after an Excalidraw upgrade, read EXCALIDRAW-UPGRADE.md.

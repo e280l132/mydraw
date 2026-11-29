@@ -211,6 +211,7 @@ const server = new McpServer(
       "Icons (AWS, Azure, GCP, Kubernetes, network, logos) come from the stencil library: search_stencils then place_stencil (or `icon` on a build_diagram node); connect arrows to the returned node id. Icons can be hand-drawn: iconStyle hand-drawn on place_stencil / update_elements / build_diagram nodes (build_diagram look sketch does it for every icon).",
       "Zones (VPC, subnet, VLAN, ...) are locked tinted boxes; moving a zone moves what is inside it. Give zones a `kind` (vpc, az, subnet-public, subnet-private, cluster, network, ...) for conventional colours; subnets per availability zone go in a build_diagram `grid` (rows = tiers, columns = AZs). get_conventions has the drawing conventions for AWS, Azure, GCP, Kubernetes, networks and software flows.",
       "Tidying: `tidy` keeps the arrangement (lines up rows/columns, evens gaps, fixes overlaps); auto_layout re-lays out (onlyIfBetter: true keeps a drawing that is already good); align (edge left|center|right|top|middle|bottom, optional `to`) and distribute (axis, optional gap) for peers. Each id moves with its group, label or zone contents. Judge by meaning too (entry points first, data stores last, peers in a row): the tidy_diagram prompt has the full recipe.",
+      "Pins: `pin {ids}` (or pinned: true on add_elements / update_elements / build_diagram nodes and zones) keeps a shape, icon node, group or zone where it is: auto_layout, tidy, align, distribute, snap and build_diagram rebuilds never move or resize it (a pinned zone keeps its contents too) and arrange the rest around it; align uses a pinned element as the reference. get_scene shows pinned: true; layout results list `kept`. Pin what the user placed by hand before re-laying out; move / update_elements still move pinned elements when asked.",
       "Draw clean diagrams: about 40 arrows at most, one arrow to a zone instead of many to its nodes, labels only on short arrows, one colour per kind of relationship. After build_diagram read `quality` (and `advice`), run lint_diagram (it finds arrows on top of each other or through nodes, labels in the way; fix:true repairs labels and re-routes) and look at a screenshot before telling the user it is done. Save the drawing to a file when it is finished: an unsaved drawing is lost if the app quits.",
       "Styling beyond Excalidraw's own: fillStyle patterns (hachure, cross-hatch, solid, zigzag, zigzag-line, dots, dashed; fillPattern {weight, gap} sets the hatch line width and spacing apart from the border), gradient fills on rectangles/diamonds/ellipses (`gradient`: a preset like \"sky\" or {from, to, kind: linear|radial, angle}), extra dash styles (strokeStyle short-dash, long-dash, dash-dot, dash-dot-dot, fine-dot, sparse-dot), shadow kinds (drop, inner, layered, extrude = 3D, contact = ground; presets soft, drop, lifted, hard, glow, long, inner, elevated, neon, extrude, float) and text outlines. They work in add_elements, update_elements, build_diagram nodes/edges/zones and style presets, and show in every export.",
       "Make diagrams look good: build_diagram's default look (polished) colours nodes by role (give `role` when the guess would be wrong), soft shadows, firm strokes; mark the main path's arrows weight primary and give each relationship a kind (own colour/dash) and a legend. To restyle an existing drawing without moving anything, follow the polish_diagram prompt (it has the full design guide).",
@@ -408,6 +409,8 @@ tool(
     'Shapes: {type:"rectangle"|"ellipse"|"diamond", x, y, width, height, label:"text" or {text, fontSize}, strokeColor, backgroundColor, fillStyle:"solid"|"hachure"|"cross-hatch"|"zigzag"|"zigzag-line"|"dots"|"dashed", strokeWidth, strokeStyle:"solid"|"dashed"|"dotted"|"short-dash"|"long-dash"|"dash-dot"|"dash-dot-dot"|"fine-dot"|"sparse-dot", roundness:{type:3}|null}.',
     'Text: {type:"text", x, y, text, fontSize, fontFamily (a name from list_fonts, e.g. "Inter Bold" or "Caveat"), textAlign, textOutline:{color, width?} (outline around the letters)}; labels take fontFamily too. Any shape, text, line, arrow, freedraw or image takes shadow: true | "soft"|"drop"|"lifted"|"hard"|"glow"|"long"|"inner"|"elevated"|"neon"|"extrude"|"float" | {preset?, kind: drop|inner|layered|extrude|contact, color, opacity, blur, distance, angle, amount}. Rectangles, diamonds and ellipses take gradient: "sky"|"sunset"|"mint"|"grape"|"slate"|"peach"|"glow"|"spot" (preset) or {from, to (names or hex), kind: "linear"|"radial", angle (degrees, 90 = top to bottom)}. Rectangles, diamonds, ellipses and closed lines with a pattern fill (hachure, cross-hatch, ...) take fillPattern: {weight (line width 0.25-8 px), gap (spacing 2-48 px)}; otherwise the hatch follows strokeWidth (weight = strokeWidth/2, gap = strokeWidth*4). Frames: {type:"frame", x, y, width, height, name, children:[ids]}.',
     'Arrows/lines: {type:"arrow"|"line", from:id, to:id, label, routing:"straight"|"elbow"|"curved"} draws a bound connector edge to edge (ids may be earlier in the same call or already in the drawing); or give x, y, points:[[0,0],[dx,dy],...] for a free line.',
+    "pinned: true on a shape, text, image or zone keeps it in place for auto_layout, tidy, align, distribute and snap.",
+    'Dimension lines: {type:"dimension", start:[x,y], end:[x,y]} = an arrow with bar ends labelled with its length in the drawing\'s units (set_scale); the label follows when it is moved.',
     "Colors are hex. Unset style fields use the drawing's current style.",
   ].join("\n"),
   { drawing, elements: z.array(loose) },
@@ -444,11 +447,17 @@ tool(
   [
     "Change elements: [{id, ...fields}]. Fields: x, y, dx, dy, width, height, angle, strokeColor, backgroundColor, fillStyle (solid|hachure|cross-hatch|zigzag|zigzag-line|dots|dashed), strokeWidth, strokeStyle (solid|dashed|dotted|short-dash|long-dash|dash-dot|dash-dot-dot|fine-dot|sparse-dot), roughness, opacity, roundness, text, fontSize, fontFamily, textAlign, link, locked, name (frames), startArrowhead, endArrowhead,",
     "label (shape/arrow label text, icon-node caption or zone title; null removes it), data (merged into custom properties, e.g. {ip, hostname}), routing (arrows: straight|elbow|curved), textOutline ({color, width?} = a colored outline around the letters, width 0.5-16 px, default 2, drawn at most fontSize/4; on a shape or arrow it outlines the label; null removes it),",
-    "shadow (true = soft, a preset soft|drop|lifted|hard|glow|long|inner|elevated|neon|extrude|float, or {preset?, kind drop|inner|layered|extrude|contact, color hex, opacity 0-1, blur 0-80, distance 0-80, angle degrees with 90 = down, amount 0-100}; null removes; on an icon node it goes under the icon), shadowLabel (true: the label or caption gets the same shadow; false removes it). gradient (rectangles/diamonds/ellipses: preset sky|sunset|mint|grape|slate|peach|glow|spot, or {from, to, kind linear|radial, angle}; null = flat fill). fillPattern (pattern fills: {weight?, gap?} px = hatch line width and spacing; null = follow the stroke width again; changing strokeWidth alone keeps the hatch as it was). iconStyle (icons, icon nodes and drawn shapes: original | pen | marker | pencil | crayon | ink | line-art | hatch | wobble, or {preset, roughness, fill, outline, weight, offset, hatchGap, hatchAngle, doubleStroke, texture, seed}; a new seed redraws the strokes).",
+    "shadow (true = soft, a preset soft|drop|lifted|hard|glow|long|inner|elevated|neon|extrude|float, or {preset?, kind drop|inner|layered|extrude|contact, color hex, opacity 0-1, blur 0-80, distance 0-80, angle degrees with 90 = down, amount 0-100}; null removes; on an icon node it goes under the icon), shadowLabel (true: the label or caption gets the same shadow; false removes it). gradient (rectangles/diamonds/ellipses: preset sky|sunset|mint|grape|slate|peach|glow|spot, or {from, to, kind linear|radial, angle}; null = flat fill). fillPattern (pattern fills: {weight?, gap?} px = hatch line width and spacing; null = follow the stroke width again; changing strokeWidth alone keeps the hatch as it was). iconStyle (icons, icon nodes and drawn shapes: original | pen | marker | pencil | crayon | ink | line-art | hatch | wobble, or {preset, roughness, fill, outline, weight, offset, hatchGap, hatchAngle, doubleStroke, texture, seed}; a new seed redraws the strokes). pinned (true/false: keep it in place for auto_layout, tidy, align, distribute and snap; on a label or icon image it pins the shape or node).",
     "Moved or resized shapes keep their label centred and their arrows attached.",
   ].join(" "),
   { drawing, updates: z.array(loose) },
   call("update_elements"),
+);
+tool(
+  "pin",
+  "Pin (or with pinned: false unpin) shapes, icon nodes, groups and zones (one step; like properties, not part of undo). Pinned elements stay exactly where they are when auto_layout, tidy, align, distribute, snap to grid or a build_diagram rebuild runs; the rest is arranged around them. A pinned zone keeps its contents in place. The user can still drag them. Returns the ids that now carry the pin.",
+  { drawing, ids, pinned: z.boolean().optional().describe("false unpins (default true)") },
+  call("pin"),
 );
 tool(
   "move",
@@ -458,7 +467,7 @@ tool(
 );
 tool(
   "align",
-  "Line elements up (one undo step). Each id moves as a unit with its group, label, icon caption or zone contents; bound arrows follow. edge: left | center | right (horizontal line-up) or top | middle | bottom (vertical). Aligns on the elements' common box, or on the element `to` (which stays put). Returns how far each moved.",
+  "Line elements up (one undo step). Each id moves as a unit with its group, label, icon caption or zone contents; bound arrows follow. edge: left | center | right (horizontal line-up) or top | middle | bottom (vertical). Aligns on the elements' common box, or on the element `to` (which stays put); a pinned element is the reference when there is no `to`, and a pinned element that would have to move makes it refuse. Returns how far each moved.",
   {
     drawing,
     ids,
@@ -469,7 +478,7 @@ tool(
 );
 tool(
   "distribute",
-  "Space elements evenly in their current order (one undo step; units and arrows as in align). axis horizontal (left to right) or vertical. Without gap: the first and last stay, the gaps between neighbours become equal (3+ elements). With gap: the first stays and each next one starts `gap` px after the previous one ends (2+ elements).",
+  "Space elements evenly in their current order (one undo step; units and arrows as in align). axis horizontal (left to right) or vertical. Without gap: the first and last stay, the gaps between neighbours become equal (3+ elements). With gap: the first stays and each next one starts `gap` px after the previous one ends (2+ elements). Refuses when a pinned element would have to move (pinned first/last ones are fine).",
   {
     drawing,
     ids,
@@ -498,7 +507,68 @@ tool(
 );
 tool("group", "Group elements (their existing groups and labels come along). Returns the group id.", { drawing, ids }, call("group"));
 tool("ungroup", "Remove a group: by groupId, or the outermost group of each of the given elements.", { drawing, ids: ids.optional(), groupId: z.string().optional() }, call("ungroup"));
-tool("select", "Select elements in the app (empty list clears the selection).", { drawing, ids }, call("select"));
+tool(
+  "select",
+  "Select elements in the app (empty list clears the selection). With `where`, select by what things are instead (whole groups, like a click): type shape|arrow|line|text|icon|zone|image|frame|freedraw, kind (legend category), color (stroke, fill or icon color), zone (inside that zone, any depth), pinned; combined with ids it narrows those. Returns the ids selected.",
+  {
+    drawing,
+    ids: ids.optional(),
+    where: z
+      .object({
+        type: z.enum(["shape", "arrow", "line", "text", "icon", "zone", "image", "frame", "freedraw"]).optional(),
+        kind: z.string().optional(),
+        color: z.string().optional(),
+        zone: z.string().optional(),
+        pinned: z.boolean().optional(),
+      })
+      .optional(),
+  },
+  call("select"),
+);
+tool(
+  "set_scale",
+  "Set the drawing's scale, e.g. {px: 100, units: 1, unit: \"m\"} = 100 px on the drawing are 1 m (unit mm|cm|m|in|ft); scale: null removes it. Dimension lines (add_elements type dimension) and the rulers then show real lengths. Saved in the drawing.",
+  { drawing, px: z.number().optional(), units: z.number().optional(), unit: z.enum(["mm", "cm", "m", "in", "ft"]).optional(), scale: z.null().optional() },
+  call("set_scale"),
+);
+tool(
+  "replace_shape",
+  "Replace shapes or icon nodes with another shape or an icon, keeping each one's id, label, properties, zone, pin and arrows (they re-route). shape: rectangle | rounded | ellipse | diamond | cylinder | cloud | document | queue | actor | server | hexagon | folder; or stencil: id, name or search text (\"Amazon RDS\", \"Network:router\"). One undo step. Centred where the old one was; keepSize (default: true when a shape replaces a plain shape) keeps the old size; icons come at their own size.",
+  {
+    drawing,
+    ids,
+    shape: z.enum(["rectangle", "rounded", "ellipse", "diamond", "cylinder", "cloud", "document", "queue", "actor", "server", "hexagon", "folder"]).optional(),
+    stencil: z.string().optional(),
+    keepSize: z.boolean().optional(),
+  },
+  call("replace_shape"),
+);
+tool(
+  "save_version",
+  "Save the drawing (it must have been saved to a file once) as a named version in its version history, e.g. \"before VLAN change\". Named versions are never pruned. Use before a big change so the user can compare or go back.",
+  { drawing, name: z.string() },
+  call("save_version"),
+);
+tool(
+  "list_versions",
+  "The drawing's version history, newest first: id, name (named versions), kept (never pruned), time. Versions are made on save (autosaves at most every 2 minutes) and by save_version.",
+  { drawing },
+  call("list_versions"),
+  { readOnlyHint: true },
+);
+tool(
+  "compare_versions",
+  "What changed between two versions of the drawing: added, removed and changed elements (with their labels and what changed: position, size, style, text, properties). a and b are version ids or names from list_versions, or \"current\" (the open drawing; default for b). Use it to explain what changed since a version.",
+  { drawing, a: z.string().describe("Older version: id, name, or current"), b: z.string().optional().describe("Newer version (default current)") },
+  call("compare_versions"),
+  { readOnlyHint: true },
+);
+tool(
+  "match_size",
+  "Make shapes the same width, height or size (one undo step): each keeps its centre; labels re-fit and arrows follow. Reference: `to`, else a pinned one, else the largest. Shapes, images and frames; icon nodes keep their size; a pinned shape is never resized (it can be the reference).",
+  { drawing, ids, dimension: z.enum(["width", "height", "both"]).optional().describe("Default both"), to: z.string().optional().describe("Id whose size the others take") },
+  call("match_size"),
+);
 tool("zoom_to_fit", "Scroll and zoom the view to fit the whole drawing or the given elements.", { drawing, ids: ids.optional() }, call("zoom_to_fit"));
 tool("undo", "Undo the last change(s) in a drawing (each tool call is one step).", { drawing, steps: z.number().int().optional() }, call("undo"));
 tool("redo", "Redo undone change(s).", { drawing, steps: z.number().int().optional() }, call("redo"));
@@ -542,6 +612,7 @@ const node = z
       .describe("What the node is; the polished look colours it by role (entry blue, edge violet, compute teal, service sky, data green, queue orange, storage emerald, security red, monitoring slate, external gray dashed). Default: guessed from shape, kind, icon and label"),
     data: z.record(z.string(), z.any()).optional().describe("Custom properties, e.g. {ip, hostname}"),
     link: z.string().optional(),
+    pinned: z.boolean().optional().describe("Keep this node in place: auto_layout, tidy, align and rebuilds (replace) don't move it"),
   })
   .describe("A node: a shape with a label, or an icon with a caption");
 const zone = z.object({
@@ -552,6 +623,7 @@ const zone = z.object({
   fill: z.string().optional(),
   style: lineStyle.optional(),
   locked: z.boolean().optional().describe("Default true (users can't drag it by accident)"),
+  pinned: z.boolean().optional().describe("Keep the zone and its contents in place for auto_layout, tidy and rebuilds"),
   kind: z
     .enum(["cloud", "region", "az", "vpc", "subnet-public", "subnet-private", "security-group", "autoscaling", "cluster", "namespace", "network", "dmz", "onprem", "trust", "tier", "group"])
     .optional()
@@ -585,7 +657,10 @@ const edge = z.object({
 });
 const layoutOpts = {
   direction: z.enum(["right", "down", "left", "up"]).optional().describe("Flow direction, default right"),
-  algorithm: z.enum(["layered", "tree", "radial", "force", "grid"]).optional().describe("Default layered (best for flows and networks)"),
+  algorithm: z
+    .enum(["layered", "tree", "radial", "force", "grid", "circle", "orgchart"])
+    .optional()
+    .describe("Default layered (best for flows and networks). tree: a hierarchy; radial: rings around the first node; force: organic; grid: packed rows; circle: everything on one ring (rings, peer meshes); orgchart: top-down tree with compact subtrees"),
   spacing: z.number().optional().describe("Space between nodes, default 60"),
   routing: z.enum(["elbow", "straight", "curved"]).optional().describe("Connector style, default elbow"),
 };
@@ -721,7 +796,7 @@ tool(
 );
 tool(
   "auto_layout",
-  "Re-arrange existing shapes, icon nodes, groups and zones with ELK, using their arrows as edges (keeps the top-left corner). Follows the drawing: flow direction read from the arrows when clear, nodes kept in their reading order, notes next to a shape travel with it. Like build_diagram it picks the cleanest of several layouts and returns `quality` (score, arrows on top of each other or through nodes, colliding labels, advice). Optional ids limit it to part of the drawing; routing switches all affected arrows.",
+  "Re-arrange existing shapes, icon nodes, groups and zones with ELK, using their arrows as edges (keeps the top-left corner). Follows the drawing: flow direction read from the arrows when clear, nodes kept in their reading order, notes next to a shape travel with it. Like build_diagram it picks the cleanest of several layouts and returns `quality` (score, arrows on top of each other or through nodes, colliding labels, advice). Optional ids limit it to part of the drawing; routing switches all affected arrows. Pinned elements (pin) keep their exact boxes: the rest is laid out and kept clear of them; result `kept` lists them.",
   {
     drawing,
     ids: ids.optional(),
@@ -734,7 +809,7 @@ tool(
 );
 tool(
   "tidy",
-  "Tidy a drawing WITHOUT re-laying it out (one undo step): keeps the arrangement, lines up rows and columns that nearly line up, evens nearly even gaps, pushes overlapping nodes apart, grows zones to fit, re-routes the arrows of moved shapes. Applied only if it measures no worse (overlap fixes always apply). Returns counts (rows, columns, evened, overlaps), scoreBefore/score, or unchanged: true. Use it after hand edits or small agent edits; use auto_layout for a full re-layout.",
+  "Tidy a drawing WITHOUT re-laying it out (one undo step): keeps the arrangement, lines up rows and columns that nearly line up, evens nearly even gaps, pushes overlapping nodes apart, grows zones to fit, re-routes the arrows of moved shapes. Applied only if it measures no worse (overlap fixes always apply). Pinned elements never move: rows line up on them and overlaps are pushed off them (result `kept`). Returns counts (rows, columns, evened, overlaps), scoreBefore/score, or unchanged: true. Use it after hand edits or small agent edits; use auto_layout for a full re-layout.",
   { drawing, ids: ids.optional().describe("Only these (with their groups, labels, zone contents); default the whole drawing") },
   call("tidy"),
 );

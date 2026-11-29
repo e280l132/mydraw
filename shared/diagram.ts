@@ -73,6 +73,8 @@ export interface DiagramNode {
   strokeStyle?: LineStyle;
   /** What the node is (entry, edge, compute, service, data, queue, storage, security, monitoring, external): the polished look colours it by role. Default: guessed from shape, kind, icon and label. */
   role?: NodeRole;
+  /** Pinned (shared/pin.ts): auto_layout, tidy, align and snap leave it in place; a rebuild keeps it where it was. */
+  pinned?: boolean;
 }
 
 export interface DiagramZone {
@@ -90,6 +92,8 @@ export interface DiagramZone {
   kind?: ZoneKind;
   /** Set on the zones a grid adds (its outer zone, columns and cells): the grid's id. */
   grid?: string;
+  /** Pinned (shared/pin.ts): the zone and its contents stay in place. */
+  pinned?: boolean;
 }
 
 export interface DiagramEdge {
@@ -166,7 +170,7 @@ export interface DiagramSpec {
 }
 
 export const DIRECTIONS: readonly LayoutDirection[] = ["right", "down", "left", "up"];
-export const ALGORITHMS: readonly LayoutAlgorithm[] = ["layered", "tree", "radial", "force", "grid"];
+export const ALGORITHMS: readonly LayoutAlgorithm[] = ["layered", "tree", "radial", "force", "grid", "circle", "orgchart"];
 export const ROUTINGS: readonly Routing[] = ["elbow", "straight", "curved"];
 const SHAPES: readonly NodeShape[] = ["rectangle", "ellipse", "diamond", ...SVG_SHAPES];
 const STYLES: readonly LineStyle[] = STROKE_STYLE_NAMES;
@@ -268,6 +272,13 @@ function num(v: unknown, what: string): number | undefined {
   return v;
 }
 
+/** true or nothing (false is the default, so it is not stored). */
+function flag(v: unknown, what: string): true | undefined {
+  if (v === undefined || v === null || v === false) return undefined;
+  if (v !== true) throw new Error(`${what} must be true or false`);
+  return true;
+}
+
 function arr(v: unknown, what: string): Loose[] {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || !v.every((x) => x && typeof x === "object" && !Array.isArray(x))) throw new Error(`${what} must be an array of objects`);
@@ -297,6 +308,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       style: oneOf(z.style, STYLES, `zone ${id} style`),
       locked: z.locked === undefined ? undefined : z.locked !== false,
       kind: oneOf(z.kind, ZONE_KINDS, `zone ${id} kind`),
+      pinned: flag(z.pinned, `zone ${id} pinned`),
     };
   });
   const nodes: DiagramNode[] = arr(r.nodes, "nodes").map((n, i) => {
@@ -327,6 +339,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       fillPattern: patternIn(n.fillPattern, `node ${id} fillPattern`),
       strokeStyle: oneOf(n.strokeStyle, STYLES, `node ${id} strokeStyle`),
       role: oneOf(n.role, NODE_ROLES, `node ${id} role`),
+      pinned: flag(n.pinned, `node ${id} pinned`),
     };
   });
   if (!nodes.length && !zones.length) throw new Error("diagram needs at least one node");

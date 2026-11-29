@@ -4,6 +4,7 @@ import type { MenuCommand, Settings } from "../../shared/types";
 import { sc } from "../../shared/shortcuts";
 import { ASK_MODEL_LABELS, ASK_MODELS } from "../../shared/askClaude";
 import { APP_VERSION, APP_VERSION_LABEL } from "../../shared/appVersion";
+import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import {
   CheckOffIcon,
   CheckOnIcon,
@@ -11,6 +12,7 @@ import {
   CloseTabIcon,
   DiagramIcon,
   ExportIcon,
+  LayoutIcon,
   HelpIcon,
   NewIcon,
   OpenIcon,
@@ -25,7 +27,7 @@ const MAX_RECENT_IN_MENU = 5;
 /** Which collapsible section is open (one at a time); "" = none. */
 const OPEN_SECTION_KEY = "mydraw.menuSection";
 
-type SectionId = "recent" | "view" | "diagram" | "preferences";
+type SectionId = "recent" | "view" | "diagram" | "layout" | "preferences";
 
 interface SegProps<T extends string> {
   label: string;
@@ -154,6 +156,7 @@ export interface MenuPanels {
   pages: boolean;
   lint: boolean;
   pinned: boolean;
+  minimap: boolean;
 }
 
 interface Props {
@@ -225,6 +228,19 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <CheckItem checked={panels.pages} shortcut={sc("pages")} onToggle={run({ type: "togglePages" })}>
           Pages panel
         </CheckItem>
+        <CheckItem checked={panels.minimap} shortcut={sc("minimap")} onToggle={run({ type: "toggleMinimap" })}>
+          Minimap
+        </CheckItem>
+        {settings && (
+          <>
+            <CheckItem checked={settings.pageView.enabled} onToggle={run({ type: "togglePageView" })}>
+              Page view
+            </CheckItem>
+            <CheckItem checked={settings.rulers} onToggle={run({ type: "toggleRulers" })}>
+              Rulers
+            </CheckItem>
+          </>
+        )}
         <CheckItem checked={panels.lint} shortcut={sc("lint")} onToggle={run({ type: "toggleLint" })}>
           Diagram lint
         </CheckItem>
@@ -249,18 +265,33 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "importText" })} shortcut={sc("importText")}>
           Import from text…
         </MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "saveNamedVersion" })} shortcut={sc("saveNamedVersion")}>
+          Save named version…
+        </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "versionHistory" })} shortcut={sc("versionHistory")}>
           Version history…
         </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "tidyLayout" })}>Tidy</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "relayout" })}>Re-layout</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "togglePin" })} shortcut={sc("pin")}>
+          Pin / unpin selection
+        </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "askClaude" })} shortcut={sc("askClaude")}>
           Ask Claude…
         </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "tidyWithClaude" })}>Tidy with Claude</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "polishWithClaude" })}>Polish with Claude</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "snapToGrid" })}>Snap selection to grid</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "saveStencil" })}>Save selection as stencil…</MainMenu.Item>
+      </Section>
+      <Section id="layout" label="Layout" icon={<LayoutIcon />} open={openSection === "layout"} onToggle={toggle}>
+        {LAYOUT_KINDS.map((k) => (
+          <MainMenu.Item key={k.id} onSelect={run({ type: "layoutAs", kind: k.id })} data-layout={k.id}>
+            {k.label}
+          </MainMenu.Item>
+        ))}
       </Section>
       {settings && (
         <Section
@@ -292,6 +323,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
           <MainMenu.DefaultItems.ChangeCanvasBackground />
           <CheckItem checked={settings.autosave} onToggle={() => onSettings({ autosave: !settings.autosave })}>
             Autosave saved files
+          </CheckItem>
+          <CheckItem checked={settings.spellcheck.enabled} onToggle={() => onSettings({ spellcheck: { ...settings.spellcheck, enabled: !settings.spellcheck.enabled } })}>
+            Check spelling
           </CheckItem>
           <MainMenu.Item onSelect={run({ type: "quickConnectSettings" })}>Quick connect shortcuts…</MainMenu.Item>
           <MainMenu.Item onSelect={run({ type: "fonts" })}>Fonts…</MainMenu.Item>

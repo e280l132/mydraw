@@ -6,12 +6,15 @@
 // hand-drawn drawing can have them, ELK's never do).
 import type { Box } from "./geometry";
 import type { LayoutDirection } from "./layout";
+import { heldBy } from "./pin";
 
 export interface TidyItem {
   id: string;
   box: Box;
   /** Zone the item sits in (its container), if any. */
   zone?: string;
+  /** Pinned (shared/pin.ts): never moves; lines and overlaps are fixed around it. */
+  pinned?: boolean;
 }
 
 export interface TidyZone {
@@ -20,6 +23,8 @@ export interface TidyZone {
   parent?: string;
   /** Room the title needs at the zone's top (title height + margins). */
   titleRoom: number;
+  /** Pinned: neither it nor its contents move, and it keeps its size. */
+  pinned?: boolean;
 }
 
 export interface TidyOptions {
@@ -36,6 +41,8 @@ export interface TidyResult {
   zones: Map<string, Box>;
   /** What was done, for the user: counts of rows/columns lined up, gaps evened, overlaps fixed. */
   stats: { rows: number; columns: number; evened: number; overlaps: number };
+  /** Items and zones that stayed put because they are pinned (or hold or sit in something pinned). */
+  kept: string[];
 }
 
 const EPS = 0.5;
@@ -131,7 +138,7 @@ function lines(items: readonly { id: string; box: Box }[], axis: "x" | "y", tol:
  * Tidy one container's items in place (boxes are mutated): line up near-rows and near-columns,
  * even out gaps that are nearly even, then push overlapping items apart.
  */
-function tidyLevel(boxes: Map<string, Box>, stats: TidyResult["stats"], minGap: number, zoneIds: ReadonlySet<string>): void {
+function tidyLevel(boxes: Map<string, Box>, stats: TidyResult["stats"], minGap: number, zoneIds: ReadonlySet<string>, fixed: ReadonlySet<string>): void {
   // Zones only take part in the overlap pass: lining a zone up with a node would drag it sideways.
   const items = [...boxes].filter(([id]) => !zoneIds.has(id)).map(([id, box]) => ({ id, box }));
   if (boxes.size < 2) return;
@@ -141,8 +148,15 @@ function tidyLevel(boxes: Map<string, Box>, stats: TidyResult["stats"], minGap: 
   // 1. rows and columns: centres that nearly line up are lined up on their median.
   const rows = lines(items, "y", rowTol);
   const cols = lines(items, "x", colTol);
+  // A line holding something pinned lines up on it (and is left alone when two pinned ones disagree).
+  const lineTarget = (ids: string[], c: (b: Box) => number): number | null => {
+    const pins = ids.filter((id) => fixed.has(id)).map((id) => c(boxes.get(id)!));
+    if (!pins.length) return median(ids.map((id) => c(boxes.get(id)!)));
+    return Math.max(...pins) - Math.min(...pins) <= EPS ? pins[0] : null;
+  };
   for (const row of rows) {
-    const target = median(row.map((id) => cy(boxes.get(id)!)));
+    const target = lineTarget(row, cy);
+    if (target === null) continue;
     let moved = false;
     for (const id of row) {
       const b = boxes.get(id)!;
@@ -155,7 +169,8 @@ function tidyLevel(boxes: Map<string, Box>, stats: TidyResult["stats"], minGap: 
     if (moved) stats.rows++;
   }
   for (const col of cols) {
-    const target = median(col.map((id) => cx(boxes.get(id)!)));
+    const target = lineTarget(col, cx);
+    if (target === null) continue;
     let moved = false;
     for (const id of col) {
       const b = boxes.get(id)!;
@@ -175,7 +190,10 @@ function tidyLevel(boxes: Map<string, Box>, stats: TidyResult["stats"], minGap: 
     if (ids.length < 3) return;
     const pos = (b: Box) => (axis === "x" ? b.x : b.y);
     const size = (b: Box) => (axis === "x" ? b.width : b.height);
-    const s = ids.map((id) => boxes.get(id)!).sort((a, b) => pos(a) - pos(b));
+    const sortedIds = [...ids].sort((a, b) => pos(boxes.get(a)!) - pos(boxes.get(b)!));
+    // First and last stay; a pinned one in between can't move, so the gaps stay as they are.
+    if (sortedIds.slice(1, -1).some((id) => fixed.has(id))) return;
+    const s = sortedIds.map((id) => boxes.get(id)!);
     const gaps = s.slice(1).map((b, i) => pos(b) - (pos(s[i]) + size(s[i])));
     const lo = Math.min(...gaps);
     const hi = Math.max(...gaps);
@@ -194,18 +212,22 @@ function tidyLevel(boxes: Map<string, Box>, stats: TidyResult["stats"], minGap: 
 
   // 3. overlaps: push the later item (reading order) out along the shorter way, keeping minGap.
   const order = [...boxes.keys()].sort((a, b) => boxes.get(a)!.y - boxes.get(b)!.y || boxes.get(a)!.x - boxes.get(b)!.x);
-  const fixed = new Set<string>();
+  const pairs = new Set<string>();
   for (let pass = 0; pass < 60; pass++) {
     let any = false;
     for (let i = 0; i < order.length; i++) {
       for (let j = i + 1; j < order.length; j++) {
-        const a = boxes.get(order[i])!;
-        const b = boxes.get(order[j])!;
+        // Two pinned items that overlap stay as they are.
+        if (fixed.has(order[i]) && fixed.has(order[j])) continue;
+        // The later item (reading order) moves, unless it is pinned: then the earlier one does.
+        const [still, mover] = fixed.has(order[j]) ? [boxes.get(order[j])!, boxes.get(order[i])!] : [boxes.get(order[i])!, boxes.get(order[j])!];
+        const a = still;
+        const b = mover;
         const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
         const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
         if (w <= 0 || h <= 0) continue;
         any = true;
-        fixed.add(`${order[i]}|${order[j]}`);
+        pairs.add(`${order[i]}|${order[j]}`);
         // Move b right or down (whichever is the shorter push), or left/up when it sits left/above.
         const pushX = cx(b) >= cx(a) ? a.x + a.width + minGap - b.x : -(b.x + b.width + minGap - a.x);
         const pushY = cy(b) >= cy(a) ? a.y + a.height + minGap - b.y : -(b.y + b.height + minGap - a.y);
@@ -215,7 +237,7 @@ function tidyLevel(boxes: Map<string, Box>, stats: TidyResult["stats"], minGap: 
     }
     if (!any) break;
   }
-  stats.overlaps += fixed.size;
+  stats.overlaps += pairs.size;
 }
 
 /** Tidy items and zones, inner zones first; a zone grows to hold its tidied contents and then moves as one item. */
@@ -235,6 +257,11 @@ export function tidyLayout(items: readonly TidyItem[], zones: readonly TidyZone[
     return d;
   };
   const known = (zone?: string) => (zone && zoneById.has(zone) ? zone : undefined);
+  const held = heldBy(
+    items.map((it) => ({ id: it.id, zone: known(it.zone), pinned: it.pinned })),
+    zones.map((z) => ({ id: z.id, parent: known(z.parent), pinned: z.pinned })),
+  );
+  const fixed = new Set([...held.items, ...held.zones]);
   // Working boxes (mutated), and what each container holds.
   const box = new Map<string, Box>();
   for (const it of items) box.set(it.id, { ...it.box });
@@ -259,7 +286,7 @@ export function tidyLayout(items: readonly TidyItem[], zones: readonly TidyZone[
     if (kids.length) {
       const before = new Map(kids.map((id) => [id, { ...box.get(id)! }]));
       const work = new Map(kids.map((id) => [id, box.get(id)!]));
-      tidyLevel(work, stats, minGap, zoneIds);
+      tidyLevel(work, stats, minGap, zoneIds, fixed);
       // A child zone that moved carries its contents.
       for (const id of kids) {
         if (!zoneById.has(id)) continue;
@@ -268,7 +295,7 @@ export function tidyLayout(items: readonly TidyItem[], zones: readonly TidyZone[
         if (Math.abs(b.x - a.x) > EPS || Math.abs(b.y - a.y) > EPS) shift(id, b.x - a.x, b.y - a.y);
       }
     }
-    if (level === undefined) continue;
+    if (level === undefined || held.frozen.has(level)) continue;
     // The zone grows to hold its contents (never shrinks: a big zone may be on purpose).
     const z = box.get(level)!;
     const inner = kids.map((id) => box.get(id)!);
@@ -292,5 +319,5 @@ export function tidyLayout(items: readonly TidyItem[], zones: readonly TidyZone[
     const b = box.get(z.id)!;
     if (Math.abs(b.x - z.box.x) > EPS || Math.abs(b.y - z.box.y) > EPS || Math.abs(b.width - z.box.width) > EPS || Math.abs(b.height - z.box.height) > EPS) zoneOut.set(z.id, b);
   }
-  return { moves, zones: zoneOut, stats };
+  return { moves, zones: zoneOut, stats, kept: [...fixed] };
 }

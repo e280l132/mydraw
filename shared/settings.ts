@@ -1,3 +1,4 @@
+import { DEFAULT_PAGE_VIEW, normalizePageView } from "./canvasGuides";
 import { DEFAULT_GRID, normalizeGrid } from "./grid";
 import { normalizePanelOrder } from "./panelOrder";
 import { cloneQuickConnect, defaultQuickConnect, normalizeQuickConnect } from "./quickBindings";
@@ -25,6 +26,9 @@ export const DEFAULT_SETTINGS: Settings = {
   updates: { check: true, lastCheck: 0, skipped: null },
   setupShown: false,
   askClaude: { model: DEFAULT_ASK_MODEL },
+  spellcheck: { enabled: true, languages: [] },
+  pageView: { ...DEFAULT_PAGE_VIEW },
+  rulers: false,
 };
 
 const THEMES: ThemeSetting[] = ["system", "light", "dark"];
@@ -32,7 +36,7 @@ const STYLES: DrawingStyle[] = ["clean", "sketch"];
 
 /** Merge untrusted JSON (settings file or a renderer patch) onto a base, keeping only valid values. */
 export function mergeSettings(base: Settings, raw: unknown): Settings {
-  const out: Settings = { ...base, recentFiles: [...base.recentFiles], autoExport: { ...base.autoExport }, quickConnect: cloneQuickConnect(base.quickConnect), grid: { ...base.grid }, panelOrder: [...base.panelOrder], iconSketch: { ...base.iconSketch }, updates: { ...base.updates }, askClaude: { ...base.askClaude } };
+  const out: Settings = { ...base, recentFiles: [...base.recentFiles], autoExport: { ...base.autoExport }, quickConnect: cloneQuickConnect(base.quickConnect), grid: { ...base.grid }, panelOrder: [...base.panelOrder], iconSketch: { ...base.iconSketch }, updates: { ...base.updates }, askClaude: { ...base.askClaude }, spellcheck: { ...base.spellcheck, languages: [...base.spellcheck.languages] }, pageView: { ...base.pageView } };
   if (!raw || typeof raw !== "object") return out;
   const r = raw as Record<string, unknown>;
   if (THEMES.includes(r.theme as ThemeSetting)) out.theme = r.theme as ThemeSetting;
@@ -52,6 +56,13 @@ export function mergeSettings(base: Settings, raw: unknown): Settings {
     }
   }
   if (r.askClaude !== undefined) out.askClaude = normalizeAskSettings(r.askClaude, base.askClaude);
+  if (r.pageView !== undefined) out.pageView = normalizePageView(r.pageView, base.pageView);
+  if (typeof r.rulers === "boolean") out.rulers = r.rulers;
+  if (r.spellcheck && typeof r.spellcheck === "object" && !Array.isArray(r.spellcheck)) {
+    const sp = r.spellcheck as Record<string, unknown>;
+    if (typeof sp.enabled === "boolean") out.spellcheck.enabled = sp.enabled;
+    if (Array.isArray(sp.languages)) out.spellcheck.languages = sp.languages.filter((l): l is string => typeof l === "string" && /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(l)).slice(0, 8);
+  }
   if (r.quickConnect !== undefined) out.quickConnect = normalizeQuickConnect(r.quickConnect);
   if (r.grid !== undefined) out.grid = normalizeGrid(r.grid, base.grid);
   if (r.panelOrder !== undefined) out.panelOrder = normalizePanelOrder(r.panelOrder);

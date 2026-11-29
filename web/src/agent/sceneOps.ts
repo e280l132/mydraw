@@ -15,6 +15,7 @@ import { labelOffsetLimit } from "../../../shared/edgeTidy";
 import { distToPolyline, labelPoint } from "../../../shared/labelGuard";
 import { linkProblem } from "../../../shared/links";
 import { requireColor } from "../../../shared/palettes";
+import { isPinned, withPin } from "../../../shared/pin";
 import { normalizeOutline, outlineOf, withOutline, type TextOutline } from "../../../shared/textOutline";
 import { canShadow, describeShadow, resolveShadowInput, shadowOf, withShadow, type Shadow } from "../../../shared/shadow";
 import { curvedPoints, ELBOW_GAP, elbowRoute, fixedPointFor, isOrthogonal, type Routing, type Side } from "../../../shared/routing";
@@ -246,6 +247,8 @@ export function describe(el: El, map: ElMap): Loose {
   if (el.frameId) o.frameId = el.frameId;
   if (el.link) o.link = el.link;
   if (el.locked) o.locked = true;
+  if (isPinned(el)) o.pinned = true;
+  if (el.customData?.mydrawDimension) o.dimension = true;
   const data = hasCustomData(el);
   if (data) o.data = data;
   return o;
@@ -346,6 +349,13 @@ function withDefaults(sk: Loose, st: AppState): Loose {
     if (!canShadow(String(sk.type))) throw new Error(`shadow applies to shapes, text, lines, arrows, freedraw and images, not ${String(sk.type)}`);
     delete out.shadow;
     out.customData = withShadow(out.customData as Loose | undefined, parseShadow(sk.shadow) ?? null);
+  }
+  if (sk.pinned !== undefined) {
+    // Pinned (shared/pin.ts): automation leaves it in place.
+    if (typeof sk.pinned !== "boolean") throw new Error(`pinned must be true or false`);
+    if (sk.type === "arrow" || sk.type === "line") throw new Error(`pinned applies to shapes, text, images and zones; arrows follow what they connect`);
+    delete out.pinned;
+    out.customData = withPin(out.customData as Loose | undefined, sk.pinned);
   }
   if (sk.fontFamily !== undefined) out.fontFamily = resolveFontFamily(sk.fontFamily);
   if (sk.fillStyle !== undefined) out.fillStyle = requireFillStyle(sk.fillStyle);
@@ -938,7 +948,7 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     ids.push(id);
     const patch: Loose = {};
     for (const [k, v] of Object.entries(u)) {
-      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern") continue;
+      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned") continue;
       if (!UPDATABLE.has(k)) throw new Error(`"${k}" can't be updated here (use raw_update for other fields)`);
       patch[k] =
         (k === "strokeColor" || k === "backgroundColor") && typeof v === "string"
@@ -975,6 +985,15 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     if (u.strokeStyle !== undefined) {
       const name = requireStrokeStyle(u.strokeStyle);
       Object.assign(patch, dashPatch((patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined), isDashId(name) ? name : null, isDashId(name) ? "dashed" : name));
+    }
+    if (u.pinned !== undefined) {
+      // Pinned (shared/pin.ts) goes on the unit's main element: a label or icon image counts as its shape/node.
+      if (typeof u.pinned !== "boolean") throw new Error(`"${id}": pinned must be true or false`);
+      if (isLinear(el)) throw new Error(`"${id}" is a ${el.type}; arrows and lines follow what they connect, pin those instead`);
+      const container = el.type === "text" ? ((el as El & Loose).containerId as string | null | undefined) : null;
+      const holder = container && map.get(container) ? map.get(container)! : bindTarget(el, map);
+      if (holder.id === el.id) patch.customData = withPin((patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined), u.pinned);
+      else set(newElementWith(map.get(holder.id) ?? holder, { customData: withPin((map.get(holder.id) ?? holder).customData as Loose | undefined, u.pinned) } as never));
     }
     if (u.textOutline !== undefined) {
       // On text: its own outline. On a shape or arrow: its label's.

@@ -40,6 +40,18 @@ export function nativeOrder(present: readonly string[]): string[] {
     out.splice(sh, 1);
     out.splice(out.indexOf("edges") + 1, 0, "shadow");
   }
+  // Layout (our section) belongs with arranging: just above Align (which stays just above Edges);
+  // without Align, after the stroke rows and Shadow.
+  const lay = out.indexOf("layout");
+  if (lay >= 0) {
+    out.splice(lay, 1);
+    const al = out.indexOf("align");
+    if (al >= 0) out.splice(al, 0, "layout");
+    else {
+      const after = Math.max(out.indexOf("shadow"), out.indexOf("edges"));
+      out.splice(after >= 0 ? after + 1 : out.length, 0, "layout");
+    }
+  }
   return out;
 }
 

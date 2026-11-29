@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { historyIdFromContent } from "../../shared/drawingMeta";
-import { shouldSnapshot, SNAPSHOT_ID, snapshotsToPrune, type SnapshotInfo } from "../../shared/snapshots";
+import { cleanSnapshotName, normalizeSnapshotIndex, shouldSnapshot, SNAPSHOT_ID, snapshotsToPrune, type SnapshotIndex, type SnapshotInfo } from "../../shared/snapshots";
 
 const sha1 = (s: string) => crypto.createHash("sha1").update(s).digest("hex");
 
@@ -57,36 +57,92 @@ function ids(dir: string): string[] {
   }
 }
 
+/** Names and pins (index.json next to the snapshots). */
+function readIndex(dir: string): SnapshotIndex {
+  try {
+    return normalizeSnapshotIndex(JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8")));
+  } catch {
+    return {};
+  }
+}
+
+function writeIndex(dir: string, index: SnapshotIndex): void {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify(normalizeSnapshotIndex(index), null, 1));
+}
+
 const newest = (all: string[]) => all.reduce<string | null>((best, id) => (best === null || Number(id) > Number(best) ? id : best), null);
 
-/** Save a snapshot of `content` for `filePath` unless it is unchanged (or an autosave came too soon). Never throws. */
-export function addSnapshot(filePath: string, content: string, opts: { auto: boolean; now?: number }): boolean {
+/**
+ * Save a snapshot of `content` for `filePath` unless it is unchanged (or an autosave came too soon).
+ * With `name` it is a named version: an unchanged drawing names the newest snapshot instead. Returns
+ * the snapshot id (null when none was made or named). Never throws.
+ */
+export function addSnapshot(filePath: string, content: string, opts: { auto: boolean; now?: number; name?: string }): string | null {
   try {
     const dir = dirFor(filePath, historyIdFromContent(content));
     const now = opts.now ?? Date.now();
     const all = ids(dir);
     const lastId = newest(all);
     const last = lastId ? { time: Number(lastId), hash: sha1(fs.readFileSync(path.join(dir, `${lastId}.excalidraw`), "utf8")) } : null;
-    if (!shouldSnapshot({ last, hash: sha1(content), now, auto: opts.auto })) return false;
+    const name = cleanSnapshotName(opts.name);
+    if (!shouldSnapshot({ last, hash: sha1(content), now, auto: opts.auto })) {
+      if (!name || !lastId || last?.hash !== sha1(content)) return null;
+      const index = readIndex(dir);
+      index[lastId] = { ...index[lastId], name };
+      writeIndex(dir, index);
+      return lastId;
+    }
     fs.mkdirSync(dir, { recursive: true });
     // Ids are millisecond times; never reuse one.
     let id = now;
     while (all.includes(String(id))) id++;
     fs.writeFileSync(path.join(dir, `${id}.excalidraw`), content);
     fs.writeFileSync(path.join(dir, "path.txt"), path.resolve(filePath)); // which drawing this folder belongs to
-    for (const old of snapshotsToPrune([...all, String(id)])) fs.rmSync(path.join(dir, `${old}.excalidraw`), { force: true });
-    return true;
+    const index = readIndex(dir);
+    if (name) {
+      index[String(id)] = { name };
+      writeIndex(dir, index);
+    }
+    for (const old of snapshotsToPrune([...all, String(id)], undefined, index)) fs.rmSync(path.join(dir, `${old}.excalidraw`), { force: true });
+    return String(id);
   } catch (err) {
     console.error("[mydraw] snapshot failed:", err);
-    return false;
+    return null;
   }
+}
+
+/** Name (or with null, unname) a snapshot. */
+export function renameSnapshot(filePath: string, id: string, name: string | null): void {
+  if (!SNAPSHOT_ID.test(id)) throw new Error("invalid snapshot id");
+  const dir = dirFor(filePath, idOnDisk(filePath));
+  if (!ids(dir).includes(id)) throw new Error(`no version "${id}"`);
+  const index = readIndex(dir);
+  const clean = cleanSnapshotName(name);
+  const { name: _old, ...rest } = index[id] ?? {};
+  void _old;
+  index[id] = clean ? { ...rest, name: clean } : rest;
+  writeIndex(dir, index);
+}
+
+/** Keep (pin) a snapshot from pruning, or let it go again. */
+export function pinSnapshot(filePath: string, id: string, pinned: boolean): void {
+  if (!SNAPSHOT_ID.test(id)) throw new Error("invalid snapshot id");
+  const dir = dirFor(filePath, idOnDisk(filePath));
+  if (!ids(dir).includes(id)) throw new Error(`no version "${id}"`);
+  const index = readIndex(dir);
+  const { pinned: _p, ...rest } = index[id] ?? {};
+  void _p;
+  index[id] = pinned ? { ...rest, pinned: true } : rest;
+  writeIndex(dir, index);
 }
 
 /** Snapshots of a drawing, newest first. */
 export function listSnapshots(filePath: string): SnapshotInfo[] {
   const dir = dirFor(filePath, idOnDisk(filePath));
+  const index = readIndex(dir);
   return ids(dir)
-    .map((id) => ({ id, time: Number(id), size: fs.statSync(path.join(dir, `${id}.excalidraw`)).size }))
+    .map((id) => ({ id, time: Number(id), size: fs.statSync(path.join(dir, `${id}.excalidraw`)).size, ...index[id] }))
     .sort((a, b) => b.time - a.time);
 }
 

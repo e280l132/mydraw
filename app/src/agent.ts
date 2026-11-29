@@ -174,6 +174,15 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
       }
       case "place_stencil":
         return renderer("place_stencil", { ...params, item: findStencil(str(params.id, "id")) });
+      case "replace_shape": {
+        // A stencil by id, name or search text ("AWS:Amazon RDS"), resolved here like build_diagram icons.
+        if (params.stencil === undefined) return renderer("replace_shape", params);
+        const ref = str(params.stencil, "stencil");
+        const all = deps.store.getIndex().items;
+        const item = all.find((i) => i.id === ref) ?? lookupStencil(all, ref, true);
+        if (!item) throw new Error(`no stencil matches "${ref}" (use search_stencils)`);
+        return renderer("replace_shape", { ...params, item });
+      }
 
       // ----- files -----
       case "open_drawing": {

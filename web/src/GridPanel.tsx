@@ -1,9 +1,14 @@
 // Floating, non-modal grid controls: changes show on the canvas straight away.
+import type { PageViewSettings } from "../../shared/canvasGuides";
 import type { CanvasHealth } from "./useCanvasHook";
 import { GRID_COLORS, GRID_LIMITS, GRID_SIZE_PRESETS, type GridSettings } from "../../shared/grid";
 
 interface Props {
   grid: GridSettings;
+  pageView: PageViewSettings;
+  rulers: boolean;
+  onPageView(patch: Partial<PageViewSettings>): void;
+  onRulers(on: boolean): void;
   /** Hook health of the active drawing (undefined until checked). */
   health?: CanvasHealth;
   onChange(patch: Partial<GridSettings>): void;
@@ -14,7 +19,7 @@ interface Props {
 
 const MAJORS = [0, 2, 4, 5, 8, 10];
 
-export function GridPanel({ grid, health, onChange, onSnap, onReset, onClose }: Props) {
+export function GridPanel({ grid, pageView, rulers, onPageView, onRulers, health, onChange, onSnap, onReset, onClose }: Props) {
   return (
     <div className="md-gridpanel" role="dialog" aria-label="Grid" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="md-gridpanel-head">
@@ -121,6 +126,36 @@ export function GridPanel({ grid, health, onChange, onSnap, onReset, onClose }: 
         <button onClick={onReset}>Reset</button>
       </div>
       <div className="md-gridpanel-hint">⌘' toggles the grid. Hold ⌘ while dragging to move freely.</div>
+
+      <div className="md-gridpanel-sep" />
+      <label className="md-gridpanel-check">
+        <input type="checkbox" className="md-pageview-toggle" checked={pageView.enabled} onChange={(e) => onPageView({ enabled: e.target.checked })} />
+        Page view: show the sheets a PDF at actual size would use
+      </label>
+      <div className="md-gridpanel-row">
+        <span>Paper</span>
+        <div className="md-seg md-seg-compact" role="radiogroup" aria-label="Paper size">
+          {(["a4", "letter"] as const).map((s) => (
+            <button key={s} role="radio" data-paper={s} aria-checked={pageView.size === s} className={pageView.size === s ? "on" : ""} onClick={() => onPageView({ size: s, enabled: true })}>
+              {s === "a4" ? "A4" : "Letter"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="md-gridpanel-row">
+        <span>Orientation</span>
+        <div className="md-seg md-seg-compact" role="radiogroup" aria-label="Orientation">
+          {(["auto", "portrait", "landscape"] as const).map((o) => (
+            <button key={o} role="radio" data-orientation={o} aria-checked={pageView.orientation === o} className={pageView.orientation === o ? "on" : ""} onClick={() => onPageView({ orientation: o, enabled: true })}>
+              {o === "auto" ? "Auto" : o === "portrait" ? "Portrait" : "Landscape"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="md-gridpanel-check">
+        <input type="checkbox" className="md-rulers-toggle" checked={rulers} onChange={(e) => onRulers(e.target.checked)} />
+        Rulers (drag out of them for guide lines)
+      </label>
     </div>
   );
 }

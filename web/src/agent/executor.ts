@@ -2,13 +2,20 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { formatLength, isScaleUnit, SCALE_UNITS, scaleFrom } from "../../../shared/scale";
+import { getScale, setScale } from "../drawingMeta";
+import { dimensionFields, syncDimensions } from "../dimensionOps";
+import { REPLACE_SHAPES, replaceUnits, type ReplaceWith } from "../replaceShape";
+import { isSelectType, SELECT_TYPES, selectWhere, type SelectType } from "../../../shared/selectWhere";
+import { SIZE_DIMENSIONS, type SizeDimension } from "../../../shared/arrange";
+import { sameSizeUpdates, selectInApp } from "../selectOps";
 import { detachedLabels, type GuardEl } from "../../../shared/labelGuard";
 import { customFonts, ensureFontNamesLoaded, ensureFontsLoaded, fontIdByName, fontStatus } from "../fontRegistry";
 import { lookFontNames } from "../../../shared/diagramLook";
 import { badgeFixes } from "../../../shared/stepBadges";
 import { inferZoneKind, isZoneKind, ZONE_KIND_STYLES, ZONE_KINDS } from "../../../shared/zoneKinds";
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, restoreElements } from "@excalidraw/excalidraw";
-import { normalizeSpec, tint, uniquifySpec, type DiagramSpec } from "../../../shared/diagram";
+import { ALGORITHMS, normalizeSpec, tint, uniquifySpec, type DiagramSpec } from "../../../shared/diagram";
 import { isFlowchart, parseMermaidFlowchart } from "../../../shared/mermaid";
 import { PALETTES, requireColor, resolveColor } from "../../../shared/palettes";
 import { applyProperties } from "../../../shared/properties";
@@ -43,9 +50,14 @@ import { type IconSketch, normalizeIconSketch } from "../../../shared/iconSketch
 import { colorOfElement } from "../library/pickColor";
 import { cloneForInsert, loadStencil } from "../library/stencilContent";
 import { ALIGN_EDGES, alignMoves, distributeMoves, isAlignEdge, type UnitMove } from "../../../shared/arrange";
+import { isPinned, withPin } from "../../../shared/pin";
+import { heldInScene, pinChanges, pinUnits } from "../pinOps";
 import { autoLayout, tidyDrawing, buildDiagram, buildLegend, diagramsIn, loadIconImage, makeIconNode, makeZone, zoneTitleSize } from "./diagram";
 import { trueColorFile } from "../library/trueColor";
-import { prepareSerialize, serializeScene } from "../scene";
+import { parseDrawing, prepareSerialize, serializeScene } from "../scene";
+import { describeSnapshotTime } from "../../../shared/snapshots";
+import { diffSummary } from "../../../shared/sceneDiff";
+import { currentVersion, diffVersions, elementName, type Version } from "../historyRender";
 import {
   applyUpdates,
   bindTarget,
@@ -137,6 +149,38 @@ function keepBadgesOnArrows(elements: El[], touched: readonly El[]): El[] {
   const fixes = badgeFixes(elements as never, arrowIds);
   if (!fixes.size) return elements;
   return elements.map((e) => (fixes.has(e.id) ? newElementWith(e, fixes.get(e.id)! as never) : e));
+}
+
+/**
+ * A rebuild keeps pinned nodes and zones where they were: each is moved (with its group, label and,
+ * for a zone, its contents) so its top-left is where the old one's was; arrows follow. Outer zones
+ * first, so a pinned node inside a pinned zone ends where it was too.
+ */
+function keepPinnedPlaces(built: El[], oldPinned: ReadonlyMap<string, El>, st: AppState): El[] {
+  let els = built;
+  const depth = (id: string) => {
+    let d = 0;
+    const seen = new Set<string>();
+    const byId = new Map(els.map((e) => [e.id, e]));
+    for (let z = zoneOf(byId.get(id)!); z && !seen.has(z); z = byId.get(z) ? zoneOf(byId.get(z)!) : null) {
+      seen.add(z);
+      d++;
+    }
+    return d;
+  };
+  const order = [...oldPinned.keys()].filter((id) => els.some((e) => e.id === id)).sort((a, b) => Number(isZone(els.find((e) => e.id === b))) - Number(isZone(els.find((e) => e.id === a))) || depth(a) - depth(b));
+  for (const id of order) {
+    const now = els.find((e) => e.id === id)!;
+    const was = oldPinned.get(id)!;
+    const dx = was.x - now.x;
+    const dy = was.y - now.y;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    const members = withGroupsAndLabels([id], els).filter((e) => !(e.type === "text" && (e as El & { containerId?: string | null }).containerId));
+    const r = applyUpdates(members.map((e) => ({ id: e.id, dx, dy })), els, st);
+    const byId = new Map([...r.changed, ...r.added].map((e) => [e.id, e]));
+    els = els.map((e) => byId.get(e.id) ?? e);
+  }
+  return els;
 }
 
 /**
@@ -569,6 +613,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         return {
           drawing: tabSummary(tabId),
           background: st.viewBackgroundColor,
+          ...(getScale(api) ? { scale: `${getScale(api)!.pxPerUnit} px = 1 ${getScale(api)!.unit}` } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
           bounds: all.length ? boundsOf(all) : null,
           elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => describe(e, map)),
@@ -598,7 +643,37 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
 
       case "add_elements": {
         const { api } = await target(p);
-        const r = buildElements(objArray(p.elements, "elements"), api.getSceneElementsIncludingDeleted(), api.getAppState());
+        // Dimension lines (item 7): an arrow with bar ends labelled with its length in the drawing's units.
+        const scale = getScale(api);
+        const point = (v: unknown, what: string): { x: number; y: number } => {
+          if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number")) return { x: v[0], y: v[1] };
+          if (v && typeof v === "object" && typeof (v as Params).x === "number" && typeof (v as Params).y === "number") return { x: (v as Params).x as number, y: (v as Params).y as number };
+          throw new Error(`dimension ${what} must be [x, y] or {x, y}`);
+        };
+        const dims = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number } }>();
+        const skeletons = objArray(p.elements, "elements").map((raw) => {
+          const sk = raw as Params;
+          if (sk.type !== "dimension") return sk;
+          const a = point(sk.start ?? sk.from, "start");
+          const b = point(sk.end ?? sk.to, "end");
+          const { start: _s, end: _e, from: _f, to: _t, ...rest } = sk;
+          void _s, void _e, void _f, void _t;
+          const id = typeof sk.id === "string" ? sk.id : randomId();
+          dims.set(id, { a, b });
+          const len = Math.hypot(b.x - a.x, b.y - a.y);
+          return { ...rest, id, type: "arrow", x: a.x, y: a.y, points: [[0, 0], [b.x - a.x, b.y - a.y]], ...dimensionFields(), label: formatLength(len, scale) };
+        });
+        const r = buildElements(skeletons, api.getSceneElementsIncludingDeleted(), api.getAppState());
+        // The converter nudges arrow points; a dimension must measure exactly what was asked.
+        if (dims.size) {
+          r.added = r.added.map((e) => {
+            const d = dims.get(e.id);
+            if (!d) return e;
+            const dx = d.b.x - d.a.x;
+            const dy = d.b.y - d.a.y;
+            return { ...e, x: d.a.x, y: d.a.y, width: Math.abs(dx), height: Math.abs(dy), points: [[0, 0], [dx, dy]] } as El;
+          });
+        }
         commit(api, r.changed, r.added);
         return { ids: r.ids };
       }
@@ -692,6 +767,113 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         return { updated: [...new Set([...r.ids, ...styled.map((s) => s.id)])] };
       }
 
+      case "save_version":
+      case "list_versions":
+      case "compare_versions": {
+        // Version history of a saved drawing (named versions, compare): shared/snapshots.ts, sceneDiff.ts.
+        const { tabId, api } = await target(p);
+        const path = host.tabs().find((t) => t.id === tabId)?.filePath;
+        if (!path) throw new Error("this drawing has not been saved yet: its version history starts with the first save (use save {path})");
+        if (method === "save_version") {
+          const name = typeof p.name === "string" ? p.name.trim() : "";
+          if (!name) throw new Error("give the version a name");
+          await prepareSerialize(api);
+          const id = await window.mydraw.addSnapshot(path, serializeScene(api), name);
+          if (!id) throw new Error("the drawing matches an older version that is not the newest; change something first");
+          return { id, name };
+        }
+        const list = await window.mydraw.listSnapshots(path);
+        if (method === "list_versions") return list.map((s) => ({ id: s.id, name: s.name ?? null, kept: !!(s.pinned || s.name), time: new Date(s.time).toISOString(), when: describeSnapshotTime(s.time, Date.now()) }));
+        const byName = (ref: unknown, what: string): string => {
+          if (ref === undefined || ref === "current") return "current";
+          const r = String(ref);
+          const hit = list.find((s) => s.id === r) ?? list.find((s) => s.name?.toLowerCase() === r.toLowerCase());
+          if (!hit) throw new Error(`${what}: no version "${r}" (list_versions shows ids and names; "current" = the open drawing)`);
+          return hit.id;
+        };
+        const load = async (id: string): Promise<Version> => {
+          if (id === "current") return currentVersion(api);
+          const loaded = await parseDrawing(await window.mydraw.readSnapshot(path, id));
+          return { elements: loaded.elements as El[], files: loaded.files, background: loaded.appState.viewBackgroundColor ?? "#ffffff" };
+        };
+        const a = byName(p.a ?? p.from, "a");
+        const b = byName(p.b ?? p.to, "b");
+        const [older, newer] = await Promise.all([load(a), load(b)]);
+        const d = diffVersions(older, newer);
+        const name = (id: string, v: Version) => ({ id, name: elementName(id, v) });
+        return {
+          a,
+          b,
+          summary: diffSummary(d),
+          added: d.added.map((id) => name(id, newer)),
+          removed: d.removed.map((id) => name(id, older)),
+          changed: d.changed.map((c) => ({ ...name(c.id, newer), what: c.what })),
+        };
+      }
+
+      case "replace_shape": {
+        const REPLACE_SHAPE_IDS: string[] = REPLACE_SHAPES.map(([id]) => id);
+        const { api } = await target(p);
+        const ids = strArray(p.ids, "ids");
+        let w: ReplaceWith;
+        if (p.item) w = { stencil: p.item as LibraryItem };
+        else {
+          const shape = String(p.shape ?? "");
+          if (!REPLACE_SHAPE_IDS.includes(shape)) throw new Error(`give shape (${REPLACE_SHAPE_IDS.join(", ")}) or stencil`);
+          w = { shape: shape as never };
+        }
+        const r = await replaceUnits(api, ids, w, { keepSize: typeof p.keepSize === "boolean" ? p.keepSize : undefined, sketch: host.insertSketch?.() ?? null });
+        if (!r.replaced.length) throw new Error("nothing to replace: give ids of shapes or icon nodes (not arrows, text or zones)");
+        return { replaced: r.replaced, ...(r.skipped ? { skipped: r.skipped } : {}), note: "The new shapes keep the old ids, labels, properties and arrows." };
+      }
+
+      case "set_scale": {
+        const { api } = await target(p);
+        if (p.scale === null || p.clear === true) {
+          setScale(api, null);
+        } else {
+          if (!isScaleUnit(p.unit)) throw new Error(`unit must be one of ${SCALE_UNITS.join(", ")}`);
+          const px = typeof p.px === "number" ? p.px : typeof p.pxPerUnit === "number" ? p.pxPerUnit : NaN;
+          const units = typeof p.units === "number" ? p.units : 1;
+          const s = scaleFrom(px, units, p.unit);
+          if (!s) throw new Error("give px (> 0) and units (> 0): e.g. {px: 100, units: 1, unit: \"m\"}");
+          setScale(api, s);
+        }
+        syncDimensions(api, api.getSceneElements(), api.getAppState());
+        const s = getScale(api);
+        return { scale: s ? `${s.pxPerUnit} px = 1 ${s.unit}` : null };
+      }
+
+      case "match_size": {
+        const { api } = await target(p);
+        const dimension = p.dimension ?? "both";
+        if (!(SIZE_DIMENSIONS as readonly unknown[]).includes(dimension)) throw new Error(`dimension must be ${SIZE_DIMENSIONS.join(", ")}`);
+        const r = sameSizeUpdates(strArray(p.ids, "ids"), api.getSceneElements() as El[], dimension as SizeDimension, typeof p.to === "string" ? p.to : undefined);
+        if (r.updates.length) {
+          const res = applyUpdates(r.updates, api.getSceneElements(), api.getAppState());
+          commit(api, res.changed, res.added);
+        }
+        return { resized: r.updates.map((u) => u.id), reference: r.reference ?? null, ...(r.icons ? { note: `${r.icons} icon node(s) keep their size` } : {}) };
+      }
+
+      case "pin": {
+        const { api } = await target(p);
+        const scene = api.getSceneElements() as El[];
+        const map = liveMap(api);
+        const ids = strArray(p.ids, "ids");
+        for (const id of ids) {
+          const el = map.get(id);
+          if (!el) throw new Error(`no element with id "${id}"`);
+          if (el.type === "arrow" || el.type === "line") throw new Error(`"${id}" is a ${el.type}; arrows and lines follow what they connect, pin those instead`);
+          if (el.type === "frame" || el.type === "magicframe") throw new Error(`"${id}" is a frame; pin the shapes or zones in it`);
+        }
+        const pinned = p.pinned !== false;
+        const units = pinUnits(ids, scene);
+        const { changed, units: done } = pinChanges(units, pinned);
+        if (changed.length) commit(api, changed);
+        return { [pinned ? "pinned" : "unpinned"]: units.map((u) => u.main.id), changed: done.length };
+      }
+
       case "move": {
         const { api } = await target(p);
         const els = withGroupsAndLabels(strArray(p.ids, "ids"), api.getSceneElements());
@@ -739,7 +921,9 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           for (const e of els) covered.add(e.id);
           units.set(id, els);
         }
-        const boxes = [...units].map(([key, els]) => ({ key, box: boundsOf(els) }));
+        // Pinned units (shared/pin.ts) never move: align lines the others up to one, refusing otherwise.
+        const sceneMap: ElMap = new Map(scene.filter((e) => !e.isDeleted).map((e) => [e.id, e]));
+        const boxes = [...units].map(([key, els]) => ({ key, box: boundsOf(els), pinned: heldInScene(els, sceneMap) }));
         let moves: UnitMove[];
         if (method === "align") {
           if (!isAlignEdge(p.edge)) throw new Error(`edge must be one of ${ALIGN_EDGES.join(", ")}`);
@@ -806,6 +990,25 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       case "select": {
         const { api } = await target(p);
         const map = liveMap(api);
+        if (p.where !== undefined) {
+          // Select by type (shared/selectWhere.ts): whole groups, like a click.
+          if (!p.where || typeof p.where !== "object" || Array.isArray(p.where)) throw new Error("where must be an object like {type: \"arrow\"}");
+          const w = p.where as Params;
+          if (w.type !== undefined && !isSelectType(w.type)) throw new Error(`where.type must be one of ${SELECT_TYPES.join(", ")}`);
+          if (w.zone !== undefined && !isZone(map.get(String(w.zone)))) throw new Error(`no zone "${String(w.zone)}"`);
+          const where = {
+            type: w.type as SelectType | undefined,
+            kind: typeof w.kind === "string" ? w.kind : undefined,
+            color: typeof w.color === "string" ? requireColor(w.color, "where.color") : undefined,
+            zone: typeof w.zone === "string" ? w.zone : undefined,
+            pinned: typeof w.pinned === "boolean" ? w.pinned : undefined,
+          };
+          const picked = selectWhere(api.getSceneElements() as never, where);
+          const fromIds = Array.isArray(p.ids) ? new Set(strArray(p.ids, "ids")) : null;
+          const ids = fromIds ? picked.filter((id) => fromIds.has(id)) : picked;
+          selectInApp(api, ids);
+          return { selected: ids };
+        }
         const ids = strArray(p.ids ?? [], "ids");
         for (const id of ids) if (!map.has(id)) throw new Error(`no element with id "${id}"`);
         api.updateScene({
@@ -1097,7 +1300,11 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         const d = all.get(id);
         if (!d) throw new Error(`no diagram "${id}" (diagrams: ${[...all.keys()].join(", ") || "none"})`);
         if (!d.spec) throw new Error(`diagram "${id}" lost its spec (the element that held it was deleted)`);
-        return { diagram: id, spec: d.spec, note: "Edit the spec and call build_diagram with it and replace: the diagram id. Hand edits made since the last build are not in the spec." };
+        // Pins set by hand after the build show in the spec (and a rebuild keeps them).
+        const pinnedIds = new Set(d.elements.filter(isPinned).map((e) => e.id));
+        const withPins = (x: { id: string; pinned?: boolean }) => (pinnedIds.has(x.id) ? { ...x, pinned: true } : (({ pinned: _p, ...rest }) => (void _p, rest))(x));
+        const spec = { ...d.spec, nodes: d.spec.nodes.map(withPins), ...(d.spec.zones ? { zones: d.spec.zones.map(withPins) } : {}) };
+        return { diagram: id, spec, note: "Edit the spec and call build_diagram with it and replace: the diagram id. Hand edits made since the last build are not in the spec." };
       }
 
       case "mermaid_to_scene": {
@@ -1169,6 +1376,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         if (gridZones.length && p.force !== true && (!Array.isArray(p.ids) || gridZones.some((z) => (p.ids as unknown[]).includes(z.id)))) {
           throw new Error("this drawing has a grid diagram (subnets x availability zones); auto_layout would flatten the grid. To re-arrange it, get_diagram_spec, edit the spec and build_diagram {replace}; for small fixes use tidy / align / route_around. (force: true runs it anyway.)");
         }
+        if (p.algorithm !== undefined && !(ALGORITHMS as readonly unknown[]).includes(p.algorithm)) throw new Error(`algorithm must be one of ${ALGORITHMS.join(", ")}`);
+        if (p.direction !== undefined && !["right", "down", "left", "up"].includes(String(p.direction))) throw new Error("direction must be right, down, left or up");
         const r = await autoLayout(api.getSceneElements(), api.getAppState(), {
           ids: Array.isArray(p.ids) ? strArray(p.ids, "ids") : undefined,
           direction: p.direction as never,
@@ -1199,6 +1408,18 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     // The replaced diagram's ids are free again (deleted elements keep their ids, so they are left out entirely).
     const scene = api.getSceneElementsIncludingDeleted().filter((e) => !gone.has(e.id));
     const b = await buildDiagram(scene, api.getAppState(), spec, items, replace ? { diagramId: replace.id } : {});
+    // Pins (shared/pin.ts): spec nodes/zones with pinned, and on a rebuild whatever was pinned before;
+    // a rebuild keeps those where they were.
+    const pinnedIds = new Set([...spec.nodes, ...(spec.zones ?? [])].filter((x) => x.pinned).map((x) => x.id));
+    const oldPinned = new Map((replace?.elements ?? []).filter(isPinned).map((e) => [e.id, e]));
+    for (const id of oldPinned.keys()) pinnedIds.add(id);
+    if (pinnedIds.size) {
+      b.added = b.added.map((e) => (pinnedIds.has(e.id) ? ({ ...e, customData: withPin(e.customData, true) } as El) : e));
+      if (oldPinned.size) {
+        b.added = keepPinnedPlaces(b.added, oldPinned, api.getAppState());
+        (b.result as Record<string, unknown>).kept = [...oldPinned.keys()].filter((id) => b.added.some((e) => e.id === id));
+      }
+    }
     if (replace) commitReplace(api, replace.elements, b.added);
     else commit(api, [], b.added);
     // Files after the scene update, so Excalidraw starts loading them (see CLAUDE.md).

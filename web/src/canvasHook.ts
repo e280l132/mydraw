@@ -29,6 +29,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { preDarkColor, type GridSettings } from "../../shared/grid";
 import { installDarkImages, setInCanvasTheme, THEME_FILTER } from "./darkImages";
 import { paintGrid } from "./gridPaint";
+import { paintGuides, type GuideData } from "./guidePaint";
 
 export const EXCALIDRAW_GRID_COLORS = new Set(["#dddddd", "#e5e5e5"]);
 const HOOKED = Symbol("mydrawCanvasHook");
@@ -46,6 +47,9 @@ export interface CanvasHookStatus {
   /** Renders done with the in-canvas dark theme, and how many of those lost it while drawing. */
   themedRenders: number;
   themeLost: number;
+  /** Page view sheets and guide lines painted in the last render (canvas guides, item 6). */
+  pagesPainted: number;
+  guidesPainted: number;
 }
 
 type Ctx = CanvasRenderingContext2D & { [HOOKED]?: CanvasHook };
@@ -57,6 +61,8 @@ export interface CanvasHookOptions {
   paintGrid(): boolean;
   /** False when the in-canvas dark theme must not be used (it failed its check). */
   themeInCanvas(): boolean;
+  /** Page view sheets and guide lines to paint behind the shapes (null = none / overlay in use). */
+  getGuides?(): GuideData | null;
 }
 
 export class CanvasHook {
@@ -70,6 +76,8 @@ export class CanvasHook {
     gridModeRendersSuppressed: 0,
     themedRenders: 0,
     themeLost: 0,
+    pagesPainted: 0,
+    guidesPainted: 0,
   };
   private suppressedThisRender = 0;
   private gridModeThisRender = false;
@@ -204,6 +212,11 @@ export class CanvasHook {
   private paintGridLayer(ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number, themed: boolean) {
     const st = this.opts.getApi()?.getAppState();
     const grid = this.opts.getGrid();
+    // Page view and guides (no grid needed); under the CSS dark filter the colours are pre-compensated.
+    const data = st && this.opts.paintGrid() ? this.opts.getGuides?.() : null;
+    const painted = st && data ? paintGuides(ctx, { scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value, width: w, height: h }, data, dpr, { unfiltered: themed, preDark: !themed && st.theme === "dark" }) : { pages: 0, guides: 0 };
+    this.stats.pagesPainted = painted.pages;
+    this.stats.guidesPainted = painted.guides;
     if (!st || !grid.enabled || !this.opts.paintGrid()) return;
     // In-canvas theme: paint unfiltered, exact colour. CSS dark filter: pre-compensate the colour.
     const color = !themed && st.theme === "dark" ? preDarkColor(grid.color) : grid.color;

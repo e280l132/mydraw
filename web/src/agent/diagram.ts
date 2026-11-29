@@ -18,6 +18,8 @@ import { layoutBest, qualitySummary, translateRoutes, VARIANTS } from "../../../
 import { measureQuality } from "../../../shared/diagramQuality";
 import { qualityInputOf } from "../../../shared/lintQuality";
 import { byReadingOrder, inferDirection, nodeOverlaps, OVERLAP_WEIGHT, overlapArea, tidyLayout } from "../../../shared/tidy";
+import { anyPinned, clearOfPinned, heldBy, insideAny } from "../../../shared/pin";
+import { heldInScene } from "../pinOps";
 import { labelOffsetLimit, separateParallel } from "../../../shared/edgeTidy";
 import { distToPolyline } from "../../../shared/labelGuard";
 import type { LibraryItem } from "../../../shared/library";
@@ -1192,6 +1194,8 @@ interface Unit {
   members: El[];
   box: Box;
   zone?: string;
+  /** Pinned (shared/pin.ts): automation keeps it where it is. */
+  pinned: boolean;
 }
 
 /**
@@ -1256,7 +1260,7 @@ function collectUnits(scene: readonly El[], ids: string[] | undefined): Collecte
     if (g) byGroup.set(g, [...(byGroup.get(g) ?? []), el]);
     else if (el.type === "text") loose.push(el);
     else {
-      units.push({ id: el.id, main: el, members: [el], box: boxOf(el), zone: zoneIn(el, zoneIds) });
+      units.push({ id: el.id, main: el, members: [el], box: boxOf(el), zone: zoneIn(el, zoneIds), pinned: heldInScene([el], map) });
       owner.set(el.id, el.id);
     }
   }
@@ -1268,7 +1272,7 @@ function collectUnits(scene: readonly El[], ids: string[] | undefined): Collecte
     const main = node && all.length <= 3 ? node : all.length === 1 ? all[0] : null;
     const id = main?.id ?? `group:${g}`;
     const zone = all.map((m) => zoneIn(m, zoneIds)).find(Boolean);
-    units.push({ id, main, members: all, box, zone });
+    units.push({ id, main, members: all, box, zone, pinned: heldInScene(all, map) });
     for (const m of all) owner.set(m.id, id);
   }
   // Free text: a note close to a unit travels with it (members only, the unit's box is unchanged);
@@ -1290,7 +1294,7 @@ function collectUnits(scene: readonly El[], ids: string[] | undefined): Collecte
       best.members.push(t);
       owner.set(t.id, best.id);
     } else {
-      units.push({ id: t.id, main: t, members: [t], box: tb, zone: zoneIn(t, zoneIds) });
+      units.push({ id: t.id, main: t, members: [t], box: tb, zone: zoneIn(t, zoneIds), pinned: heldInScene([t], map) });
       owner.set(t.id, t.id);
     }
   }
@@ -1327,7 +1331,7 @@ function currentScore(c: Collected): number {
 /** Push units that are not part of a change out of the way of boxes that grew there (one pass). */
 function makeRoom(c: Collected, scene: readonly El[], scopeIds: Set<string>, before: Box, after: Box): Loose[] {
   if (after.width <= before.width + 1 && after.height <= before.height + 1) return [];
-  const others = collectUnits(scene, undefined).units.filter((u) => !u.members.some((m) => scopeIds.has(m.id)) && !u.zone);
+  const others = collectUnits(scene, undefined).units.filter((u) => !u.members.some((m) => scopeIds.has(m.id)) && !u.zone && !u.pinned);
   const updates: Loose[] = [];
   const growX = after.x + after.width - (before.x + before.width);
   const growY = after.y + after.height - (before.y + before.height);
@@ -1349,21 +1353,43 @@ function makeRoom(c: Collected, scene: readonly El[], scopeIds: Set<string>, bef
 export async function autoLayout(
   scene: readonly El[],
   st: AppState,
-  p: { ids?: string[]; direction?: LayoutDirection; algorithm?: LayoutAlgorithm; spacing?: number; routing?: Routing; onlyIfBetter?: boolean; makeRoom?: boolean },
+  p: { ids?: string[]; direction?: LayoutDirection; algorithm?: LayoutAlgorithm; spacing?: number; routing?: Routing; onlyIfBetter?: boolean; makeRoom?: boolean; chainIsolated?: boolean },
 ): Promise<{ changed: El[]; added: El[]; result: Loose }> {
   const c = collectUnits(scene, p.ids);
-  const { live, map, zones, zoneIds, owner, edges } = c;
-  if (c.units.length < 2 && !zones.length) throw new Error("nothing to lay out: need at least two shapes, icons or groups");
-  // The drawing's own direction and order: ELK keeps the input order, so the result looks like it.
-  const unitBoxes = new Map(c.units.map((u) => [u.id, u.box]));
-  const inferred = p.direction ?? inferDirection(unitBoxes, edges);
-  const units = byReadingOrder(c.units, inferred ?? "right");
-  const font = st.currentItemFontFamily as number;
-  const startBox = boundsOf([...units.flatMap((u) => u.members), ...zones]);
+  const { live, map, zoneIds, owner, edges } = c;
+  if (c.units.length < 2 && !c.zones.length) throw new Error("nothing to lay out: need at least two shapes, icons or groups");
   const zoneParent = (z: El) => {
     const pz = zoneOf(z);
     return pz && zoneIds.has(pz) ? pz : undefined;
   };
+  // Pinned units and zones (shared/pin.ts) keep their boxes, and so does everything in a zone that
+  // holds something pinned; the rest is laid out and then kept clear of them.
+  const parents = new Map(c.zones.map((z) => [z.id, zoneParent(z)]));
+  const held = heldBy(
+    c.units.map((u) => ({ id: u.id, zone: u.zone, pinned: u.pinned })),
+    c.zones.map((z) => ({ id: z.id, parent: zoneParent(z), pinned: anyPinned([z]) })),
+  );
+  const fixedUnit = (u: Unit) => held.items.has(u.id) || insideAny(u.zone, held.zones, parents);
+  const zones = c.zones.filter((z) => !held.zones.has(z.id) && !insideAny(zoneParent(z), held.zones, parents));
+  const freeIds = new Set(c.units.filter((u) => !fixedUnit(u)).map((u) => u.id));
+  const kept = [...c.units.filter(fixedUnit).map((u) => u.id), ...c.zones.filter((z) => !zones.includes(z)).map((z) => z.id)];
+  if (kept.length && freeIds.size < 2 && !zones.length) {
+    return { changed: [], added: [], result: { nodes: c.units.length, zones: c.zones.length, edges: edges.length, unchanged: true, kept, note: "everything that could be laid out is pinned (or sits in a zone that holds something pinned)" } };
+  }
+  const layoutEdges = edges.filter((e) => freeIds.has(e.from) && freeIds.has(e.to));
+  // The drawing's own direction and order: ELK keeps the input order, so the result looks like it.
+  const unitBoxes = new Map(c.units.map((u) => [u.id, u.box]));
+  const inferred = p.direction ?? inferDirection(unitBoxes, edges);
+  const ordered = byReadingOrder(
+    c.units.filter((u) => freeIds.has(u.id)),
+    inferred ?? "right",
+  );
+  // Chained unconnected units (Layout commands) follow the order you'd read them in: rows top to
+  // bottom, left to right within a row, whatever the flow direction.
+  const linked = new Set(layoutEdges.flatMap((e) => [e.from, e.to]));
+  const units = p.chainIsolated ? [...ordered.filter((u) => linked.has(u.id)), ...byReadingOrder(ordered.filter((u) => !linked.has(u.id)), "down")] : ordered;
+  const font = st.currentItemFontFamily as number;
+  const startBox = boundsOf([...units.flatMap((u) => u.members), ...zones]);
   const best = await layoutBest(
     {
       nodes: units.map((u) => ({ id: u.id, width: u.box.width, height: u.box.height, zone: u.zone })),
@@ -1373,7 +1399,7 @@ export async function autoLayout(
         const size = title ? { titleHeight: title.height + ZONE_TITLE_Y + 4, minWidth: title.width + ZONE_TITLE_X * 2 + 16 } : zoneTitleSize(undefined, font);
         return { id: z.id, parent: zoneParent(z), ...size };
       }),
-      edges: edges.map((e) => {
+      edges: layoutEdges.map((e) => {
         const label = boundTextOf(e.arrow, map);
         return { id: e.id, from: e.from, to: e.to, label: label ? { width: label.width + 8, height: label.height + 4 } : undefined };
       }),
@@ -1381,29 +1407,66 @@ export async function autoLayout(
       direction: inferred,
       algorithm: p.algorithm,
       spacing: p.spacing,
+      chainIsolated: p.chainIsolated,
     },
     // A re-layout of existing work is worth a bit more search than a fresh build: all variants.
     { maxVariants: VARIANTS.length },
   );
   // Never replace a drawing with a layout that measures worse (the user asked for tidier, not different).
+  const better = (before: number, score: number) => score < before - Math.max(5, before * 0.05);
   const before = p.onlyIfBetter ? currentScore(c) : undefined;
-  if (before !== undefined && best.quality.score >= before - Math.max(5, before * 0.05)) {
+  // With pins the drawn result differs from ELK's, so it is measured once it is built (below).
+  if (before !== undefined && !kept.length && !better(before, best.quality.score)) {
     return { changed: [], added: [], result: { nodes: units.length, zones: zones.length, edges: edges.length, unchanged: true, scoreBefore: before, scoreLayout: best.quality.score, quality: qualitySummary(best) } };
   }
   const layout = translateLayout(best.layout, { x: startBox.x, y: startBox.y });
   const tidied = new Map(translateRoutes(best.routes, layout.bounds.x - best.layout.bounds.x, layout.bounds.y - best.layout.bounds.y).map((r) => [r.id, r]));
 
+  // Keep the new layout clear of pinned boxes (in scope, and elsewhere in the drawing for a
+  // selection): blocks are top-level nodes and top-level zones with all they hold.
+  const blockOf = (zone: string | undefined, id: string): string => {
+    let top = id;
+    const seen = new Set<string>();
+    for (let z = zone; z && !seen.has(z) && zones.some((x) => x.id === z); z = parents.get(z)) {
+      seen.add(z);
+      top = z;
+    }
+    return top;
+  };
+  const unitBlock = new Map(units.map((u) => [u.id, blockOf(u.zone, u.id)]));
+  const zoneBlock = new Map(zones.map((z) => [z.id, blockOf(zoneParent(z), z.id)]));
+  const offsets = new Map<string, { dx: number; dy: number }>();
+  const pinnedBoxes: Box[] = [...c.units.filter(fixedUnit).map((u) => u.box), ...c.zones.filter((z) => !zones.includes(z)).map(boxOf)];
+  if (p.ids?.length) {
+    const inScope = new Set(c.units.flatMap((u) => u.members.map((m) => m.id)).concat(c.zones.map((z) => z.id)));
+    const whole = collectUnits(live, undefined);
+    pinnedBoxes.push(...whole.units.filter((u) => u.pinned && !u.members.some((m) => inScope.has(m.id))).map((u) => u.box));
+    pinnedBoxes.push(...whole.zones.filter((z) => anyPinned([z]) && !inScope.has(z.id)).map(boxOf));
+  }
+  if (pinnedBoxes.length) {
+    const blocks = [
+      ...units.filter((u) => unitBlock.get(u.id) === u.id).map((u) => ({ id: u.id, box: layout.nodes.get(u.id)! })),
+      ...zones.filter((z) => zoneBlock.get(z.id) === z.id).map((z) => ({ id: z.id, box: layout.zones.get(z.id)! })),
+    ];
+    for (const [id, o] of clearOfPinned(blocks, pinnedBoxes)) offsets.set(id, o);
+  }
+  const offsetOf = (block: string | undefined) => (block && offsets.get(block)) || { dx: 0, dy: 0 };
+  const shifted = (b: Box, block: string | undefined): Box => {
+    const o = offsetOf(block);
+    return { ...b, x: b.x + o.dx, y: b.y + o.dy };
+  };
+
   // Move units and zones.
   const updates: Loose[] = [];
   for (const u of units) {
-    const nb = layout.nodes.get(u.id)!;
+    const nb = shifted(layout.nodes.get(u.id)!, unitBlock.get(u.id));
     const dx = nb.x - u.box.x;
     const dy = nb.y - u.box.y;
     if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
     for (const m of u.members) if (!(m.type === "text" && (m as El & Loose).containerId)) updates.push({ id: m.id, dx, dy });
   }
   for (const z of zones) {
-    const nb = layout.zones.get(z.id)!;
+    const nb = shifted(layout.zones.get(z.id)!, zoneBlock.get(z.id));
     updates.push({ id: z.id, x: nb.x, y: nb.y, width: nb.width, height: nb.height });
     const title = zoneTitleOf(z, map);
     if (title) updates.push({ id: title.id, x: nb.x + ZONE_TITLE_X, y: nb.y + ZONE_TITLE_Y });
@@ -1432,7 +1495,12 @@ export async function autoLayout(
     const want = p.routing ?? routingOf(arrow);
     const a = after.get((arrow as El & { startBinding: { elementId: string } }).startBinding.elementId)!;
     const b = after.get((arrow as El & { endBinding: { elementId: string } }).endBinding.elementId)!;
-    const given = layout.orthogonal && want === "elbow" && a.id === unitMain(units, e.from) && b.id === unitMain(units, e.to) ? tidied.get(e.id) : undefined;
+    // ELK's route still fits when both ends moved together (same block offset); otherwise route afresh.
+    const oa = offsetOf(unitBlock.get(e.from));
+    const ob = offsetOf(unitBlock.get(e.to));
+    const together = unitBlock.has(e.from) && unitBlock.has(e.to) && oa.dx === ob.dx && oa.dy === ob.dy;
+    const elk = layout.orthogonal && want === "elbow" && together && a.id === unitMain(units, e.from) && b.id === unitMain(units, e.to) ? tidied.get(e.id) : undefined;
+    const given = elk && (oa.dx || oa.dy) ? translateRoutes([elk], oa.dx, oa.dy)[0] : elk;
     const route = routeBetween(a, b, want, given?.points);
     const elbowed = want === "elbow" && arrow.type === "arrow";
     const data = { ...(arrow.customData ?? {}) };
@@ -1470,6 +1538,7 @@ export async function autoLayout(
       byLegend.set(g, [...(byLegend.get(g) ?? []), el]);
     }
     for (const members of byLegend.values()) {
+      if (anyPinned(members)) continue;
       const box = boundsOf(members);
       const dx = bounds.x + bounds.width - box.width - box.x;
       const dy = bounds.y + bounds.height + 40 - box.y;
@@ -1478,10 +1547,28 @@ export async function autoLayout(
       legends++;
     }
   }
+  // With pins: keep the result only when the drawing as built measures clearly cleaner.
+  if (before !== undefined && kept.length) {
+    const afterScene = [...live.map((e) => changed.get(e.id) ?? e), ...r.added];
+    const score = currentScore(collectUnits(afterScene, p.ids));
+    if (!better(before, score)) {
+      return { changed: [], added: [], result: { nodes: units.length, zones: zones.length, edges: edges.length, unchanged: true, kept, scoreBefore: before, scoreLayout: score, quality: qualitySummary(best) } };
+    }
+  }
   return {
     changed: [...changed.values()],
     added: r.added,
-    result: { nodes: units.length, zones: zones.length, edges: edges.length, bounds, direction: inferred ?? (best.variant === "other-direction" ? "down" : "right"), legendsMoved: legends || undefined, ...(before !== undefined ? { scoreBefore: before } : {}), quality: qualitySummary(best) },
+    result: {
+      nodes: units.length,
+      zones: zones.length,
+      edges: edges.length,
+      bounds,
+      direction: inferred ?? (best.variant === "other-direction" ? "down" : "right"),
+      legendsMoved: legends || undefined,
+      ...(kept.length ? { kept } : {}),
+      ...(before !== undefined ? { scoreBefore: before } : {}),
+      quality: qualitySummary(best),
+    },
   };
 }
 
@@ -1500,12 +1587,13 @@ export function tidyDrawing(scene: readonly El[], st: AppState, p: { ids?: strin
     return pz && zoneIds.has(pz) ? pz : undefined;
   };
   const t = tidyLayout(
-    units.map((u) => ({ id: u.id, box: u.box, zone: u.zone })),
+    units.map((u) => ({ id: u.id, box: u.box, zone: u.zone, pinned: u.pinned })),
     zones.map((z) => {
       const title = zoneTitleOf(z, map);
-      return { id: z.id, box: boxOf(z), parent: zoneParent(z), titleRoom: title ? title.height + ZONE_TITLE_Y + 12 : 40 };
+      return { id: z.id, box: boxOf(z), parent: zoneParent(z), titleRoom: title ? title.height + ZONE_TITLE_Y + 12 : 40, pinned: anyPinned([z]) };
     }),
   );
+  const kept = t.kept.length ? { kept: t.kept } : {};
   const before = currentScore(c);
   const updates: Loose[] = [];
   for (const u of units) {
@@ -1522,7 +1610,7 @@ export function tidyDrawing(scene: readonly El[], st: AppState, p: { ids?: strin
     if (title) updates.push({ id: title.id, x: nb.x + ZONE_TITLE_X, y: nb.y + ZONE_TITLE_Y });
   }
   const stats = t.stats;
-  const summary = { nodes: units.length, zones: zones.length, ...stats };
+  const summary = { nodes: units.length, zones: zones.length, ...stats, ...kept };
   if (!updates.length) return { changed: [], added: [], result: { ...summary, unchanged: true, scoreBefore: before } };
   const r = applyUpdates(updates, live, st);
   const after = collectUnits(

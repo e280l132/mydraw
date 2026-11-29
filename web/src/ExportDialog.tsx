@@ -52,11 +52,14 @@ interface Props {
   /** Start on this format instead of the last used one (command palette entries). */
   initialFormat?: ExportFormat;
   onAutoExport(format: "png" | "svg" | null): void;
+  /** Page view on the canvas (sheets a PDF at actual size uses), and a way to turn it on for this paper. */
+  pageView?: { enabled: boolean; size: "a4" | "letter" };
+  onPageView?(view: { enabled: boolean; size: "a4" | "letter" }): void;
   onClose(): void;
   onDone(message: string): void;
 }
 
-export function ExportDialog({ api, title, filePath, autoExport, initialFormat, onAutoExport, onClose, onDone }: Props) {
+export function ExportDialog({ api, title, filePath, autoExport, initialFormat, onAutoExport, pageView, onPageView, onClose, onDone }: Props) {
   const frames = listFrames(api);
   const [opts, setOpts] = useState<ExportOptions>(() => {
     const o = { ...loadExportOptions(), ...(initialFormat ? { format: initialFormat } : {}) };
@@ -253,6 +256,17 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
                   />
                   Actual size <small>{opts.pageSize === "fit" ? "(the page is the drawing's size)" : "(100%, may span several sheets; off = fit to the sheet)"}</small>
                 </label>
+                {onPageView && opts.pageSize !== "fit" && (
+                  <label className="md-check">
+                    <input
+                      type="checkbox"
+                      className="md-export-pageview"
+                      checked={!!pageView?.enabled && pageView.size === opts.pageSize}
+                      onChange={(e) => onPageView({ enabled: e.target.checked, size: opts.pageSize as "a4" | "letter" })}
+                    />
+                    Show the sheets on the canvas <small>(page view, at actual size)</small>
+                  </label>
+                )}
               </>
             )}
 

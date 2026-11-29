@@ -24,6 +24,12 @@ describe("panel section order", () => {
     expect(nativeOrder(["colors", "shadow", "font-size"])).toEqual(["colors", "shadow", "font-size"]);
   });
 
+  it("native order puts Layout just above Align (or after the stroke rows and Shadow without Align)", () => {
+    expect(nativeOrder(["colors", "shadow", "layout", "properties", "edges", "opacity", "align"])).toEqual(["colors", "properties", "layout", "align", "edges", "shadow", "opacity"]);
+    expect(nativeOrder(["colors", "shadow", "layout", "edges", "opacity"])).toEqual(["colors", "edges", "shadow", "layout", "opacity"]);
+    expect(nativeOrder(["colors", "layout", "opacity"])).toEqual(["colors", "opacity", "layout"]);
+  });
+
   it("no saved order = native order", () => {
     expect(displayOrder([], ["a", "b", "c"])).toEqual(["a", "b", "c"]);
   });

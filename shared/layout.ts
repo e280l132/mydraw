@@ -6,7 +6,7 @@ import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import type { Box, Point } from "./geometry";
 
 export type LayoutDirection = "right" | "down" | "left" | "up";
-export type LayoutAlgorithm = "layered" | "tree" | "radial" | "force" | "grid";
+export type LayoutAlgorithm = "layered" | "tree" | "radial" | "force" | "grid" | "circle" | "orgchart";
 
 export interface LayoutNodeInput {
   id: string;
@@ -45,6 +45,12 @@ export interface LayoutInput {
   zonePadding?: number;
   /** ELK options applied last (the variants `layoutBest` tries). */
   elkOptions?: Record<string, string>;
+  /**
+   * Layered and tree layouts: nodes with no edges follow the flow in input order instead of sharing
+   * one layer (which runs ACROSS the flow, so "flow right" would stack them in a column). The Layout
+   * commands set it; build_diagram and Re-layout keep ELK's own placement.
+   */
+  chainIsolated?: boolean;
 }
 
 export interface LayoutResult {
@@ -63,11 +69,18 @@ const ELK_ALGORITHM: Record<LayoutAlgorithm, string> = {
   radial: "radial",
   force: "force",
   grid: "rectpacking",
+  // Own placement (circleLayout below); the entry is only used for zones' inner algorithm.
+  circle: "rectpacking",
+  // An org chart: a top-down tree, compacted so subtrees sit close together.
+  orgchart: "mrtree",
 };
 
 const ELK_DIRECTION: Record<LayoutDirection, string> = { right: "RIGHT", down: "DOWN", left: "LEFT", up: "UP" };
 
 let elk: InstanceType<typeof ELK> | null = null;
+
+/** Ids of the hidden edges `chainIsolated` adds (never returned). */
+const CHAIN_PREFIX = "__chain:";
 
 /** Check zone nesting and membership; throws with an agent-readable message. */
 export function checkLayoutInput(input: LayoutInput): void {
@@ -95,6 +108,7 @@ export function checkLayoutInput(input: LayoutInput): void {
 export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
   checkLayoutInput(input);
   const algorithm = input.algorithm ?? "layered";
+  if (algorithm === "circle") return circleLayout(input);
   const spacing = input.spacing ?? 60;
   const pad = input.zonePadding ?? 24;
   const layered = algorithm === "layered";
@@ -119,6 +133,7 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
     "elk.radial.compactor": "WEDGE_COMPACTION",
     "elk.force.iterations": "300",
     "elk.rectpacking.widthApproximation.targetWidth": "-1",
+    ...(algorithm === "orgchart" ? { "elk.direction": ELK_DIRECTION[input.direction ?? "down"], "elk.mrtree.compaction": "true", "elk.mrtree.weighting": "DESCENDANTS" } : {}),
     ...(layered ? input.elkOptions : {}),
   };
 
@@ -147,6 +162,16 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
     const edge: ElkExtendedEdge = { id: e.id, sources: [e.from], targets: [e.to] };
     if (e.label && layered) edge.labels = [{ id: `${e.id}__label`, text: " ", width: e.label.width, height: e.label.height }];
     root.edges!.push(edge);
+  }
+  // Unconnected nodes along the flow: hidden edges chain them, per zone, in input order.
+  if (input.chainIsolated && (layered || algorithm === "tree")) {
+    const linked = new Set((input.edges ?? []).flatMap((e) => [e.from, e.to]));
+    const byZone = new Map<string | undefined, string[]>();
+    for (const n of input.nodes) if (!linked.has(n.id)) byZone.set(n.zone, [...(byZone.get(n.zone) ?? []), n.id]);
+    let k = 0;
+    for (const ids of byZone.values()) {
+      for (let i = 1; i < ids.length; i++) root.edges!.push({ id: `${CHAIN_PREFIX}${k++}`, sources: [ids[i - 1]], targets: [ids[i]] });
+    }
   }
 
   elk ??= new ELK();
@@ -184,6 +209,7 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
   const edges = new Map<string, Point[]>();
   const collect = (n: ElkNode) => {
     for (const e of (n.edges ?? []) as ElkExtendedEdge[]) {
+      if (e.id.startsWith(CHAIN_PREFIX)) continue;
       const s = e.sections?.[0];
       if (!s) continue;
       edges.set(e.id, [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map((p) => ({ x: p.x, y: p.y })));
@@ -211,6 +237,147 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
   const y2 = Math.max(...all.map((b) => b.y + b.height));
   const bounds = all.length ? { x: x1, y: y1, width: x2 - x1, height: y2 - y1 } : { x: 0, y: 0, width: 0, height: 0 };
   return { nodes, zones, edges, orthogonal: layered, bounds };
+}
+
+// ---------- circle ----------
+
+const CIRCLE_START = -Math.PI / 2;
+
+/**
+ * Nodes on a circle (in each zone too: a zone's contents on their own circle, the zone then one
+ * item on its parent's). Neighbours along the arrows sit next to each other (depth-first order from
+ * the first item, so a ring of arrows goes round once); the radius grows until no two items overlap.
+ * Arrows are straight lines between centres.
+ */
+export function circleLayout(input: LayoutInput): LayoutResult {
+  const spacing = input.spacing ?? 60;
+  const pad = input.zonePadding ?? 24;
+  const zones = input.zones ?? [];
+  const zoneById = new Map(zones.map((z) => [z.id, z]));
+  const containerOf = new Map<string, string | undefined>();
+  for (const n of input.nodes) containerOf.set(n.id, n.zone);
+  for (const z of zones) containerOf.set(z.id, z.parent);
+  const children = new Map<string | undefined, string[]>();
+  for (const id of [...zones.map((z) => z.id), ...input.nodes.map((n) => n.id)]) {
+    const c = containerOf.get(id);
+    children.set(c, [...(children.get(c) ?? []), id]);
+  }
+  // Keep the caller's order (nodes first in their given order, then zones).
+  for (const [c, ids] of children) {
+    const order = new Map([...input.nodes.map((n) => n.id), ...zones.map((z) => z.id)].map((id, i) => [id, i]));
+    children.set(c, [...ids].sort((a, b) => order.get(a)! - order.get(b)!));
+  }
+  /** The child of `container` that holds `id` (itself when it is a direct child). */
+  const childOf = (id: string, container: string | undefined): string | undefined => {
+    const seen = new Set<string>();
+    for (let cur: string | undefined = id; cur !== undefined && !seen.has(cur); cur = containerOf.get(cur)) {
+      seen.add(cur);
+      if (containerOf.get(cur) === container) return cur;
+    }
+    return undefined;
+  };
+  const size = new Map<string, { width: number; height: number }>(input.nodes.map((n) => [n.id, { width: n.width, height: n.height }]));
+  /** Relative boxes of a container's children (top-left of their union at 0,0). */
+  const local = new Map<string | undefined, Map<string, Box>>();
+
+  const arrange = (container: string | undefined) => {
+    const ids = children.get(container) ?? [];
+    // Depth-first order along the arrows between these children.
+    const adj = new Map(ids.map((id) => [id, [] as string[]]));
+    for (const e of input.edges ?? []) {
+      const a = childOf(e.from, container);
+      const b = childOf(e.to, container);
+      if (!a || !b || a === b) continue;
+      adj.get(a)!.push(b);
+      adj.get(b)!.push(a);
+    }
+    const order: string[] = [];
+    const seen = new Set<string>();
+    const visit = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      order.push(id);
+      for (const n of [...adj.get(id)!].sort((x, y) => ids.indexOf(x) - ids.indexOf(y))) visit(n);
+    };
+    for (const id of ids) visit(id);
+    const sz = order.map((id) => size.get(id)!);
+    const boxes = new Map<string, Box>();
+    if (order.length === 1) boxes.set(order[0], { x: 0, y: 0, ...sz[0] });
+    else if (order.length > 1) {
+      const reach = sz.map((s) => Math.max(s.width, s.height) / 2);
+      const circ = reach.reduce((a, r) => a + r * 2 + spacing, 0);
+      let radius = order.length === 2 ? (reach[0] + reach[1] + spacing) / 2 : circ / (2 * Math.PI);
+      const place = () => {
+        boxes.clear();
+        let arc = 0;
+        order.forEach((id, i) => {
+          const a = CIRCLE_START + ((arc + reach[i] + spacing / 2) / circ) * 2 * Math.PI;
+          arc += reach[i] * 2 + spacing;
+          boxes.set(id, { x: radius * Math.cos(a) - sz[i].width / 2, y: radius * Math.sin(a) - sz[i].height / 2, ...sz[i] });
+        });
+      };
+      const clash = () => {
+        const all = [...boxes.values()];
+        const gap = spacing / 3;
+        return all.some((a, i) => all.slice(i + 1).some((b) => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap));
+      };
+      place();
+      for (let i = 0; i < 40 && clash(); i++) {
+        radius *= 1.1;
+        place();
+      }
+    }
+    // Normalise to the union's top-left.
+    const all = [...boxes.values()];
+    const x0 = all.length ? Math.min(...all.map((b) => b.x)) : 0;
+    const y0 = all.length ? Math.min(...all.map((b) => b.y)) : 0;
+    for (const b of all) {
+      b.x -= x0;
+      b.y -= y0;
+    }
+    local.set(container, boxes);
+    if (container !== undefined) {
+      const z = zoneById.get(container)!;
+      const w = all.length ? Math.max(...all.map((b) => b.x + b.width)) : 0;
+      const h = all.length ? Math.max(...all.map((b) => b.y + b.height)) : 0;
+      size.set(container, { width: Math.max(z.minWidth, w + pad * 2), height: h + z.titleHeight + pad * 2 });
+    }
+  };
+  const depth = (id: string): number => {
+    const p = zoneById.get(id)?.parent;
+    return p ? depth(p) + 1 : 0;
+  };
+  for (const z of [...zones].sort((a, b) => depth(b.id) - depth(a.id))) arrange(z.id);
+  arrange(undefined);
+
+  // Absolute boxes, outermost first.
+  const nodes = new Map<string, Box>();
+  const zoneBoxes = new Map<string, Box>();
+  const placeIn = (container: string | undefined, ox: number, oy: number) => {
+    for (const [id, b] of local.get(container) ?? []) {
+      const abs = { ...b, x: b.x + ox, y: b.y + oy };
+      if (zoneById.has(id)) {
+        zoneBoxes.set(id, abs);
+        placeIn(id, abs.x + pad, abs.y + zoneById.get(id)!.titleHeight + pad);
+      } else nodes.set(id, abs);
+    }
+  };
+  placeIn(undefined, 0, 0);
+
+  const centre = (id: string) => {
+    const b = nodes.get(id) ?? zoneBoxes.get(id)!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const edges = new Map<string, Point[]>((input.edges ?? []).map((e) => [e.id, [centre(e.from), centre(e.to)]]));
+  const all = [...nodes.values(), ...zoneBoxes.values()];
+  const bounds = all.length
+    ? { x: Math.min(...all.map((b) => b.x)), y: Math.min(...all.map((b) => b.y)), width: 0, height: 0 }
+    : { x: 0, y: 0, width: 0, height: 0 };
+  if (all.length) {
+    bounds.width = Math.max(...all.map((b) => b.x + b.width)) - bounds.x;
+    bounds.height = Math.max(...all.map((b) => b.y + b.height)) - bounds.y;
+  }
+  return { nodes, zones: zoneBoxes, edges, orthogonal: false, bounds };
 }
 
 /** Move a layout so its top-left corner is at `origin`. */

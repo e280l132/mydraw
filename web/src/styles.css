@@ -3395,6 +3395,161 @@ body.md-panel-dragging * {
   object-fit: contain;
 }
 
+/* Named versions, stars, scrubber and compare (VersionHistoryDialog.tsx). */
+.md-hist {
+  width: min(1000px, 96vw);
+}
+.md-hist .md-hist-body {
+  grid-template-columns: 260px 1fr;
+  height: min(64vh, 560px);
+}
+.md-hist-named {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.md-hist-name {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.md-hist-item {
+  align-items: center;
+  justify-content: flex-start;
+}
+.md-hist-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-hist-item.named .md-hist-label {
+  font-weight: 600;
+}
+.md-hist-when {
+  display: block;
+  font-weight: 400;
+  opacity: 0.7;
+}
+.md-hist-star,
+.md-hist-edit {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 14px;
+  opacity: 0.55;
+}
+.md-hist-star.on {
+  color: #f08c00;
+  opacity: 1;
+}
+.md-hist-item.on .md-hist-star.on {
+  color: #ffd43b;
+}
+.md-hist-edit {
+  visibility: hidden;
+}
+.md-hist-item:hover .md-hist-edit,
+.md-hist-item.on .md-hist-edit {
+  visibility: visible;
+}
+.md-hist-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--md-border);
+  color: #000;
+}
+.md-hist-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+.md-hist-side .md-hist-preview {
+  flex: 1;
+  min-height: 0;
+}
+.md-hist-scrubber,
+.md-hist-compare-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.md-hist-scrub {
+  flex: 1;
+}
+.md-hist-play {
+  width: 2rem;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.md-hist-summary {
+  color: var(--md-muted);
+}
+.md-hist-diff {
+  max-height: 120px;
+  overflow-y: auto;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+.md-hist-diff-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+}
+.md-hist-diff-row small {
+  color: var(--md-muted);
+}
+.md-hist-diff-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-hist-badge {
+  flex: none;
+  width: 4.5rem;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.md-hist-diff-row.added .md-hist-badge {
+  color: #2f9e44;
+}
+.md-hist-diff-row.changed .md-hist-badge {
+  color: #f08c00;
+}
+.md-hist-diff-row.removed .md-hist-badge {
+  color: #e03131;
+}
+.md-hist-restore-el {
+  flex: none;
+  border: 1px solid var(--md-border);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
 /* ---------- presentation mode ---------- */
 
 .md-present {
@@ -4919,4 +5074,278 @@ input.md-is-range {
 /* Zone titles are clickable (they select the locked zone: web/src/zoneEdit.ts). */
 .md-zone-title-hover canvas {
   cursor: pointer !important;
+}
+
+/* Pin marks (web/src/PinMarks.tsx): a small badge at the top-right of selected pinned units. */
+.md-pin-mark {
+  position: fixed;
+  z-index: 4;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--md-accent);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.md-props-pinned {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--md-accent);
+  background: color-mix(in srgb, var(--md-accent) 12%, transparent);
+}
+
+.md-props-pin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 0.75rem;
+  color: var(--color-gray-60, #666);
+}
+
+.md-props-unpin {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--md-accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--md-accent);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+/* Layout section (web/src/LayoutSection.tsx): shown with 2+ units or a zone selected. */
+.md-layout-row {
+  width: 100%;
+}
+.md-layout-btn svg,
+.md-layout-tile svg {
+  display: block;
+}
+.md-layout-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+.md-layout-actions .md-chip {
+  flex: 1;
+  justify-content: center;
+}
+
+/* Same width / height / size row at the end of Excalidraw's Align section (web/src/SameSize.tsx). */
+.md-size-host .md-size-row {
+  margin-top: 0.25rem;
+}
+
+/* Edit style… dialog (web/src/EditStyleDialog.tsx). */
+.md-edit-style-text {
+  min-height: 18rem;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+/* Replace with… (web/src/ReplaceDialog.tsx). */
+.md-replace {
+  width: min(640px, 94vw);
+}
+.md-replace-shapes {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.md-replace-shape,
+.md-replace-icon {
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  padding: 6px 4px;
+  cursor: pointer;
+}
+.md-replace-shape:hover,
+.md-replace-icon:hover {
+  border-color: var(--md-accent);
+}
+.md-replace-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.md-replace-icons {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.md-replace-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.md-replace-icon img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+.md-replace-icon span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Minimap (web/src/Minimap.tsx). */
+.md-minimap {
+  position: fixed;
+  z-index: 6;
+  padding: 0 6px 6px;
+  border-radius: 10px;
+  background: var(--island-bg-color, #fff);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+  user-select: none;
+}
+.md-minimap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-muted, #666);
+  cursor: grab;
+}
+.md-minimap-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.md-minimap-map {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--md-muted, #888) 10%, transparent);
+  cursor: pointer;
+}
+.md-minimap-map img {
+  position: absolute;
+  pointer-events: none;
+}
+.md-minimap-view {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--md-accent);
+  background: color-mix(in srgb, var(--md-accent) 12%, transparent);
+  border-radius: 2px;
+  cursor: move;
+}
+
+/* Rulers and guide lines (web/src/Rulers.tsx); page view sheets are painted in the canvas. */
+.md-ruler {
+  --md-ruler-ink: #868e96;
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--island-bg-color, #fff) 92%, transparent);
+  border-color: var(--md-border, #ddd);
+  border-style: solid;
+  border-width: 0;
+  user-select: none;
+}
+.md-ruler canvas {
+  display: block;
+  pointer-events: none;
+}
+.md-ruler-top {
+  border-bottom-width: 1px;
+  cursor: ns-resize;
+}
+.md-ruler-left {
+  border-right-width: 1px;
+  cursor: ew-resize;
+}
+.md-ruler-corner {
+  border-right-width: 1px;
+  border-bottom-width: 1px;
+}
+.md-ruler-guide {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #e64980;
+  cursor: grab;
+}
+.md-ruler-top .md-ruler-guide {
+  bottom: 0;
+  clip-path: polygon(50% 100%, 0 0, 100% 0);
+}
+.md-ruler-left .md-ruler-guide {
+  right: 0;
+  clip-path: polygon(100% 50%, 0 0, 0 100%);
+}
+.md-guide-preview {
+  position: fixed;
+  z-index: 3;
+  pointer-events: none;
+}
+.md-guide-preview.cancel {
+  opacity: 0.3;
+}
+.md-gridpanel-sep {
+  height: 1px;
+  margin: 8px 0;
+  background: var(--md-border, #ddd);
+}
+
+/* Drawing scale dialog (web/src/ScaleDialog.tsx). */
+.md-scale-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+.md-scale-row input {
+  width: 5rem;
+  padding: 5px 6px;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.md-measure {
+  font-size: 12px;
+  color: var(--md-muted, #777);
+  padding: 4px 2px 0;
+}
+.md-ruler-unit {
+  display: block;
+  font-size: 8px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--md-ruler-ink);
 }

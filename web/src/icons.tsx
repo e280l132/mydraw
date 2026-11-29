@@ -41,6 +41,15 @@ export const DiagramIcon = () => (
   </Icon>
 );
 
+export const LayoutIcon = () => (
+  <Icon>
+    <circle cx="12" cy="5" r="2.5" />
+    <circle cx="5" cy="18" r="2.5" />
+    <circle cx="19" cy="18" r="2.5" />
+    <path d="M10.7 7.2 6.3 15.8M13.3 7.2l4.4 8.6M7.5 18h9" />
+  </Icon>
+);
+
 export const SettingsIcon = () => (
   <Icon>
     <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />

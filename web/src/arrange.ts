@@ -33,3 +33,16 @@ export function runArrange(tabId: string, label: string): boolean {
   btn.click();
   return true;
 }
+
+/** A host for our Same size row at the end of Excalidraw's Align section (null when it isn't shown). */
+export function attachSizeHost(column: HTMLElement): HTMLElement | null {
+  const fieldset = column.querySelector<HTMLElement>(":scope > fieldset.md-arrange");
+  if (!fieldset) return null;
+  let host = fieldset.querySelector<HTMLElement>(":scope > .md-size-host");
+  if (!host) {
+    host = document.createElement("div");
+    host.className = "md-size-host";
+  }
+  if (fieldset.lastElementChild !== host) fieldset.append(host);
+  return host;
+}

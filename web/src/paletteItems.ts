@@ -1,4 +1,6 @@
 // Builds the list of things the command palette can run, from the current app state.
+import { SELECT_PICKS } from "../../shared/selectWhere";
+import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import { EXTRA_FILLS } from "../../shared/fills";
 import { DASH_IDS, DASH_STYLES } from "../../shared/dash";
 import { GRADIENT_PRESET_IDS, GRADIENT_PRESETS } from "../../shared/gradient";
@@ -66,6 +68,13 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
 
   cmd("View", "Show / hide pages panel", { type: "togglePages" }, { hint: sc("pages"), keywords: "frames navigator slides" });
   cmd("View", "Show / hide diagram lint", { type: "toggleLint" }, { hint: sc("lint"), keywords: "check problems review overlap unconnected arrows palette colors fix" });
+  cmd("Diagram", "Drawing scale… (e.g. 100 px = 1 m)", { type: "drawingScale" }, { keywords: "scale units metres meters feet floor plan real size measure" });
+  cmd("Diagram", "Dimension line", { type: "dimensionLine" }, { keywords: "measure length distance ruler dimension cable floor plan" });
+  cmd("Diagram", "Measure selected lines (total length)", { type: "measureLines" }, { keywords: "length distance cable run sum total measure" });
+  cmd("View", "Page view (on / off)", { type: "togglePageView" }, { keywords: "paper sheets a4 letter print pdf pages margins" });
+  cmd("View", "Rulers (on / off)", { type: "toggleRulers" }, { keywords: "ruler measure guides guide lines units" });
+  cmd("View", "Remove all guide lines", { type: "clearGuides" }, { keywords: "guides delete clear rulers" });
+  cmd("View", "Minimap (on / off)", { type: "toggleMinimap" }, { hint: sc("minimap"), keywords: "overview navigator thumbnail map pan zoom whole drawing" });
   cmd("View", "Pin / unpin style panel", { type: "togglePinPanel" }, { keywords: "colors styles sidebar keep open always show stroke fill panel" });
   cmd("Text", "Bold (selected text and labels)", { type: "toggleBold" }, { hint: sc("bold"), keywords: "font weight strong heavy b" });
   cmd("Text", "Italic (selected text and labels)", { type: "toggleItalic" }, { hint: sc("italic"), keywords: "font slant oblique i" });
@@ -85,6 +94,14 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   }
   cmd("Edit", "Tidy (keep the arrangement: line up, even gaps, fix overlaps)", { type: "tidyLayout" }, { keywords: "tidy clean up straighten line up align rows columns overlap neat selection" });
   cmd("Edit", "Re-layout (fresh automatic layout, only if cleaner)", { type: "relayout" }, { keywords: "auto layout arrange rearrange organize elk layout again selection" });
+  for (const p of SELECT_PICKS) cmd("Select", p.label, { type: "selectWhere", pick: p.id }, { keywords: "select by type all every filter find pick choose" });
+  cmd("Edit", "Replace selection with…", { type: "replaceShape" }, { keywords: "change shape swap icon convert turn into keep connections arrows" });
+  cmd("Style", "Edit style of the selected element (JSON)…", { type: "editStyle" }, { keywords: "raw json style fields stroke fill width opacity font shadow gradient advanced" });
+  cmd("Arrange", "Same width as the largest selected shape", { type: "matchSize", dimension: "width" }, { keywords: "make same size match width equal resize" });
+  cmd("Arrange", "Same height as the largest selected shape", { type: "matchSize", dimension: "height" }, { keywords: "make same size match height equal resize" });
+  cmd("Arrange", "Same size as the largest selected shape", { type: "matchSize", dimension: "both" }, { keywords: "make same size match equal resize dimensions" });
+  for (const k of LAYOUT_KINDS) cmd("Layout", `Layout: ${k.label.toLowerCase()}`, { type: "layoutAs", kind: k.id }, { keywords: `arrange auto layout re-layout selection ${k.keywords}` });
+  cmd("Edit", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
   cmd("Edit", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
   cmd("Edit", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });
   cmd("Edit", "Polish with Claude (colours by role, fills, strokes, shadows, arrow kinds)", { type: "polishWithClaude" }, { keywords: "ai claude polish restyle pretty beautify design colors colours shadow style look nicer agent selection" });
@@ -92,7 +109,8 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   add("Edit", "Link selection to a drawing…", c.linkSelection, { keywords: "hyperlink drill down open diagram" });
   add("Edit", "Remove links from selection", c.clearLinks, { keywords: "hyperlink unlink" });
   cmd("View", "Start presentation (frames as slides)", { type: "present" }, { hint: sc("present"), keywords: "slides fullscreen present show pages" });
-  cmd("File", "Version history…", { type: "versionHistory" }, { hint: sc("versionHistory"), keywords: "snapshots restore previous older undo save" });
+  cmd("File", "Version history…", { type: "versionHistory" }, { hint: sc("versionHistory"), keywords: "snapshots restore previous older undo save compare diff scrub" });
+  cmd("File", "Save named version…", { type: "saveNamedVersion" }, { hint: sc("saveNamedVersion"), keywords: "snapshot milestone checkpoint tag label version history keep" });
   cmd("Edit", "Fonts…", { type: "fonts" }, { keywords: "font typeface handwriting hand drawn cartoon comic professional serif sans mono download google install" }),
   cmd("Edit", "Quick connect shortcuts…", { type: "quickConnectSettings" }, { keywords: "keyboard modifiers option command shift click handle plus arrow link rebind settings preferences" });
   cmd("File", "Import diagram from text (CSV / YAML / Mermaid)…", { type: "importText" }, { hint: sc("importText"), keywords: "paste hosts list diagram as code build generate" });

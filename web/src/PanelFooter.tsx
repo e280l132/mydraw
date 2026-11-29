@@ -2,6 +2,8 @@
 // title shows a grip and can be dragged (web/src/panelOrder.ts); "Reset order" goes back to the
 // default order. Portaled into `.md-panel-foot-host`, which App keeps as the last flex item.
 interface Props {
+  /** The selection's size (and a dimension line's length) in the drawing's units, when there is a scale. */
+  measure?: string | null;
   arranging: boolean;
   canReset: boolean;
   onToggle(): void;
@@ -14,9 +16,10 @@ const ArrangeIcon = () => (
   </svg>
 );
 
-export function PanelFooter({ arranging, canReset, onToggle, onReset }: Props) {
+export function PanelFooter({ measure, arranging, canReset, onToggle, onReset }: Props) {
   return (
     <div className={`md-panel-foot${arranging ? " on" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
+      {measure && <div className="md-measure" title="Size of the selection in the drawing's units (Drawing scale…)">{measure}</div>}
       {arranging && <p className="md-panel-foot-hint">Drag a section by its title to move it.</p>}
       <div className="md-panel-foot-row">
         <button

@@ -11,6 +11,9 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { excalidrawGridState, type GridSettings } from "../../shared/grid";
 import { CanvasHook, type CanvasHookStatus } from "./canvasHook";
+import { DEFAULT_PAGE_VIEW, type PageViewSettings } from "../../shared/canvasGuides";
+import { guideDataOf } from "./guidePaint";
+import { GUIDES_EVENT } from "./drawingMeta";
 
 export type CanvasMode = "checking" | "in-canvas" | "overlay";
 
@@ -32,6 +35,8 @@ const CHECK_DELAY_MS = 150;
 interface Options {
   tabId: string;
   grid: GridSettings;
+  /** Page view (sheets painted behind the shapes); guides come from the drawing meta. */
+  pageView?: PageViewSettings;
   hidden: boolean;
   theme: "light" | "dark";
   apiRef: { current: ExcalidrawImperativeAPI | null };
@@ -41,9 +46,11 @@ interface Options {
   onHealth(h: CanvasHealth): void;
 }
 
-export function useCanvasHook({ tabId, grid, hidden, theme, apiRef, rootRef, onExternalToggle, onHealth }: Options) {
+export function useCanvasHook({ tabId, grid, pageView = DEFAULT_PAGE_VIEW, hidden, theme, apiRef, rootRef, onExternalToggle, onHealth }: Options) {
   const gridRef = useRef(grid);
   gridRef.current = grid;
+  const pageViewRef = useRef(pageView);
+  pageViewRef.current = pageView;
   const [health, setHealth] = useState<CanvasHealth>({ mode: "checking", snapOk: true, themeOk: true });
   const healthRef = useRef(health);
   healthRef.current = health;
@@ -65,6 +72,7 @@ export function useCanvasHook({ tabId, grid, hidden, theme, apiRef, rootRef, onE
         getGrid: () => gridRef.current,
         paintGrid: () => healthRef.current.mode !== "overlay",
         themeInCanvas: () => healthRef.current.mode !== "overlay" && healthRef.current.themeOk,
+        getGuides: () => (apiRef.current ? guideDataOf(apiRef.current, pageViewRef.current) : null),
       }),
     [apiRef],
   );
@@ -119,6 +127,19 @@ export function useCanvasHook({ tabId, grid, hidden, theme, apiRef, rootRef, onE
   );
 
   // After every grid/theme change on the visible tab: repaint and check that the hook still works.
+  // Page view or guides changed: repaint (Excalidraw only re-renders the static canvas on its own changes).
+  const pageKey = JSON.stringify(pageView);
+  useEffect(() => {
+    if (!hidden) apply(true);
+  }, [pageKey, hidden, apply]);
+  useEffect(() => {
+    const on = () => {
+      if (!hidden) apply(true);
+    };
+    window.addEventListener(GUIDES_EVENT, on);
+    return () => window.removeEventListener(GUIDES_EVENT, on);
+  }, [hidden, apply]);
+
   const key = `${JSON.stringify(grid)}|${theme}`;
   useEffect(() => {
     if (hidden) return;

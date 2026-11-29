@@ -3,6 +3,7 @@
 // QuickConnect.tsx; placement and anchors are the pure shared/quickConnect.ts. (Not
 // "quickConnect.ts": on a case-insensitive disk "./QuickConnect" would resolve to it instead of the
 // component.)
+import { PIN_KEY } from "../../shared/pin";
 import type { IconSketch } from "../../shared/iconSketch";
 import { captionFontId, type CaptionPrefs } from "./library/captionFont";
 import { CaptureUpdateAction, getCommonBounds, newElementWith } from "@excalidraw/excalidraw";
@@ -165,10 +166,10 @@ function holdsOthers(shape: El, scene: readonly El[]): boolean {
   });
 }
 
-/** Keep our own markers (node kind, stencil, zone, routing kind) but not user properties or legend flags. */
+/** Keep our own markers (node kind, stencil, zone, routing kind) but not user properties, legend flags or pins (a copy is free to move). */
 function copyCustomData(data: Loose | undefined): Loose | undefined {
   if (!data) return undefined;
-  const out = Object.fromEntries(Object.entries(data).filter(([k]) => k.startsWith("mydraw") && k !== "mydrawLegend"));
+  const out = Object.fromEntries(Object.entries(data).filter(([k]) => k.startsWith("mydraw") && k !== "mydrawLegend" && k !== PIN_KEY));
   return Object.keys(out).length ? out : undefined;
 }
 

@@ -135,5 +135,9 @@ renders in a fallback font, and saved files keep the fonts they carry.
 | `serializeAsJSON` / `loadFromBlob` / `exportToCanvas` / `exportToSvg` / `exportToBlob` signatures and the saved `appState` keys | `web/src/scene.ts`, `exportImage.ts` | typecheck + smoke |
 | Saved files get Excalidraw's default grid state, not the app's (`FILE_GRID_STATE`) | `web/src/scene.ts` | smoke |
 | Excalifont's Latin subset file name (`fonts/Excalifont/Excalifont-Regular-a88b72a24fb54c9f94e3b5fdaa7481c9.woff2`, the entry with `U+20-7e` in Excalidraw's font table) and `fonts/Virgil/Virgil-Regular.woff2`, used by the `md-preview-*` `@font-face` rules that show hand fonts in the Stencils panel / Icon style menus | `web/src/styles.css` (top), `web/src/library/captionFont.ts` `fontCss` | smoke screenshot `stencil-font-menu.png` (Excalifont row in its own face) |
+| `appState.cursorButton`, `newElement`, `multiElement`, `editingTextElement` tell whether the user is mid-gesture (dimension labels wait for "up"); `api.setActiveTool({type: "arrow"})` arms the arrow tool | `web/src/dimensionOps.ts` | smoke (dimension lines) |
+| The text editor is a `<textarea class="excalidraw-wysiwyg">` added to the DOM while a text or label is edited (spellcheck is set on it when it mounts) | App.tsx spellcheck effect | smoke (spellcheck attribute) |
+| The Align section is a `fieldset` holding `button[aria-label="Align left"]`; extra children appended to it (our Same size row, `.md-size-host`) survive Excalidraw's re-renders | `web/src/arrange.ts` `tagArrangeSection` / `attachSizeHost` | smoke (same size) |
+| The context menu's `li[data-testid="duplicateSelection"]` and `li[data-testid="copyStyles"]` anchor our items (stencils, Pin, Copy look, Edit style) | App.tsx context menu effect | smoke |
 
 If you find a new dependency on Excalidraw internals while working on mydraw, add it to this file.

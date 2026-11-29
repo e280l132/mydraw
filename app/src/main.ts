@@ -4,7 +4,7 @@ import path from "node:path";
 import { batchFileStems, ensureExtension, siblingPath } from "../../shared/names";
 import { resolveLink } from "../../shared/links";
 import { importFormatForPath } from "../../shared/importers";
-import { addSnapshot, listSnapshots, readSnapshot } from "./snapshots";
+import { addSnapshot, listSnapshots, pinSnapshot, readSnapshot, renameSnapshot } from "./snapshots";
 import type { AutoExportRequest, ClipboardRequest, ExportExtension, ExportFileRequest, ExportFilesRequest, ImportSummary, LinkResult, OpenedFile, RecoveryEntry, Settings, UnsavedChoice } from "../../shared/types";
 import {
   deleteRecovery,
@@ -19,6 +19,7 @@ import {
 import { CONTROL_FILE } from "../../shared/agent";
 import { APP_ORIGIN, registerSchemes, serveApp } from "./appProtocol";
 import { registerPdfIpc } from "./pdf";
+import { applySpellcheck, installEditMenu } from "./spellcheck";
 import { setupAgent } from "./agent";
 import { removeControlFile, startControlServer, writeControlFile } from "./control";
 import { LIBRARY_SCHEME, setupLibrary } from "./library-ipc";
@@ -226,9 +227,17 @@ function registerIpc(): void {
     assertString(id, "id");
     return readSnapshot(snapshotPath(p), id);
   });
-  ipcMain.handle("snapshots:add", (_e, p: unknown, content: unknown) => {
+  ipcMain.handle("snapshots:add", (_e, p: unknown, content: unknown, name: unknown) => {
     if (typeof content !== "string") throw new Error("content must be a string");
-    return addSnapshot(snapshotPath(p), content, { auto: false });
+    return addSnapshot(snapshotPath(p), content, { auto: false, name: typeof name === "string" ? name : undefined });
+  });
+  ipcMain.handle("snapshots:rename", (_e, p: unknown, id: unknown, name: unknown) => {
+    assertString(id, "id");
+    renameSnapshot(snapshotPath(p), id, typeof name === "string" ? name : null);
+  });
+  ipcMain.handle("snapshots:pin", (_e, p: unknown, id: unknown, pinned: unknown) => {
+    assertString(id, "id");
+    pinSnapshot(snapshotPath(p), id, pinned === true);
   });
   ipcMain.handle("file:clear-recent", () => clearRecent());
 
@@ -426,9 +435,12 @@ function createWindow(): void {
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
-      spellcheck: false,
+      // On; Settings.spellcheck turns the checker itself on and off (app/src/spellcheck.ts).
+      spellcheck: true,
     },
   });
+  applySpellcheck(win, getSettings().spellcheck);
+  installEditMenu(win);
 
   win.once("ready-to-show", () => {
     if (!isTest) win?.show();
@@ -566,6 +578,7 @@ if (!isTest && !app.requestSingleInstanceLock()) {
     onSettingsChanged((s) => {
       applyNativeTheme(s);
       rebuildMenu(s);
+      if (win) applySpellcheck(win, s.spellcheck);
       win?.webContents.send("settings:changed", s);
     });
 

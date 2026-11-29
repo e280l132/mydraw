@@ -32,13 +32,32 @@ import { GridOverlay, type GridViewRef } from "./GridOverlay";
 import { canvasStatusByTab, useCanvasHook, type CanvasHealth } from "./useCanvasHook";
 import { GridPanel } from "./GridPanel";
 import { darkImageStats } from "./darkImages";
-import { tagArrangeSection } from "./arrange";
+import { attachSizeHost, tagArrangeSection } from "./arrange";
+import { SameSize } from "./SameSize";
+import { matchSelectionSize, selectPick } from "./selectOps";
+import { EditStyleDialog } from "./EditStyleDialog";
+import { ReplaceDialog } from "./ReplaceDialog";
+import { canReplaceSelection, replaceTarget, replaceUnits } from "./replaceShape";
+import { editStyleTarget } from "./editStyle";
+import type { El } from "./agent/sceneOps";
 import { applyPanelOrder, installPanelDrag, setArranging } from "./panelOrder";
 import { PanelFooter } from "./PanelFooter";
 import { attachFineTuneHosts, FineTune, sameHosts, type FineTuneHosts } from "./FineTune";
 import { attachStyleMoreHosts, sameMoreHosts, StyleMore, type StyleMoreHosts } from "./StyleMore";
 import { snapSelectionToGrid } from "./gridOps";
-import { relayout, tidyLayout } from "./tidyLayout";
+import { keptNote } from "../../shared/pin";
+import { layoutAs, relayout, tidyLayout } from "./tidyLayout";
+import { selectionPinState, togglePinSelection } from "./pinOps";
+import { PinMarks } from "./PinMarks";
+import { guideDataOf, paintGuides } from "./guidePaint";
+import { DEFAULT_PAGE_VIEW } from "../../shared/canvasGuides";
+import { Minimap } from "./Minimap";
+import { Rulers } from "./Rulers";
+import { ScaleDialog } from "./ScaleDialog";
+import { armDimension, measureSelection, selectionMeasure, syncDimensions } from "./dimensionOps";
+import { setGuides } from "./drawingMeta";
+import { LayoutSection } from "./LayoutSection";
+import { sc } from "../../shared/shortcuts";
 import { DEFAULT_GRID, type GridSettings } from "../../shared/grid";
 import { InventoryDialog } from "./InventoryDialog";
 import { HelpDialog } from "./HelpDialog";
@@ -186,6 +205,7 @@ const DrawingView = memo(function DrawingView({
   const layoutGrid = useCanvasHook({
     tabId: tab.id,
     grid,
+    pageView: settings?.pageView,
     hidden,
     theme,
     apiRef,
@@ -197,6 +217,15 @@ const DrawingView = memo(function DrawingView({
   const gridView: GridViewRef = useRef({ scrollX: 0, scrollY: 0, zoom: 1 });
   const gridRedraw = useRef<() => void>(() => {});
   const registerGridRedraw = useCallback((fn: () => void) => void (gridRedraw.current = fn), []);
+  // Fallback overlay: page view sheets and guides too (painted over the shapes there).
+  const pageViewKey = JSON.stringify(settings?.pageView ?? null);
+  const overlayGuides = useCallback(
+    (ctx: CanvasRenderingContext2D, view: { scrollX: number; scrollY: number; zoom: number; width: number; height: number }, dpr: number) => {
+      const api = apiRef.current;
+      if (api) paintGuides(ctx, view, guideDataOf(api, JSON.parse(pageViewKey) ?? DEFAULT_PAGE_VIEW), dpr);
+    },
+    [pageViewKey],
+  );
   useEffect(() => {
     if (!hidden) apiRef.current?.refresh();
   }, [hidden]);
@@ -239,7 +268,7 @@ const DrawingView = memo(function DrawingView({
         >
           <AppMenu settings={settings} panels={panels} onCommand={onCommand} onSettings={onSettings} />
         </Excalidraw>
-        <GridOverlay grid={layoutGrid.overlay ? grid : GRID_OFF} viewRef={gridView} registerRedraw={registerGridRedraw} />
+        <GridOverlay grid={layoutGrid.overlay ? grid : GRID_OFF} viewRef={gridView} registerRedraw={registerGridRedraw} extras={layoutGrid.overlay ? overlayGuides : undefined} />
       </div>
     </div>
   );
@@ -260,9 +289,13 @@ export function App() {
   askOpenRef.current = askOpen;
   const askStatus = useAskState().status;
   const [importOpen, setImportOpen] = useState(false);
+  const [styleEditing, setStyleEditing] = useState<El | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const [scaleOpen, setScaleOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [fontsOpen, setFontsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyNameFirst, setHistoryNameFirst] = useState(false);
   const [presenting, setPresenting] = useState(false);
   /** Style brush (Copy look) is painting on the active tab. */
   const [brushing, setBrushing] = useState(false);
@@ -313,9 +346,16 @@ export function App() {
       return !v;
     });
   }, []);
+  const [minimapOpen, setMinimapOpen] = useState(() => localStorage.getItem("mydraw.minimap") === "1");
+  const toggleMinimap = useCallback(() => {
+    setMinimapOpen((v) => {
+      localStorage.setItem("mydraw.minimap", v ? "0" : "1");
+      return !v;
+    });
+  }, []);
   const menuPanels = useMemo<MenuPanels>(
-    () => ({ stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned }),
-    [panelOpen, pagesOpen, lintOpen, panelPinned],
+    () => ({ stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned, minimap: minimapOpen }),
+    [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen],
   );
   const [addLabels, setAddLabels] = useState(() => localStorage.getItem("mydraw.addLabels") !== "0");
   const [saveSelection, setSaveSelection] = useState<(StencilContent & { suggestedName: string }) | null>(null);
@@ -343,6 +383,7 @@ export function App() {
   const [ftHosts, setFtHosts] = useState<FineTuneHosts>({});
   const [moreHosts, setMoreHosts] = useState<StyleMoreHosts>({});
   const [textStyleHost, setTextStyleHost] = useState<HTMLElement | null>(null);
+  const [sizeHost, setSizeHost] = useState<HTMLElement | null>(null);
 
   // Refs hold the latest values for callbacks fired by Excalidraw, IPC and timers.
   const tabsRef = useRef<Tab[]>([]);
@@ -522,6 +563,7 @@ export function App() {
         let pt = patternTrackers.current.get(id);
         if (!pt) patternTrackers.current.set(id, (pt = newPatternTracker()));
         pinPatterns(zoneApi, pt, elements);
+        syncDimensions(zoneApi, elements, appState);
       }
       if (id === activeRef.current) {
         const sel = appState.viewModeEnabled ? NO_ICONS : iconSelection(elements, appState, files);
@@ -781,6 +823,8 @@ export function App() {
         if (section && !section.classList.contains("md-style-host")) section.classList.add("md-native-color");
       });
       tagArrangeSection(column);
+      const sizeH = attachSizeHost(column);
+      setSizeHost((prev) => (prev === sizeH ? prev : sizeH));
       const ft = attachFineTuneHosts(column);
       setFtHosts((prev) => (sameHosts(prev, ft) ? prev : ft));
       const more = attachStyleMoreHosts(column);
@@ -880,6 +924,19 @@ export function App() {
       .catch((e: Error) => showToast(`Could not save the stencil: ${e.message}`, true));
   }, [showToast]);
 
+  // Spellcheck in Excalidraw's text editor (a textarea it creates while a text or label is edited):
+  // set the attribute when it mounts, following Settings.spellcheck (EXCALIDRAW-UPGRADE.md).
+  const spellOn = settings?.spellcheck.enabled ?? true;
+  useEffect(() => {
+    const mark = (root: ParentNode) => root.querySelectorAll?.("textarea.excalidraw-wysiwyg").forEach((t) => t.setAttribute("spellcheck", spellOn ? "true" : "false"));
+    mark(document);
+    const mo = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n instanceof Element) (n.matches("textarea.excalidraw-wysiwyg") ? n.setAttribute("spellcheck", spellOn ? "true" : "false") : mark(n));
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, [spellOn]);
+
   // Excalidraw 0.18 has no API for context-menu items, so add ours to its menu when it opens.
   useEffect(() => {
     const make = (cls: string, label: string, hint: string, run: () => void) => {
@@ -910,9 +967,18 @@ export function App() {
       if (!anchor || !api || !Object.keys(api.getAppState().selectedElementIds).length) return;
       const hr = document.createElement("hr");
       hr.className = "context-menu-item-separator md-ctx-stencil";
+      // Pin / Unpin: automation (Tidy, Re-layout, align, snap, Claude) leaves pinned units in place.
+      const pinState = selectionPinState(api);
+      const pinItems = pinState === "none" ? [] : [make(`md-ctx-pin${pinState === "pinned" ? " md-ctx-unpin" : ""}`, pinState === "pinned" ? "Unpin" : "Pin in place", sc("pin"), () => {
+        const r = togglePinSelection(api);
+        showToast(r.message, r.warn);
+      })];
+      const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
       anchor.before(
+        ...replaceItems,
         make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
         make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
+        ...pinItems,
         hr,
       );
       // Copy look / Paste look replace Excalidraw's Copy styles / Paste styles (hidden in CSS),
@@ -920,6 +986,14 @@ export function App() {
       const styles = menu.querySelector('li[data-testid="copyStyles"]');
       if (styles) {
         const items = [make("md-ctx-copylook", "Copy look", "⌥⌘C", copyLook)];
+        if (typeof editStyleTarget(api) !== "string") {
+          items.push(
+            make("md-ctx-editstyle", "Edit style…", "", () => {
+              const t = editStyleTarget(api);
+              if (typeof t !== "string") setStyleEditing(t);
+            }),
+          );
+        }
         if (loadedLook()) items.push(make("md-ctx-pastelook", "Paste look", "", pasteLook));
         styles.before(...items);
       }
@@ -935,7 +1009,7 @@ export function App() {
     });
     mo.observe(document.body, { childList: true, subtree: true });
     return () => mo.disconnect();
-  }, [openSaveStencil, quickSaveStencil, copyLook, pasteLook]);
+  }, [openSaveStencil, quickSaveStencil, copyLook, pasteLook, showToast]);
 
   // The two helps open each other: Excalidraw's (`?`, the corner button, the menu: tools and editing
   // keys) and ours (features and mydraw's shortcuts). Ours has a button for theirs; theirs gets one
@@ -994,6 +1068,20 @@ export function App() {
       const api = apis.current.get(activeRef.current);
       if (!item || !api) return;
       const at = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, api.getAppState());
+      // ⌥ held over a shape or icon: replace it with this stencil (keeping its label and arrows).
+      if (e.altKey && (item.kind === "svg" || item.kind === "png")) {
+        const hit = elementAt(api, at.x, at.y);
+        const map = new Map((api.getSceneElements() as El[]).filter((x) => !x.isDeleted).map((x) => [x.id, x]));
+        const t = hit ? replaceTarget(hit as El, map) : null;
+        if (t) {
+          const s = settingsRef.current;
+          void replaceUnits(api, [t.id], { stencil: item }, { sketch: s ? insertSketchOf(s) : null, captionPrefs: s ?? null }).then(
+            () => showToast(`Replaced with ${item.name}; arrows kept. Undo to go back.`),
+            (err) => showToast(`Could not replace: ${err instanceof Error ? err.message : String(err)}`, true),
+          );
+          return;
+        }
+      }
       void insertItem(item, at);
     };
     el.addEventListener("dragover", onDragOver, true);
@@ -1002,7 +1090,7 @@ export function App() {
       el.removeEventListener("dragover", onDragOver, true);
       el.removeEventListener("drop", onDrop, true);
     };
-  }, [insertItem]);
+  }, [insertItem, showToast]);
 
   // ---------- tabs ----------
 
@@ -1249,8 +1337,9 @@ export function App() {
         case "snapToGrid": {
           const api = apis.current.get(activeRef.current);
           if (!api) return;
-          const n = snapSelectionToGrid(api, (settingsRef.current?.grid ?? DEFAULT_GRID).size);
-          showToast(n ? `Snapped ${n} item${n === 1 ? "" : "s"} to the grid` : "Nothing to snap: select shapes first, or they are already on the grid");
+          const { moved: n, kept } = snapSelectionToGrid(api, (settingsRef.current?.grid ?? DEFAULT_GRID).size);
+          const note = keptNote(kept);
+          showToast(n ? `Snapped ${n} item${n === 1 ? "" : "s"} to the grid${note ? ` (${note})` : ""}` : note ? `Nothing snapped: ${note}` : "Nothing to snap: select shapes first, or they are already on the grid");
           return;
         }
         case "tidyLayout":
@@ -1271,12 +1360,91 @@ export function App() {
           return toggleLint();
         case "togglePinPanel":
           return togglePinPanel();
+        case "toggleMinimap":
+          return toggleMinimap();
+        case "togglePageView": {
+          const s = settingsRef.current;
+          if (s) void bridge.updateSettings({ pageView: { ...s.pageView, enabled: !s.pageView.enabled } });
+          return;
+        }
+        case "drawingScale":
+          if (apis.current.get(activeRef.current)) setScaleOpen(true);
+          return;
+        case "dimensionLine": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          armDimension(api);
+          showToast("Draw a line: it becomes a dimension line showing its length");
+          return;
+        }
+        case "measureLines": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const r = measureSelection(api);
+          showToast(r.message, r.warn);
+          return;
+        }
+        case "clearGuides": {
+          const api = apis.current.get(activeRef.current);
+          if (api) {
+            setGuides(api, []);
+            showToast("Guide lines removed");
+          }
+          return;
+        }
+        case "toggleRulers": {
+          const s = settingsRef.current;
+          if (s) void bridge.updateSettings({ rulers: !s.rulers });
+          return;
+        }
+        case "replaceShape": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          if (!canReplaceSelection(api)) return showToast("Select shapes or icons to replace", true);
+          setReplacing(true);
+          return;
+        }
+        case "editStyle": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const t = editStyleTarget(api);
+          if (typeof t === "string") showToast(t, true);
+          else setStyleEditing(t);
+          return;
+        }
+        case "selectWhere":
+        case "matchSize": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const r = cmd.type === "selectWhere" ? selectPick(api, cmd.pick) : matchSelectionSize(api, cmd.dimension);
+          showToast(r.message, r.warn);
+          return;
+        }
+        case "layoutAs": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          layoutAs(api, cmd.kind).then(
+            (r) => showToast(r.message),
+            (e) =>
+              showToast(e instanceof Error && /nothing to lay out/.test(e.message) ? "Nothing to lay out: select at least two shapes, icons or groups (or a zone), or none for the whole drawing." : `Layout failed: ${e instanceof Error ? e.message : String(e)}`, true),
+          );
+          return;
+        }
+        case "togglePin": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const r = togglePinSelection(api);
+          showToast(r.message, r.warn);
+          return;
+        }
         case "present":
           if (apis.current.get(activeRef.current)) setPresenting(true);
           return;
         case "versionHistory":
+        case "saveNamedVersion":
           if (!apis.current.get(activeRef.current)) return;
           if (!tabsRef.current.find((t) => t.id === activeRef.current)?.filePath) return showToast("Save the drawing first: its version history starts with the first save.", true);
+          setHistoryNameFirst(cmd.type === "saveNamedVersion");
           setHistoryOpen(true);
           return;
         case "quickConnectSettings":
@@ -1524,6 +1692,22 @@ export function App() {
         void onCommand({ type: "toggleGrid" });
         return;
       }
+      if (e.altKey && e.shiftKey && e.code === "KeyP") {
+        // ⇧⌥⌘P: pin / unpin the selection (not while typing in a field).
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "togglePin" });
+        return;
+      }
+      if (e.altKey && e.shiftKey && e.code === "KeyO") {
+        // ⇧⌥⌘O: minimap.
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "toggleMinimap" });
+        return;
+      }
       if (e.altKey && !e.shiftKey && e.code === "KeyP") {
         // ⌥⌘P: page navigator.
         e.preventDefault();
@@ -1550,6 +1734,13 @@ export function App() {
         e.preventDefault();
         e.stopPropagation();
         copyLook();
+        return;
+      }
+      if (e.altKey && e.shiftKey && e.code === "KeyS") {
+        // ⇧⌥⌘S: save the drawing as a named version (version history with the name field).
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "saveNamedVersion" });
         return;
       }
       if (e.altKey && !e.shiftKey && e.code === "KeyV") {
@@ -1871,13 +2062,15 @@ export function App() {
             onGridHealth={onGridHealth}
           />
         ))}
-        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
+        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
         <FineTune api={apis.current.get(activeId)} tick={tuneTick} hosts={ftHosts} />
         <StyleMore api={apis.current.get(activeId)} tick={tuneTick} hosts={moreHosts} />
         <TextStyle api={apis.current.get(activeId)} tick={tuneTick} host={textStyleHost} onToast={showToast} />
+        <SameSize api={apis.current.get(activeId)} host={sizeHost} onToast={showToast} />
         {footHost &&
           createPortal(
             <PanelFooter
+              measure={selectionMeasure(apis.current.get(activeId), tuneTick + selTick)}
               arranging={arranging}
               canReset={!!settings?.panelOrder.length}
               onToggle={toggleArranging}
@@ -1889,6 +2082,10 @@ export function App() {
       {gridPanelOpen && settings && (
         <GridPanel
           grid={settings.grid}
+          pageView={settings.pageView}
+          rulers={settings.rulers}
+          onPageView={(patch) => void bridge.updateSettings({ pageView: { ...settings.pageView, ...patch } })}
+          onRulers={(rulers) => void bridge.updateSettings({ rulers })}
           health={gridHealth[activeId]}
           onChange={(patch) => void bridge.updateSettings({ grid: { ...settings.grid, ...patch } })}
           onSnap={() => void onCommandSync({ type: "snapToGrid" })}
@@ -1929,6 +2126,8 @@ export function App() {
           title={safeFileName(active.title)}
           filePath={active.filePath}
           initialFormat={exportFormat}
+          pageView={settings?.pageView}
+          onPageView={(v) => settings && onSettings({ pageView: { ...settings.pageView, ...v } })}
           autoExport={(active.filePath && settings?.autoExport[active.filePath]) || null}
           onAutoExport={(format) => {
             const path = active.filePath;
@@ -1955,7 +2154,7 @@ export function App() {
           quick={settings?.quickConnect ?? DEFAULT_QUICK_CONNECT}
           insertSketch={insertSketch}
           captionPrefs={settings}
-          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming}
+          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen}
           onToast={showToast}
           onOpenSettings={() => setShortcutsOpen(true)}
         />
@@ -1971,17 +2170,20 @@ export function App() {
           }}
         />
       )}
+      {activeId && <PinMarks key={`pins-${activeId}`} getApi={getActiveApi} />}
+      {activeId && settings?.rulers && <Rulers key={`rulers-${activeId}`} getApi={getActiveApi} onToast={showToast} />}
+      {activeId && minimapOpen && <Minimap key={`map-${activeId}`} getApi={getActiveApi} onClose={toggleMinimap} />}
       {activeId && (
         <PropertyTip
           key={`tip-${activeId}`}
           tabId={activeId}
           getApi={getActiveApi}
-          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming}
+          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen}
         />
       )}
       {presenting && activeApi && <PresentationMode key={activeId} api={activeApi} darkMode={theme === "dark"} onClose={() => setPresenting(false)} />}
       {historyOpen && activeApi && active?.filePath && (
-        <VersionHistoryDialog key={activeId} api={activeApi} filePath={active.filePath} title={active.title} onClose={() => setHistoryOpen(false)} onDone={showToast} />
+        <VersionHistoryDialog key={activeId} api={activeApi} filePath={active.filePath} title={active.title} nameFirst={historyNameFirst} onClose={() => setHistoryOpen(false)} onDone={showToast} />
       )}
       {fontsOpen && (
         <FontsDialog
@@ -2017,6 +2219,11 @@ export function App() {
         />
       )}
       {importOpen && activeApi && <ImportDialog onClose={() => setImportOpen(false)} onDone={showToast} />}
+      {scaleOpen && activeApi && <ScaleDialog api={activeApi} onClose={() => setScaleOpen(false)} onDone={showToast} />}
+      {replacing && activeApi && (
+        <ReplaceDialog api={activeApi} library={libraryIndex} sketch={insertSketch} captionPrefs={settings ?? null} onClose={() => setReplacing(false)} onDone={showToast} />
+      )}
+      {styleEditing && activeApi && <EditStyleDialog key={styleEditing.id} api={activeApi} element={styleEditing} onClose={() => setStyleEditing(null)} onDone={showToast} />}
       {inventoryOpen && activeApi && (
         <InventoryDialog
           key={activeId}

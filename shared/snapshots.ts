@@ -15,6 +15,41 @@ export interface SnapshotInfo {
   time: number;
   /** Size of the saved drawing in bytes. */
   size: number;
+  /** A name the user gave it ("before VLAN change"). Named versions are never pruned. */
+  name?: string;
+  /** Kept: never pruned (named versions are kept too). */
+  pinned?: boolean;
+}
+
+/** Names and pins of a drawing's snapshots, in `index.json` next to them. */
+export type SnapshotIndex = Record<string, { name?: string; pinned?: boolean }>;
+
+export const MAX_SNAPSHOT_NAME = 80;
+
+/** A clean name, or undefined for an empty one. */
+export function cleanSnapshotName(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const t = v.replace(/\s+/g, " ").trim().slice(0, MAX_SNAPSHOT_NAME);
+  return t || undefined;
+}
+
+/** Validate an index read from disk (untrusted). */
+export function normalizeSnapshotIndex(raw: unknown): SnapshotIndex {
+  const out: SnapshotIndex = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!SNAPSHOT_ID.test(id) || !v || typeof v !== "object") continue;
+    const r = v as Record<string, unknown>;
+    const name = cleanSnapshotName(r.name);
+    const pinned = r.pinned === true;
+    if (name || pinned) out[id] = { ...(name ? { name } : {}), ...(pinned ? { pinned } : {}) };
+  }
+  return out;
+}
+
+/** Kept from pruning: pinned or named. */
+export function isKept(entry: { name?: string; pinned?: boolean } | undefined): boolean {
+  return !!entry && (entry.pinned === true || !!entry.name);
 }
 
 /** Whether a save should create a snapshot. `last` is the newest existing snapshot, if any. */
@@ -25,10 +60,10 @@ export function shouldSnapshot(opts: { last: { time: number; hash: string } | nu
   return !auto || now - last.time >= AUTO_SNAPSHOT_GAP_MS;
 }
 
-/** Ids to delete so that only the newest `max` remain. */
-export function snapshotsToPrune(ids: readonly string[], max = MAX_SNAPSHOTS): string[] {
+/** Ids to delete so that only the newest `max` unkept ones remain (named and pinned ones never go). */
+export function snapshotsToPrune(ids: readonly string[], max = MAX_SNAPSHOTS, index: SnapshotIndex = {}): string[] {
   return [...ids]
-    .filter((i) => SNAPSHOT_ID.test(i))
+    .filter((i) => SNAPSHOT_ID.test(i) && !isKept(index[i]))
     .sort((a, b) => Number(b) - Number(a))
     .slice(max);
 }

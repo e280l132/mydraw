@@ -10,6 +10,8 @@ export type Axis = "horizontal" | "vertical";
 export interface UnitBox {
   key: string;
   box: Box;
+  /** Pinned (shared/pin.ts): never moves. In align it is the reference the others line up to. */
+  pinned?: boolean;
 }
 export interface UnitMove {
   key: string;
@@ -29,10 +31,31 @@ export function unionOf(boxes: readonly Box[]): Box {
   return { x, y, width: r - x, height: btm - y };
 }
 
-/** Line every unit up on one edge (or centre line) of `ref` (default: the units' common box). */
+const MOVE_EPS = 0.5;
+
+/** A pinned unit that would have to move: refused with a message (pinned units never move). */
+function refusePinnedMoves(units: readonly UnitBox[], moves: readonly UnitMove[], what: string): void {
+  const pinned = new Set(units.filter((u) => u.pinned).map((u) => u.key));
+  const bad = moves.filter((m) => pinned.has(m.key) && (Math.abs(m.dx) > MOVE_EPS || Math.abs(m.dy) > MOVE_EPS)).map((m) => `"${m.key}"`);
+  if (!bad.length) return;
+  throw new Error(`can't ${what}: ${bad.join(", ")} ${bad.length === 1 ? "is" : "are"} pinned and would have to move (unpin ${bad.length === 1 ? "it" : "them"} first)`);
+}
+
+/**
+ * Line every unit up on one edge (or centre line) of `ref` (default: the units' common box). A
+ * pinned unit is the reference when no `ref` is given; pinned units that would have to move (two
+ * pinned ones that don't line up, or a `ref` elsewhere) make it refuse.
+ */
 export function alignMoves(units: readonly UnitBox[], edge: AlignEdge, ref?: Box): UnitMove[] {
   if (!units.length) return [];
-  const r = ref ?? unionOf(units.map((u) => u.box));
+  const pinned = units.find((u) => u.pinned);
+  const r = ref ?? pinned?.box ?? unionOf(units.map((u) => u.box));
+  const moves = alignTo(units, edge, r);
+  refusePinnedMoves(units, moves, "align");
+  return moves;
+}
+
+function alignTo(units: readonly UnitBox[], edge: AlignEdge, r: Box): UnitMove[] {
   return units.map(({ key, box: b }) => {
     let dx = 0;
     let dy = 0;
@@ -50,6 +73,7 @@ export function alignMoves(units: readonly UnitBox[], edge: AlignEdge, ref?: Box
  * Space units evenly along an axis, in their current order (by centre). Without `gap` the first and
  * last stay put and the gaps between neighbours become equal (needs 3+ units, like Excalidraw);
  * with `gap` the first stays put and each next unit starts `gap` px after the previous one ends.
+ * Refuses when a pinned unit would have to move (pinned first/last units are fine).
  */
 export function distributeMoves(units: readonly UnitBox[], axis: Axis, gap?: number): UnitMove[] {
   const h = axis === "horizontal";
@@ -67,9 +91,47 @@ export function distributeMoves(units: readonly UnitBox[], axis: Axis, gap?: num
     step = (span - used) / (sorted.length - 1);
   }
   let at = start(sorted[0].box);
-  return sorted.map(({ key, box }) => {
+  const moves = sorted.map(({ key, box }) => {
     const d = at - start(box);
     at += size(box) + (step as number);
     return { key, dx: h ? d : 0, dy: h ? 0 : d };
   });
+  refusePinnedMoves(units, moves, "distribute");
+  return moves;
+}
+
+export const SIZE_DIMENSIONS = ["width", "height", "both"] as const;
+export type SizeDimension = (typeof SIZE_DIMENSIONS)[number];
+
+export interface SizeChange {
+  key: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The unit whose size the others take: `to` when given, else a pinned one, else the largest (by
+ * area; ties: the first).
+ */
+export function sizeReference(units: readonly UnitBox[], to?: string): UnitBox | undefined {
+  if (to !== undefined) return units.find((u) => u.key === to);
+  return units.find((u) => u.pinned) ?? units.reduce<UnitBox | undefined>((best, u) => (!best || u.box.width * u.box.height > best.box.width * best.box.height ? u : best), undefined);
+}
+
+/**
+ * Make units the same width, height or both as `ref`, each keeping its centre (so a row stays a row).
+ * Only units whose size changes are returned. A pinned unit that would change makes it refuse.
+ */
+export function sameSizeChanges(units: readonly UnitBox[], dimension: SizeDimension, ref: Box): SizeChange[] {
+  const out: SizeChange[] = [];
+  for (const { key, box: b, pinned } of units) {
+    const width = dimension === "height" ? b.width : ref.width;
+    const height = dimension === "width" ? b.height : ref.height;
+    if (Math.abs(width - b.width) < MOVE_EPS && Math.abs(height - b.height) < MOVE_EPS) continue;
+    if (pinned) throw new Error(`can't resize: "${key}" is pinned (unpin it first, or make the others its size)`);
+    out.push({ key, x: b.x + (b.width - width) / 2, y: b.y + (b.height - height) / 2, width, height });
+  }
+  return out;
 }

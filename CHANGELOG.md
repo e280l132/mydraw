@@ -4,6 +4,20 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.3
+
+- Drawing scale (e.g. 100 px = 1 m) and dimension lines that show their real length; the rulers and "Measure selected lines" use it too
+- Page view, rulers and guide lines (View menu, Grid panel): see the PDF sheets behind the drawing, measure with rulers, and drag guide lines out of them (saved with the drawing, never exported)
+- Minimap (⇧⌥⌘O, View menu): the whole drawing in a small window; drag the view rectangle to pan, click to jump, wheel to zoom
+- Replace with… (right-click, or hold ⌥ while dropping a stencil onto a shape): turn shapes and icons into another shape or icon, keeping labels, properties and arrows
+- Named versions (⇧⌥⌘S): name the drawing as it is now; named and starred versions are never deleted. Version history gets a scrubber with Play, "Show changes", Compare with (added green, changed amber, removed red, listed) and Restore for a single element
+- Select by type (command palette "Select…", Edit → Select): all shapes, arrows, lines, text, icons, zones, pinned elements, everything in a zone, or the same color
+- Same width / height / size: a row in the Align section, the command palette and Edit → Make Same Size; the largest shape is the reference
+- Edit style… (right-click): one element's style as JSON, for exact values
+- Spellcheck while typing text and labels, with suggestions on right-click (Preferences → Check spelling)
+- Layout (a Layout section in the left panel when two or more shapes or a zone are selected, main menu → Layout, Diagram → Layout in the menu bar, command palette "Layout: …"): Flow down, Flow right, Tree down, Tree right, Radial, Circle, Organic, Org chart and Grid, for the selection or the whole drawing, one undo step. Circle and Org chart are new layouts, also for Claude (`auto_layout` / `build_diagram` algorithm `circle`, `orgchart`)
+- Pin in place (⇧⌥⌘P, right-click → Pin in place, Diagram menu, command palette): pinned shapes, icons, groups and zones stay exactly where they are when you Tidy, Re-layout or snap to grid, and when Claude lays out, tidies, aligns, distributes or rebuilds a diagram. The rest is arranged around them: a row lines up on a pinned shape, a new layout keeps clear of it. A pinned zone keeps its contents in place. Unlike Excalidraw's lock you can still select and drag a pinned element; a small pin mark shows on selected ones and the Properties section says "Pinned"
+
 ## 0.2.2
 
 draw.io shape libraries:

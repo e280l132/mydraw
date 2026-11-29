@@ -1,3 +1,5 @@
+import { SELECT_PICKS } from "../../shared/selectWhere";
+import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import { Menu, app, type MenuItemConstructorOptions } from "electron";
 import path from "node:path";
 import type { MenuCommand, Settings } from "../../shared/types";
@@ -92,6 +94,15 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { role: "copy" },
         { role: "paste" },
         { role: "selectAll", registerAccelerator: false },
+        { label: "Select", submenu: SELECT_PICKS.map((p) => ({ label: p.label.replace(/^Select /, "").replace(/^./, (c) => c.toUpperCase()), click: cmd({ type: "selectWhere", pick: p.id }) })) },
+        {
+          label: "Make Same Size",
+          submenu: [
+            { label: "Same Width", click: cmd({ type: "matchSize", dimension: "width" }) },
+            { label: "Same Height", click: cmd({ type: "matchSize", dimension: "height" }) },
+            { label: "Same Size", click: cmd({ type: "matchSize", dimension: "both" }) },
+          ],
+        },
         { type: "separator" },
         { label: "Copy Look", ...shown("Alt+CmdOrCtrl+C"), click: cmd({ type: "copyLook" }) },
         { label: "Paste Look", click: cmd({ type: "pasteLook" }) },
@@ -106,6 +117,9 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Stencils Panel", accelerator: "CmdOrCtrl+Shift+Y", click: cmd({ type: "toggleStencils" }) },
         { label: "Pages Panel", ...shown("Alt+CmdOrCtrl+P"), click: cmd({ type: "togglePages" }) },
         { label: "Diagram Lint", ...shown("Alt+CmdOrCtrl+L"), click: cmd({ type: "toggleLint" }) },
+        { label: "Minimap", ...shown("Alt+CmdOrCtrl+Shift+O"), click: cmd({ type: "toggleMinimap" }) },
+        { label: "Page View", type: "checkbox", checked: settings.pageView.enabled, click: cmd({ type: "togglePageView" }) },
+        { label: "Rulers", type: "checkbox", checked: settings.rulers, click: cmd({ type: "toggleRulers" }) },
         { label: "Pin Style Panel", click: cmd({ type: "togglePinPanel" }) },
         { type: "separator" },
         {
@@ -156,8 +170,14 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Inventory Table…", ...shown("Alt+CmdOrCtrl+T"), click: cmd({ type: "inventory" }) },
         { label: "Import Diagram from Text…", ...shown("Alt+CmdOrCtrl+U"), click: cmd({ type: "importText" }) },
         { label: "Version History…", ...shown("Alt+CmdOrCtrl+V"), click: cmd({ type: "versionHistory" }) },
+        { label: "Save Named Version…", ...shown("Alt+CmdOrCtrl+Shift+S"), click: cmd({ type: "saveNamedVersion" }) },
         { label: "Tidy", click: cmd({ type: "tidyLayout" }) },
         { label: "Re-layout", click: cmd({ type: "relayout" }) },
+        { label: "Drawing Scale…", click: cmd({ type: "drawingScale" }) },
+        { label: "Dimension Line", click: cmd({ type: "dimensionLine" }) },
+        { label: "Measure Selected Lines", click: cmd({ type: "measureLines" }) },
+        { label: "Pin / Unpin Selection", ...shown("Alt+CmdOrCtrl+Shift+P"), click: cmd({ type: "togglePin" }) },
+        { label: "Layout", submenu: LAYOUT_KINDS.map((k) => ({ label: k.label, click: cmd({ type: "layoutAs", kind: k.id }) })) },
         { label: "Ask Claude…", ...shown("Alt+CmdOrCtrl+J"), click: cmd({ type: "askClaude" }) },
         { label: "Tidy with Claude", click: cmd({ type: "tidyWithClaude" }) },
         { label: "Polish with Claude", click: cmd({ type: "polishWithClaude" }) },

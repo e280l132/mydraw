@@ -18,6 +18,8 @@ export interface PdfSource {
 export interface PdfOptions {
   pageSize: PdfPageSize;
   actualSize?: boolean;
+  /** Actual size only: force the sheet orientation (default: whichever needs fewer sheets). */
+  orientation?: "portrait" | "landscape";
   /** Color of the paper around the picture (e.g. the dark canvas color); default white. */
   pageColor?: string;
 }
@@ -84,7 +86,7 @@ export function planPdfPages(sources: readonly PdfSource[], opts: PdfOptions): P
     const land = tiles(true);
     const port = tiles(false);
     const n = (t: typeof land) => t.cols * t.rows;
-    const t = n(land) < n(port) || (n(land) === n(port) && w > h) ? land : port;
+    const t = opts.orientation ? (opts.orientation === "landscape" ? land : port) : n(land) < n(port) || (n(land) === n(port) && w > h) ? land : port;
     for (let r = 0; r < t.rows; r++) {
       for (let c = 0; c < t.cols; c++) {
         const single = t.cols === 1 && t.rows === 1;

@@ -1,3 +1,7 @@
+import type { PageViewSettings } from "./canvasGuides";
+import type { SelectPickId } from "./selectWhere";
+import type { SizeDimension } from "./arrange";
+import type { LayoutKindId } from "./layoutKinds";
 import type { AgentCommand, AgentReply } from "./agent";
 import type { EmbeddedFonts, FontCategory, FontEntry } from "./fonts";
 import type { LibraryIndex } from "./library";
@@ -45,6 +49,18 @@ export interface Settings {
   setupShown: boolean;
   /** Ask Claude box (Phase 10): the model `claude -p` runs with. */
   askClaude: AskSettings;
+  /** Spellcheck while typing labels and text (Chromium's spellchecker; see shared/spellcheck.ts). */
+  spellcheck: SpellcheckSettings;
+  /** Page view: the sheets a PDF at actual size would use, drawn behind the shapes (shared/canvasGuides.ts). */
+  pageView: PageViewSettings;
+  /** Rulers along the top and left of the canvas (drag out of them for guide lines). */
+  rulers: boolean;
+}
+
+export interface SpellcheckSettings {
+  enabled: boolean;
+  /** Languages like "en-US"; empty = the system's. Used where Chromium has its own dictionaries (not macOS, which uses the system's). */
+  languages: string[];
 }
 
 export interface UpdateSettings {
@@ -160,6 +176,20 @@ export type MenuCommand =
   | { type: "togglePages" }
   | { type: "toggleLint" }
   | { type: "togglePinPanel" }
+  | { type: "togglePin" }
+  | { type: "layoutAs"; kind: LayoutKindId }
+  | { type: "selectWhere"; pick: SelectPickId }
+  | { type: "matchSize"; dimension: SizeDimension }
+  | { type: "editStyle" }
+  | { type: "saveNamedVersion" }
+  | { type: "replaceShape" }
+  | { type: "toggleMinimap" }
+  | { type: "togglePageView" }
+  | { type: "toggleRulers" }
+  | { type: "clearGuides" }
+  | { type: "drawingScale" }
+  | { type: "dimensionLine" }
+  | { type: "measureLines" }
   | { type: "inventory" }
   | { type: "help" }
   | { type: "importText" }
@@ -224,8 +254,15 @@ export interface MydrawBridge {
   /** Version history of a saved drawing, newest first. */
   listSnapshots(path: string): Promise<import("./snapshots").SnapshotInfo[]>;
   readSnapshot(path: string, id: string): Promise<string>;
-  /** Snapshot `content` now (e.g. before restoring an older version). Returns false if it matches the newest snapshot. */
-  addSnapshot(path: string, content: string): Promise<boolean>;
+  /**
+   * Snapshot `content` now (e.g. before restoring an older version, or "Save named version"). Returns
+   * the snapshot id, or null when it matches the newest snapshot (with a name, that one is named).
+   */
+  addSnapshot(path: string, content: string, name?: string): Promise<string | null>;
+  /** Name a version (null removes the name); named versions are never pruned. */
+  renameSnapshot(path: string, id: string, name: string | null): Promise<void>;
+  /** Keep a version from pruning (star). */
+  pinSnapshot(path: string, id: string, pinned: boolean): Promise<void>;
   saveFileAs(defaultName: string, content: string): Promise<string | null>;
   exportFile(req: ExportFileRequest): Promise<string | null>;
   /** Batch export (every frame): asks for a folder, returns the written paths or null if cancelled. */

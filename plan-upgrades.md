@@ -5,6 +5,23 @@ Reviews of draw.io (2026-11-27) and Lucidchart (2026-11-28) against mydraw found
 This file merges both lists, plus ideas from other tools (Figma, Visio, OmniGraffle, Eraser.io, D2, Structurizr, IcePanel, Ilograph, tldraw, Miro), into one build order. Each item says where it came from (`draw.io #n`, `Lucid #n`) and what it needs first. Related features are combined into one item where they share code.
 A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 1), the table element (20) and path tracing (28). Items are numbered in build order.
 
+## Progress
+| Item | Status | Notes |
+|---|---|---|
+| 1a Pin elements | ✅ done 2026-11-29 | CLAUDE.md "Pin elements"; smoke "Pin in place" |
+| 1b Layout commands | ✅ done 2026-11-29 | menus, palette, and a Layout section in the style panel; CLAUDE.md "Layout commands (item 1b)"; smoke "Layout commands" |
+| 2 Arrange & select polish | ✅ done 2026-11-29 | select by type, same size (Align section row), Edit style…, spellcheck; CLAUDE.md "Arrange & select polish (item 2)" |
+| 3 Named versions + compare | ✅ done 2026-11-29 | names/stars in index.json, compare + restore element, scrubber; MCP save_version / list_versions / compare_versions |
+| 4 Replace shape | ✅ done 2026-11-29 | picker (right-click, palette), ⌥-drop of a stencil, MCP replace_shape |
+| 5 Minimap | ✅ done 2026-11-29 | floating window, ⇧⌥⌘O |
+| 6 Canvas guides | ✅ done 2026-11-29 | page view in the canvas hook, rulers, guide lines in the drawing meta |
+| 7 Drawing scale + dimension lines | ✅ done 2026-11-29 | scale in the drawing meta, dimension lines, Measure, ruler units; MCP set_scale |
+| **Section A** | ✅ **complete** | items 1-7 |
+| 8 Element pipeline hook | next | start of section B |
+| 9-32 | not started | |
+
+Both shipped items are listed under `## 0.3` in CHANGELOG.md (unreleased). Not committed yet as of 2026-11-29.
+
 ## Rules for every item (from CLAUDE.md)
 - Pure logic in `shared/` with a vitest file in `tests/`; renderer glue in `web/src/`.
 - Every scene change is one undo step (`commitElements` / executor `commit()`); previews use `CaptureUpdateAction.NEVER`.
@@ -20,7 +37,7 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | # | Item | Source | Needs |
 |---|---|---|---|
 | **A. Quick wins** ||||
-| 1 | Layout commands + pin elements | draw.io #4, own | — (13, 14 honour pins when they land) |
+| 1 ✅ | Layout commands + pin elements | draw.io #4, own | — (13, 14 honour pins when they land) |
 | 2 | Arrange & select polish (select by type, same size, edit style, spellcheck) | draw.io #16, own | — |
 | 3 | Named versions + compare + history scrubber | Lucid #11, own | — |
 | 4 | Replace shape, keep connections | Visio, Lucidchart | — |
@@ -67,7 +84,8 @@ Why this order: A ships visible value fast and mostly avoids Excalidraw internal
 ## 1. Layout commands + pin elements  (draw.io #4, own)
 Two halves of one idea: the user picks the layout, and says what it may not move. Ship pin first (small, touches the existing movers), then the commands, so they honour pins from the start.
 
-### 1a. Pin elements
+### 1a. Pin elements  ✅ done 2026-11-29 (details in CLAUDE.md "Pin elements")
+Built as planned, with these choices: a zone that holds something pinned stays put (in auto_layout its other contents keep their places too; Tidy still tidies inside it); align/distribute refuse instead of guessing when a pinned unit would have to move; the in-app Align buttons are Excalidraw's own and ignore pins; the pin mark shows only on selected units (an always-on mark waits for item 8); shortcut ⇧⌥⌘P.
 **What**: pin a shape, icon node, group or zone so automation never moves or resizes it: auto_layout / Re-layout, Tidy, Layout commands (1b), align / distribute (a pinned unit becomes the reference that stays put), snap to grid, infrastructure re-import (13) and code-pane rebuilds (14). Different from Excalidraw's lock: a pinned element stays selectable and the user can still drag it by hand. Typical use: a fixed internet / on-prem block at the top-left, a legend corner, a hand-placed core router.
 **Model** (`shared/pin.ts`, pure, tests): `customData.mydrawPinned = true` on the unit's main element (`pickPrimary`); `isPinned(unit)`, `pinnedBoxes(units)`; a pinned zone pins its contents too (they move only with the zone, i.e. by hand).
 **Layout**: `autoLayout` (`web/src/agent/diagram.ts`) lays out the unpinned units only, then places the result so pinned units keep their exact boxes: translate the layout to keep its centre near where those units were, treat pinned boxes as obstacles (push overlapping layout rows/columns out, like `makeRoom`), arrows to pinned units routed after placement (`routeAround`). `tidyLayout` (`shared/tidy.ts`): pinned units never move; a near-row/column containing one lines up on the pinned unit's line instead of the median; overlap pushes move the other unit. `alignMoves` / `distributeMoves` (`shared/arrange.ts`): a pinned unit is the `to` reference; two pinned units = refuse with a message. `snapToGrid` skips them. Rebuild (`commitReplace`): a pinned node's old box wins over the new layout's; `storableSpec` writes node `pinned: true` (no coordinates: they come from the scene on rebuild).
@@ -76,21 +94,26 @@ Two halves of one idea: the user picks the layout, and says what it may not move
 **Undo**: pin is customData (not in Excalidraw's undo), like properties. Documented.
 **Smoke**: pin one of 5 nodes, Re-layout → its x/y unchanged, others moved; align left with the pinned one → others line up to it; tidy keeps it.
 
-### 1b. Layout commands in the UI
+### 1b. Layout commands in the UI  ✅ done 2026-11-29 (details in CLAUDE.md "Layout commands (item 1b)")
+Built as planned. Circle is our own placement (ELK's radial needs a root); Org chart is mrtree + compaction and switches arrows to elbow. The in-app menu gets its own Layout section next to Diagram (Excalidraw's menu has no submenus); the menu bar has a real submenu. Added after trying it:
+- **Style panel section** (`web/src/LayoutSection.tsx`): shown only with 2+ units or a zone selected, just above Align; row Flow right / Flow down / Grid + sliders button (all nine, Tidy, Re-layout).
+- **Unconnected boxes follow the flow** (`LayoutInput.chainIsolated`, Layout commands only): ELK put arrow-less boxes in one layer, which runs across the flow, so Flow right gave a column and Flow down a row. They are now chained in reading order. build_diagram and Re-layout are unchanged.
 **What**: Diagram menu → Layout section (pinned units stay put, 1a) and palette: Flow down, Flow right, Tree down, Tree right, Radial, Circle, Organic (force), Org chart, Grid. Selection or whole drawing; one undo step.
 **Build**: `web/src/tidyLayout.ts` gains `layoutAs(api, kind)` → `autoLayout(scene, st, {ids, algorithm, direction})` (`web/src/agent/diagram.ts`, algorithms in `shared/layout.ts` `LayoutAlgorithm` = layered|tree|radial|force|grid). Add `circle` to `LayoutAlgorithm` / `ELK_ALGORITHM` (ELK radial with no root, or own pure circle placement in `shared/layout.ts` if ELK's is poor) and `orgchart` (mrtree down + compaction). No `onlyIfBetter`: the user asked for that shape. Zones/legend handling as in `autoLayout`.
 **UI**: `MenuCommand` `layoutAs` with kind, in-app menu section "Layout" under Diagram, a real submenu in `app/src/menu.ts`, palette "Layout: tree down" etc.
 **MCP**: `auto_layout {algorithm}` exists; add the new enum values and describe them (also in `ALGORITHMS`, `shared/diagram.ts`).
 **Tests**: `tests/layout.test.ts` cases for circle/orgchart (no overlaps, root on top). Smoke: palette "Layout: radial" on 6 nodes moves them, one undo restores.
 
-## 2. Arrange & select polish  (draw.io #16)
+## 2. Arrange & select polish  (draw.io #16)  ✅ done 2026-11-29
+Built as planned. Same size: largest (or pinned) is the reference, centres kept, icon nodes keep their size (scaling icons is a separate job). Select picks whole groups. Spellcheck is on by default; macOS uses the system dictionaries (languages setting applies elsewhere). Layer / tag selection waits for item 22.
 - **Select by type**: palette + Edit menu: Select all shapes / arrows / text / icons / in zone / same color as selection (later: same layer / tag, item 22). `web/src/uiActions.ts` `selectWhere(pred)` (NEVER). MCP `select {where: {type, kind, color, zone}}`.
 - **Make same size**: Same width / Same height / Same size as the first (or largest) selected unit. Pure `sameSizeMoves` in `shared/arrange.ts` (next to `alignMoves`), applied through `applyUpdates` (labels re-fit, arrows re-route), one undo step. Palette + a popover button in the Align section (`.md-arrange`, 4-button rule). MCP `match_size {ids, dimension, to?}`.
 - **Edit style (raw)**: context menu "Edit style…" on one element: a dialog with its style fields as JSON (stroke, fill, widths, roughness, opacity, font, shadow, gradient, dash, outline; jump/flow once 26/27 land), validated with the same normalizers the agent uses, applied as one update. `web/src/EditStyleDialog.tsx`.
 - **Spellcheck in labels**: Chromium spellcheck in Excalidraw's text editor: `webPreferences.spellcheck: true` + `session.setSpellCheckerLanguages`; make sure the editor textarea has `spellcheck="true"` (Excalidraw may set false: set it when the editor mounts, MutationObserver; EXCALIDRAW-UPGRADE row); main's `context-menu` event with `dictionarySuggestions` → native menu with suggestions + "Add to dictionary" (only for the text editor). Setting `Settings.spellcheck {enabled, languages}` in Preferences.
 - Smoke: one step each (spellcheck: textarea `spellcheck` is true).
 
-## 3. Named versions + compare  (Lucid #11)
+## 3. Named versions + compare  (Lucid #11)  ✅ done 2026-11-29
+Built as planned, with: naming a version also keeps it (no separate pin needed); compare previews are composed images (the newer version + coloured boxes + red ghosts), not an overlay on a live canvas; "Restore this element" works when comparing a version with the current drawing.
 **What**: name a history snapshot ("before VLAN change"), keep named ones from pruning, compare two versions: added (green), removed (red ghost), changed (amber outline), with a list to step through; restore one element from an old version.
 **Model**: `shared/snapshots.ts` gains `name`, `pinned` (`snapshotsToPrune` skips pinned); `shared/sceneDiff.ts` (pure, tests): `diffScenes(a, b)` → added/removed/changed by id (changed = position, size, style, text, properties; ignore version/nonce noise).
 **Main**: `app/src/snapshots.ts` keeps names in a sidecar `index.json` per history folder; IPC `snapshots:rename|pin`.
@@ -99,26 +122,30 @@ Two halves of one idea: the user picks the layout, and says what it may not move
 **History scrubber**: a slider over all snapshots in the dialog: dragging shows each version (low-res thumbnails via `exportToBlob`, cached, neighbours prefetched), Play steps through them like a time-lapse, optional diff highlight against the previous version (`diffScenes`).
 **Smoke**: save named version, change a shape, compare shows 1 changed; prune keeps pinned; scrubber moves through 3 versions.
 
-## 4. Replace shape, keep connections  (Visio "Change shape", Lucidchart)
+## 4. Replace shape, keep connections  (Visio "Change shape", Lucidchart)  ✅ done 2026-11-29
+Built as planned: the new unit always takes the old id (no rebind path needed). Icons come at their own size; shapes keep the old size when replacing a plain shape. Layers wait for item 22.
 **What**: select one or more shapes / icon nodes → "Replace with…" (shape row like `QUICK_SHAPES` + stencil search). The new one takes the old one's place (centre), size (same box, or its natural size), label, properties, zone, group and layer; arrows stay attached and re-route; one undo step. Works shape → icon, icon → icon, icon → shape.
 **Build**: `web/src/replaceShape.ts`: build the new unit (`loadStencil` / `makeIconNode` / `buildElements`), keep the bindable container's id when possible so `boundElements` and arrow bindings stay, else rebind via `bindTarget` + `reroute`; pure `shared/replaceShape.ts` `replacementBox(old, natural, mode)` with tests.
 **UI**: context menu "Replace with…", palette, and dropping a stencil from the panel onto a shape with ⌥ held replaces it.
 **MCP**: `replace_shape {ids, shape | stencil, keepSize?}`.
 **Smoke**: shape with 2 arrows → replace with a stencil → arrows bound to the new node, label and properties kept, one undo restores.
 
-## 5. Minimap  (draw.io #5)
+## 5. Minimap  (draw.io #5)  ✅ done 2026-11-29
+Built as planned, except the window is its own small draggable panel (default bottom-right) rather than a `useFloating` popover, which needs an anchor in the style panel.
 **What**: floating window with a thumbnail of the whole drawing and a rectangle for the current view. Drag the rectangle to pan, click elsewhere to jump, wheel on it to zoom.
 **Build**: `web/src/Minimap.tsx` (`useFloating(kind "minimap")`, open state `localStorage mydraw.minimap`, ⇧⌥⌘O / View menu check row / palette). Thumbnail via `exportToBlob` as in `web/src/pageThumbs.ts` (400 ms after edits stop, keyed by `hashElementsVersion` + theme, object URLs revoked), max 240 px wide; viewport rect from `appState.scrollX/scrollY/zoom/width/height` per rAF while open; pan = `updateScene({appState: {scrollX, scrollY}}, NEVER)`. Pure maths `shared/minimap.ts` (`sceneBox`, `viewRect`, `scrollFor`), tests. Follows the active tab; hidden elements excluded once item 8 exists.
 **Smoke**: open, `.md-minimap-view` exists, drag it, `scrollX` changed.
 
-## 6. Canvas guides: page view, rulers, guide lines  (draw.io #10 + #16 rulers)
+## 6. Canvas guides: page view, rulers, guide lines  (draw.io #10 + #16 rulers)  ✅ done 2026-11-29
+Built as planned. Guides are moved and deleted by their markers on the rulers (no canvas hit-testing needed); snapping to guides is still a follow-up. Guides are written as "x:120" strings in the meta block.
 All three are painted by the static canvas hook (`web/src/canvasHook.ts` / `web/src/gridPaint.ts`, next to `paintGrid`), never exported, with the `GridOverlay.tsx` fallback.
 - **Page view**: View → Page view shows the sheets a PDF export would use (A4 / Letter, portrait / landscape, actual size) as numbered outlined tiles behind the drawing. Setting `Settings.pageView {enabled, size, orientation}` (global, `mergeSettings`). Tiles from `planPdfPages` (`shared/pdfLayout.ts`, the `actualSize` path: reuse, don't duplicate) for the drawing bounds or each frame; `paintPages`. Export dialog PDF section gets "Show on canvas".
 - **Rulers**: View → Rulers: top and left rulers (`web/src/Rulers.tsx`, DOM strips over the canvas edges), follow zoom/scroll, tick spacing thinned like `planGrid`, selection extent highlighted. Units = px, or the drawing scale (item 7). Setting `Settings.rulers`.
 - **Guide lines**: drag from a ruler creates a guide (drawing meta `guides: [{axis, at}]`, so they stay with the drawing), drag back onto the ruler deletes it; painted by the hook. Snapping to guides: optional follow-up.
 - UI: View menu check rows, palette "Page view (on / off)", "Rulers (on / off)", size/orientation in the Grid panel. Pure: page tiles + ruler ticks in `shared/canvasGuides.ts`, tests. Smoke: toggles on, `__mydrawTest.canvasStatus()` reports pages painted, ruler visible, guide created.
 
-## 7. Drawing scale + dimension lines  (Lucid #10)
+## 7. Drawing scale + dimension lines  (Lucid #10)  ✅ done 2026-11-29
+Built as planned; the dimension `offset` is not used (the line itself is the dimension). Labels update once the pointer is released, not during the drag.
 **What**: a drawing scale (e.g. 100 px = 1 m) and a dimension-line tool: a line with end ticks and its real length as the label, updating when moved; selected sizes shown in real units; rulers (item 6) switch to real units. For floor plans, Wi-Fi AP placement, cable runs.
 **Model** (`shared/scale.ts`, pure, tests): drawing meta `scale: {pxPerUnit, unit: mm|cm|m|in|ft}`; `formatLength(px, scale)`; dimension = arrow with `customData.mydrawDimension = {offset}` and bar heads.
 **Behaviour**: label re-computed in App's onChange when a dimension's points change (EVENTUALLY). Palette "Measure selected lines" (sum of polyline lengths = cable run).
