@@ -29,6 +29,8 @@ export interface InfraSpec {
   edges: InfraEdge[];
   zones: InfraZone[];
   direction?: "down" | "right";
+  /** "grid" (rectangle packing) when the import is mostly separate groups (chooseAlgorithm). */
+  algorithm?: "grid";
   title?: string;
 }
 

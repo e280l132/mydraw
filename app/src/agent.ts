@@ -128,7 +128,7 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
         if (!o) throw new Error("that diagram was not imported from infrastructure");
         source = o.source;
         pathArg = o.path;
-        conn = { ...conn, url: conn.url ?? o.url, context: conn.context ?? o.context };
+        conn = { ...conn, url: conn.url ?? o.url, context: conn.context ?? o.context, insecure: conn.insecure || o.insecure === true };
         Object.assign(filters, { ...(o.filters ?? {}), ...filters });
       }
     }
@@ -149,7 +149,7 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     const r = infraToSpec(source as InfraSource, text, filters, { networks });
     const merged = mergeReimport(r.spec, (previous?.spec as never) ?? null, params.dropRemoved === true);
     // What to read again on "Refresh from source": the source as asked (portainer, docker live) or as detected.
-    const origin = { source: source === "auto" ? r.source : source, ...(file ? { path: file } : {}), ...(conn.url ? { url: conn.url } : {}), ...(conn.context ? { context: conn.context } : {}), filters: filters as Record<string, string | boolean | string[]> };
+    const origin = { source: source === "auto" ? r.source : source, ...(file ? { path: file } : {}), ...(conn.url ? { url: conn.url } : {}), ...(conn.context ? { context: conn.context } : {}), ...(conn.insecure ? { insecure: true } : {}), filters: filters as Record<string, string | boolean | string[]> };
     const spec = normalizeSpec({ ...merged.spec, ...(typeof params.title === "string" ? { title: params.title } : {}), origin });
     const built = (await buildDiagram(spec, { ...params, replace: replace ?? undefined, keepPositions: replace !== undefined && replace !== false })) as Record<string, unknown>;
     // Live status (item 13 + 12): read the same source again every `every` s for properties only.

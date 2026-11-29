@@ -571,12 +571,12 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
   ipcMain.handle("infra:status", async (e, infra: unknown) => {
     if (e.sender !== win?.webContents) throw new Error("invalid request");
     if (!infra || typeof infra !== "object" || typeof (infra as { source?: unknown }).source !== "string") throw new Error("invalid request");
-    const i = infra as { source: string; path?: unknown; url?: unknown; context?: unknown; filters?: unknown };
+    const i = infra as { source: string; path?: unknown; url?: unknown; context?: unknown; insecure?: unknown; filters?: unknown };
     if (i.path !== undefined) {
       if (typeof i.path !== "string" || !path.isAbsolute(i.path)) throw new Error("invalid path");
       await permitInfraFile(path.resolve(i.path));
     }
-    return infraStatusText({ source: i.source, path: typeof i.path === "string" ? path.resolve(i.path) : undefined, url: typeof i.url === "string" ? i.url : undefined, context: typeof i.context === "string" ? i.context : undefined, filters: i.filters && typeof i.filters === "object" ? (i.filters as Record<string, unknown>) : undefined });
+    return infraStatusText({ source: i.source, path: typeof i.path === "string" ? path.resolve(i.path) : undefined, url: typeof i.url === "string" ? i.url : undefined, context: typeof i.context === "string" ? i.context : undefined, insecure: i.insecure === true, filters: i.filters && typeof i.filters === "object" ? (i.filters as Record<string, unknown>) : undefined });
   });
   ipcMain.handle("ui:pick-import-file", async (e) => {
     if (e.sender !== win?.webContents || !win) throw new Error("invalid request");

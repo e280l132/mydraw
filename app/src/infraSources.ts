@@ -156,7 +156,7 @@ export async function fetchInfra(source: string, c: InfraConnection): Promise<{ 
  * An imported source read again for live status (item 13 + 12): the nodes' properties by id, as the
  * JSON rows a data source reads. A file path must already be allowed by the caller.
  */
-export async function infraStatusText(infra: { source: string; path?: string; url?: string; context?: string; filters?: Record<string, unknown> }): Promise<string> {
+export async function infraStatusText(infra: { source: string; path?: string; url?: string; context?: string; insecure?: boolean; filters?: Record<string, unknown> }): Promise<string> {
   const { infraToSpec } = await import("../../shared/infraImport");
   const { infraRows } = await import("../../shared/dataLink");
   const filters = (infra.filters ?? {}) as Record<string, unknown>;
@@ -166,7 +166,7 @@ export async function infraStatusText(infra: { source: string; path?: string; ur
     if (fs.statSync(infra.path).size > MAX) throw new Error(`${infra.path} is too large`);
     text = fs.readFileSync(infra.path, "utf8");
   } else {
-    const live = await fetchInfra(infra.source, { url: infra.url, context: infra.context, namespace: typeof filters.namespace === "string" ? filters.namespace : undefined });
+    const live = await fetchInfra(infra.source, { url: infra.url, context: infra.context, insecure: infra.insecure === true, namespace: typeof filters.namespace === "string" ? filters.namespace : undefined });
     text = live.text;
     networks = live.networks;
   }

@@ -299,6 +299,8 @@ export interface InfraOrigin {
   path?: string;
   url?: string;
   context?: string;
+  /** The server's self-signed certificate was accepted for this import (not a secret). */
+  insecure?: boolean;
   filters?: Record<string, string | boolean | string[]>;
 }
 
@@ -308,6 +310,7 @@ function originOf(raw: unknown): InfraOrigin | null {
   if (typeof r.source !== "string") return null;
   const out: InfraOrigin = { source: r.source.slice(0, 40) };
   for (const k of ["path", "url", "context"] as const) if (typeof r[k] === "string") out[k] = (r[k] as string).slice(0, 2000);
+  if (r.insecure === true) out.insecure = true;
   if (r.filters && typeof r.filters === "object") {
     const f: Record<string, string | boolean | string[]> = {};
     for (const [k, v] of Object.entries(r.filters as Loose)) if (typeof v === "string" || typeof v === "boolean" || (Array.isArray(v) && v.every((x) => typeof x === "string"))) f[k] = v as never;

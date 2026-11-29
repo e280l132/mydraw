@@ -32,7 +32,7 @@ export interface DataSource {
    * An infrastructure import's source (item 13) read again for status only: its nodes' properties
    * (status, ip, …) by node id, without a re-layout. `ref` is then "infra:<source>".
    */
-  infra?: { source: string; path?: string; url?: string; context?: string; filters?: Record<string, unknown> };
+  infra?: { source: string; path?: string; url?: string; context?: string; insecure?: boolean; filters?: Record<string, unknown> };
 }
 
 export type Row = Record<string, string>;
@@ -174,6 +174,7 @@ function infraOf(raw: unknown): DataSource["infra"] | null {
   if (typeof r.source !== "string" || !/^[a-z]+$/.test(r.source)) return null;
   const out: NonNullable<DataSource["infra"]> = { source: r.source };
   for (const k of ["path", "url", "context"] as const) if (typeof r[k] === "string") out[k] = r[k] as string;
+  if (r.insecure === true) out.insecure = true;
   if (r.filters && typeof r.filters === "object") out.filters = r.filters as Record<string, unknown>;
   return out;
 }

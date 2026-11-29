@@ -3041,7 +3041,13 @@ await call("add_elements", {
   await page.click('.md-qc-handle[data-side="bottom"]', { modifiers: ["Shift"] });
   await page.waitForSelector('.md-qc-shape[data-shape="diamond"]');
   await page.click('.md-qc-shape[data-shape="diamond"]');
-  await waitFor(async () => (await count()) === n0 + 2, "diamond + arrow");
+  try {
+    await waitFor(async () => (await count()) === n0 + 2, "diamond + arrow");
+  } catch (err) {
+    console.log("DIAG", n0, await count(), JSON.stringify(await t((x) => { const st = x.api().getAppState(); return { tool: st.activeTool.type, sel: Object.keys(st.selectedElementIds), editing: !!st.editingTextElement }; })), await page.evaluate(() => [...document.querySelectorAll(".md-qc-search, .md-qc-shape, .md-toast")].map((e) => e.className + ":" + (e.textContent ?? "").slice(0, 60))));
+    await page.screenshot({ path: path.join(shots, "diag-diamond.png") });
+    throw err;
+  }
   await waitFor(async () => !!(await t((x) => x.api().getAppState().editingTextElement)), "the new shape's label is open for typing");
   await page.keyboard.type("Ok?");
   await page.keyboard.press("Escape");

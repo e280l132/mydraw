@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { detectSource, infraToSpec, mergeReimport } from "../shared/infraImport";
+import { chooseAlgorithm, detectSource, infraToSpec, mergeReimport } from "../shared/infraImport";
 import { normalizeSpec } from "../shared/diagram";
 
 const fx = (f: string) => readFileSync(path.join(__dirname, "fixtures/infra", f), "utf8");
@@ -97,5 +97,16 @@ describe("mergeReimport", () => {
   it("drops them when asked; no previous = all added", () => {
     expect(mergeReimport(next, prev, true).spec.nodes.some((n) => n.id === "cache")).toBe(false);
     expect(mergeReimport(next, null).added).toHaveLength(3);
+  });
+});
+
+describe("chooseAlgorithm", () => {
+  const zones = Array.from({ length: 8 }, (_, i) => ({ id: `z${i}`, label: `p${i}` }));
+  const nodes = zones.map((z, i) => ({ id: `n${i}`, label: `c${i}`, zone: z.id }));
+  it("packs many separate groups, keeps connected ones layered", () => {
+    expect(chooseAlgorithm({ nodes, edges: [], zones }).algorithm).toBe("grid");
+    const linked = nodes.slice(1).map((n, i) => ({ from: nodes[i].id, to: n.id }));
+    expect(chooseAlgorithm({ nodes, edges: linked, zones }).algorithm).toBeUndefined();
+    expect(chooseAlgorithm({ nodes: nodes.slice(0, 3), edges: [], zones: zones.slice(0, 3) }).algorithm).toBeUndefined();
   });
 });

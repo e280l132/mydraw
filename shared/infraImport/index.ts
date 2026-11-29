@@ -45,9 +45,25 @@ export function infraToSpec(source: InfraSource, text: string, filters: InfraFil
       return parseYaml(text) as unknown; // kubectl -o yaml
     }
   };
-  const r =
+  const r0 =
     kind === "compose" ? composeToSpec(text, filters) : kind === "docker" ? dockerToSpec(json(), filters) : kind === "kubernetes" ? kubernetesToSpec(json(), filters) : kind === "terraform" ? terraformToSpec(json(), filters) : proxmoxToSpec(json(), filters, extra.networks);
+  const r = { ...r0, spec: chooseAlgorithm(r0.spec) };
   return { ...r, source: kind };
+}
+
+/**
+ * Many top-level zones with few arrows between them (a Docker host with 20 compose projects, a
+ * cluster with many namespaces) laid out by the layered algorithm end up in one very long row; packed
+ * as rectangles they make a readable block. Connected imports keep the layered flow.
+ */
+export function chooseAlgorithm(spec: InfraSpec): InfraSpec {
+  const top = spec.zones.filter((z) => !z.parent).length;
+  const crossing = spec.edges.filter((e) => {
+    const za = spec.nodes.find((n) => n.id === e.from)?.zone;
+    const zb = spec.nodes.find((n) => n.id === e.to)?.zone;
+    return za !== zb;
+  }).length;
+  return top >= 6 && crossing <= top / 3 ? { ...spec, algorithm: "grid" } : spec;
 }
 
 export const REMOVED_KEY = "infraRemoved";
