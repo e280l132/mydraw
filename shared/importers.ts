@@ -26,6 +26,8 @@ class Registry {
   nodes: Array<Record<string, unknown>> = [];
   private byKey = new Map<string, string>();
   private used = new Set<string>();
+  /** Keep ids exactly as written (the code pane: ids must survive a round trip). */
+  constructor(private exactIds = false) {}
   uniqueId(base: string): string {
     const root = base || "node";
     let id = root;
@@ -34,7 +36,7 @@ class Registry {
     return id;
   }
   add(label: string, extra: Record<string, unknown> = {}, id?: string): string {
-    const nid = this.uniqueId(id ? slug(id) || "node" : slug(label));
+    const nid = this.uniqueId(id ? (this.exactIds ? id.trim() : slug(id)) || "node" : slug(label));
     this.nodes.push({ id: nid, label, ...extra });
     this.byKey.set(nid.toLowerCase(), nid);
     // The id as the user wrote it ("web_1") is findable even though the node id is slugged ("web-1").
@@ -208,7 +210,7 @@ const EDGE_TEXT = /^\s*(.+?)\s*(<-->|<->|-->|<--|<-|->|--)\s*(.+?)\s*(?::\s*(.+?
  * - `nodes` / `zones` can be a list or a map keyed by id; a node can be just a name;
  * - an edge can be a string: `web -> db`, `web -> db: SQL`, `a <-> b`, `a -- b` (names or ids).
  */
-export function yamlToSpec(text: string): ImportResult {
+export function yamlToSpec(text: string, opts: { exactIds?: boolean } = {}): ImportResult {
   const warnings: string[] = [];
   let doc: unknown;
   try {
@@ -219,7 +221,7 @@ export function yamlToSpec(text: string): ImportResult {
   if (Array.isArray(doc)) doc = { nodes: doc };
   if (!isObj(doc)) throw new Error("the YAML must be a mapping with nodes (and optionally edges, zones, direction)");
 
-  const reg = new Registry();
+  const reg = new Registry(opts.exactIds);
   const rawNodes = doc.nodes;
   const entries: Array<[string | undefined, unknown]> = Array.isArray(rawNodes)
     ? rawNodes.map((n) => [undefined, n])
@@ -273,10 +275,12 @@ export function yamlToSpec(text: string): ImportResult {
 }
 
 /** Format guess from a file name. */
-export function importFormatForPath(p: string): "csv" | "yaml" | "mermaid" | null {
+export function importFormatForPath(p: string): "csv" | "yaml" | "mermaid" | "d2" | "structurizr" | null {
   const ext = p.toLowerCase().split(".").pop() ?? "";
   if (ext === "csv" || ext === "tsv") return "csv";
   if (ext === "yaml" || ext === "yml") return "yaml";
   if (ext === "mmd" || ext === "mermaid") return "mermaid";
+  if (ext === "d2") return "d2";
+  if (ext === "dsl") return "structurizr";
   return null;
 }

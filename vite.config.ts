@@ -37,6 +37,8 @@ export const EXCALIDRAW_FONT_CHUNK = {
   development: path.join(EXCALIDRAW_DIST, "dev/chunk-4FTI6OG3.js"),
   production: path.join(EXCALIDRAW_DIST, "prod/chunk-K2UTITRG.js"),
 };
+// Excalidraw's entry files: the element pipeline's hit filter patches App.getElementsAtPosition there.
+const EXCALIDRAW_INDEX = [path.join(EXCALIDRAW_DIST, "dev/index.js"), path.join(EXCALIDRAW_DIST, "prod/index.js")];
 
 // The app version (shared/appVersion.ts); also injected by scripts/build-app.mjs and build-mcp.mjs.
 const PKG_VERSION: string = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
@@ -45,7 +47,7 @@ export default defineConfig(({ mode }) => ({
   root: "web",
   base: "./",
   // The pin patch rewrites the same chunk the font alias points at (see scripts/excalidrawPatch.mjs).
-  plugins: [react(), cspPlugin(), excalidrawPanelPin(Object.values(EXCALIDRAW_FONT_CHUNK))],
+  plugins: [react(), cspPlugin(), excalidrawPanelPin(Object.values(EXCALIDRAW_FONT_CHUNK), EXCALIDRAW_INDEX)],
   resolve: {
     alias: {
       "mydraw-excalidraw-chunk": mode === "development" ? EXCALIDRAW_FONT_CHUNK.development : EXCALIDRAW_FONT_CHUNK.production,

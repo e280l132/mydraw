@@ -6,6 +6,12 @@ under "What's new" when it offers the update.
 
 ## 0.3
 
+- Diagram as code (⌥⌘E): edit a diagram as YAML or a Mermaid flowchart beside the canvas; typing updates the drawing and keeps what you moved in place, canvas edits show in the code. Import also reads D2 and Structurizr DSL
+- Infrastructure import (Import… → Infrastructure): docker-compose, Docker, Portainer, Kubernetes, Terraform and Proxmox become a diagram with zones, icons and properties; Refresh imported infrastructure updates it and keeps your layout
+- Live data (Diagram → Data sources…): link a CSV / JSON file or URL; rows fill the matching shapes' properties and update when the file changes
+- Conditional formatting (Diagram menu): rules restyle shapes and add badges from their properties, live
+- Data badges: status dots, value pills, progress bars and glyphs on shapes, from their properties
+- Label placeholders: %ip%, %status% (any property) in a label show the value and follow it
 - Drawing scale (e.g. 100 px = 1 m) and dimension lines that show their real length; the rulers and "Measure selected lines" use it too
 - Page view, rulers and guide lines (View menu, Grid panel): see the PDF sheets behind the drawing, measure with rulers, and drag guide lines out of them (saved with the drawing, never exported)
 - Minimap (⇧⌥⌘O, View menu): the whole drawing in a small window; drag the view rectangle to pan, click to jump, wheel to zoom

@@ -640,6 +640,7 @@ export async function buildDiagram(
     if (n.kind) data.mydrawKind = n.kind;
     if (n.zone) data.mydrawZoneId = n.zone;
     if (n.subtitle) data.mydrawSubtitle = n.subtitle;
+    if (n.badges?.length) data.mydrawBadges = n.badges;
     if (look.roleColors) data.mydrawRole = inferRole({ ...n, icon: n.icon ? (items[n.icon]?.name ?? n.icon) : undefined });
     const stroke = strokeOf(n);
     if (plan.icon || plan.shape?.captionBelow) {

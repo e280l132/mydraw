@@ -6,6 +6,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { normalizeHex } from "../../../shared/colorMath";
 import { dominantSvgColor, isNearWhite, svgFromDataURL } from "../../../shared/recolor";
 import { isSvgDataURL } from "./trueColor";
+import { visibleElements } from "../elementPipeline";
 
 const LINEAR = new Set(["arrow", "line", "freedraw"]);
 
@@ -15,7 +16,8 @@ const LINEAR = new Set(["arrow", "line", "freedraw"]);
  * on a label, so its own color can be read (a label's color often differs from its shape's).
  */
 export function elementAt(api: ExcalidrawImperativeAPI, x: number, y: number, opts: { labels?: boolean; area?: boolean } = {}): ExcalidrawElement | null {
-  const elements = api.getSceneElements();
+  // Hidden elements (element pipeline skip stages) can't be hit.
+  const elements = visibleElements(api.getSceneElements());
   const byId = new Map(elements.map((e) => [e.id, e]));
   const inside = (el: ExcalidrawElement, pad = 0) => {
     const [x1, y1, x2, y2] = getCommonBounds([el]);

@@ -96,7 +96,7 @@ function readLink(p: string): string | null {
 
 /** The login shell's PATH (apps started from the Dock get a minimal one). Cached. */
 let shellPath: string | null = null;
-async function loginPath(): Promise<string> {
+export async function loginPath(): Promise<string> {
   if (shellPath !== null) return shellPath;
   try {
     const { stdout } = await run(shell(), ["-ilc", 'printf "\\n__MYDRAW_PATH__%s\\n" "$PATH"'], { timeout: 10_000 });

@@ -1,6 +1,11 @@
 // Agent command dispatcher (main process). Library and file-system methods run here; everything
 // that touches a drawing is forwarded to the renderer, which owns the scene and runs commands one
 // at a time (see web/src/agent/executor.ts).
+import { parseMermaidFlowchart } from "../../shared/mermaid";
+import { d2ToSpec } from "../../shared/d2";
+import { structurizrToSpec } from "../../shared/structurizr";
+import { infraToSpec, mergeReimport, type InfraFilters, type InfraSource } from "../../shared/infraImport";
+import { fetchInfra, type InfraConnection } from "./infraSources";
 import { app, clipboard, ClipboardItem, ipcMain, type BrowserWindow } from "electron";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,6 +30,10 @@ export interface AgentDeps {
   /** Read a drawing and allow the renderer to save to it. */
   openFile(abs: string): OpenedFile;
   allowPath(abs: string): void;
+  /** Live data (item 12): the agent added this source; returns its absolute path or URL. */
+  allowData(ref: string, base?: string | null): string;
+  /** Infrastructure import (item 13): the agent named this file, so the renderer may read it again. */
+  allowInfraFile(abs: string): void;
 }
 
 function str(v: unknown, name: string): string {
@@ -94,7 +103,94 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     const items: Record<string, LibraryItem | null> = {};
     const all = deps.store.getIndex().items;
     for (const n of spec.nodes) if (n.icon && !(n.icon in items)) items[n.icon] = lookupStencil(all, n.icon, true);
-    return renderer("build_diagram", { drawing: params.drawing, zoom: params.zoom, replace: params.replace, spec, items, renameOnClash });
+    return renderer("build_diagram", { drawing: params.drawing, zoom: params.zoom, replace: params.replace, keepPositions: params.keepPositions, adopt: params.adopt, spec, items, renameOnClash });
+  }
+
+  /**
+   * Infrastructure import (item 13): text from a file / inline / a live source -> spec -> build_diagram.
+   * `replace` (or `refresh`: a diagram id whose stored origin says where to read again) re-imports: removed
+   * nodes stay greyed with a "removed" badge unless `dropRemoved`, nodes the user moved keep their place.
+   */
+  async function importInfra(params: Record<string, unknown>) {
+    const filters = (params.filters && typeof params.filters === "object" ? params.filters : {}) as InfraFilters;
+    let source = typeof params.source === "string" ? params.source : "auto";
+    let replace = params.replace;
+    let pathArg = params.path;
+    let conn: InfraConnection = { url: typeof params.url === "string" ? params.url : undefined, token: typeof params.token === "string" ? params.token : undefined, insecure: params.insecure === true, context: typeof params.context === "string" ? params.context : undefined, namespace: typeof filters.namespace === "string" ? filters.namespace : undefined };
+    let previous: { spec?: DiagramSpec } | null = null;
+    if (typeof params.refresh === "string" || replace) {
+      const id = typeof params.refresh === "string" ? params.refresh : typeof replace === "string" ? replace : undefined;
+      previous = (await renderer("get_diagram_spec", { drawing: params.drawing, diagram: id })) as { spec?: DiagramSpec; diagram?: string };
+      if (!previous?.spec) throw new Error("re-import: give the diagram id (get_diagram_spec lists them)");
+      replace = (previous as { diagram?: string }).diagram ?? true;
+      const o = previous.spec.origin;
+      if (typeof params.refresh === "string") {
+        if (!o) throw new Error("that diagram was not imported from infrastructure");
+        source = o.source;
+        pathArg = o.path;
+        conn = { ...conn, url: conn.url ?? o.url, context: conn.context ?? o.context };
+        Object.assign(filters, { ...(o.filters ?? {}), ...filters });
+      }
+    }
+    let text = typeof params.text === "string" ? params.text : null;
+    let networks: Record<string, string[]> | undefined;
+    let file: string | null = null;
+    if (text === null && pathArg !== undefined) {
+      file = absPath(pathArg, "path");
+      deps.allowInfraFile(file);
+      if (fs.statSync(file).size > 20_000_000) throw new Error(`${file} is larger than 20 MB`);
+      text = fs.readFileSync(file, "utf8");
+    }
+    if (text === null) {
+      const live = await fetchInfra(source, conn);
+      text = live.text;
+      networks = live.networks;
+    }
+    const r = infraToSpec(source as InfraSource, text, filters, { networks });
+    const merged = mergeReimport(r.spec, (previous?.spec as never) ?? null, params.dropRemoved === true);
+    // What to read again on "Refresh from source": the source as asked (portainer, docker live) or as detected.
+    const origin = { source: source === "auto" ? r.source : source, ...(file ? { path: file } : {}), ...(conn.url ? { url: conn.url } : {}), ...(conn.context ? { context: conn.context } : {}), filters: filters as Record<string, string | boolean | string[]> };
+    const spec = normalizeSpec({ ...merged.spec, ...(typeof params.title === "string" ? { title: params.title } : {}), origin });
+    const built = (await buildDiagram(spec, { ...params, replace: replace ?? undefined, keepPositions: replace !== undefined && replace !== false })) as Record<string, unknown>;
+    // Live status (item 13 + 12): read the same source again every `every` s for properties only.
+    let liveStatus: unknown;
+    if (params.liveStatus === true && typeof built.diagram === "string" && params.text === undefined) {
+      liveStatus = await renderer("add_data_source", { drawing: params.drawing, id: `infra-${built.diagram}`, name: `${origin.source} status`, infra: origin, refresh: "interval", every: typeof params.every === "number" ? params.every : 60 }).catch((e: Error) => ({ error: e.message }));
+    }
+    return { ...built, ...(liveStatus ? { liveStatus } : {}), source: r.source, nodes: spec.nodes.length, zones: spec.zones?.length ?? 0, edges: spec.edges?.length ?? 0, added: replace ? merged.added : undefined, removed: merged.removed.length ? merged.removed : undefined, warnings: [...r.warnings, ...((built.warnings as string[]) ?? [])] };
+  }
+
+  /**
+   * Diagram-as-code (item 14): YAML / Mermaid / D2 / Structurizr code -> spec -> a rebuild of the diagram
+   * that keeps the positions of what is still there (or a new diagram; `adopt` turns loose shapes into it).
+   */
+  async function setDiagramCode(params: Record<string, unknown>) {
+    const code = str(params.code, "code");
+    const format = typeof params.format === "string" ? params.format : "yaml";
+    const parsed =
+      format === "yaml"
+        ? yamlToSpec(code, { exactIds: true })
+        : format === "mermaid"
+          ? { spec: parseMermaidFlowchart(code) as unknown as Record<string, unknown>, warnings: [] as string[] }
+          : format === "d2"
+            ? d2ToSpec(code)
+            : format === "structurizr"
+              ? structurizrToSpec(code)
+              : (() => {
+                  throw new Error("format must be yaml, mermaid, d2 or structurizr");
+                })();
+    let replace: unknown = params.diagram ?? false;
+    let origin: unknown;
+    if (!params.adopt) {
+      const list = (await renderer("get_diagram_spec", { drawing: params.drawing, ...(typeof params.diagram === "string" ? { diagram: params.diagram } : {}) }).catch(() => null)) as { diagram?: string; spec?: DiagramSpec; diagrams?: unknown[] } | null;
+      if (list?.diagram && list.spec) {
+        replace = list.diagram;
+        origin = list.spec.origin;
+      } else if (typeof params.diagram === "string") throw new Error(`no diagram "${params.diagram}"`);
+    }
+    const spec = normalizeSpec({ ...parsed.spec, ...(origin ? { origin } : {}) });
+    const built = (await buildDiagram(spec, { ...params, replace: replace || undefined, keepPositions: !!replace && params.relayout !== true, zoom: params.zoom ?? !replace })) as Record<string, unknown>;
+    return { ...built, warnings: [...parsed.warnings, ...((built.warnings as string[]) ?? [])] };
   }
 
   return async (method, params) => {
@@ -102,6 +198,17 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
       // ----- diagrams -----
       case "build_diagram":
         return buildDiagram(normalizeSpec(params.diagram ?? params), params);
+      case "import_infra":
+        return importInfra(params);
+      case "set_diagram_code":
+        return setDiagramCode(params);
+      case "add_data_source": {
+        // The agent's sources need no question: allow the path or URL, store it absolute.
+        if (typeof params.ref !== "string" && typeof params.path !== "string" && typeof params.url !== "string") throw new Error("give path or url");
+        const ref = String(params.ref ?? params.path ?? params.url);
+        const abs = deps.allowData(ref);
+        return renderer("add_data_source", { ...params, ref: abs, path: undefined, url: undefined });
+      }
       case "import_diagram": {
         // CSV / YAML / Mermaid text (inline or from a file) -> a laid-out diagram in the drawing.
         let text = typeof params.text === "string" ? params.text : null;
@@ -113,9 +220,9 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
         if (!text || !text.trim()) throw new Error("give `text` or a `path` to a CSV, YAML or Mermaid file");
         if (text.length > MAX_IMPORT_BYTES) throw new Error(`the text is larger than ${MAX_IMPORT_BYTES / 1_000_000} MB`);
         const format = typeof params.format === "string" ? params.format : file ? importFormatForPath(file) : null;
-        if (format !== "csv" && format !== "yaml" && format !== "mermaid") throw new Error("format must be csv, yaml or mermaid (or give a path ending in .csv, .yaml or .mmd)");
+        if (format !== "csv" && format !== "yaml" && format !== "mermaid" && format !== "d2" && format !== "structurizr") throw new Error("format must be csv, yaml, mermaid, d2 or structurizr (or give a path ending in .csv, .yaml, .mmd, .d2 or .dsl)");
         if (format === "mermaid") return renderer("mermaid_to_scene", { ...params, mermaid: text });
-        const { spec, warnings } = format === "csv" ? csvToSpec(text) : yamlToSpec(text);
+        const { spec, warnings } = format === "csv" ? csvToSpec(text) : format === "d2" ? d2ToSpec(text) : format === "structurizr" ? structurizrToSpec(text) : yamlToSpec(text);
         for (const k of ["direction", "algorithm", "routing", "spacing", "x", "y", "title", "subtitle", "legend", "iconSize", "look", "kinds"]) if (params[k] !== undefined) spec[k] = params[k];
         const result = (await buildDiagram(normalizeSpec(spec), params, true)) as Record<string, unknown>;
         const built = Array.isArray(result.warnings) ? (result.warnings as string[]) : [];

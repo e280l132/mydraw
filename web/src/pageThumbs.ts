@@ -5,6 +5,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useEffect, useRef, useState } from "react";
 import { frameElements } from "./exportImage";
+import { visibleElements } from "./elementPipeline";
 
 export const THUMB_SIZE = 240;
 const SETTLE_MS = 400;
@@ -13,13 +14,13 @@ type Live = Parameters<typeof frameElements>[0][number];
 
 /** Changes whenever the frame's picture would: its elements (and their versions), canvas color, theme. */
 export function thumbKey(api: ExcalidrawImperativeAPI, frameId: string): string {
-  const { elements } = frameElements(api.getSceneElements() as Live[], frameId);
+  const { elements } = frameElements(visibleElements(api.getSceneElements() as Live[]), frameId);
   const st = api.getAppState();
   return `${hashElementsVersion(elements as readonly ExcalidrawElement[])}:${elements.length}:${st.viewBackgroundColor}:${st.theme}`;
 }
 
 async function renderThumb(api: ExcalidrawImperativeAPI, frameId: string): Promise<Blob> {
-  const { frame, elements } = frameElements(api.getSceneElements() as Live[], frameId);
+  const { frame, elements } = frameElements(visibleElements(api.getSceneElements() as Live[]), frameId);
   const st = api.getAppState();
   return exportToBlob({
     elements,

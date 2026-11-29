@@ -2,6 +2,13 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { specFromScene } from "../../../shared/specFromScene";
+import { specToMermaid, specToYaml } from "../../../shared/specWriter";
+import { normalizeRules } from "../../../shared/rules";
+import { matchCount } from "../rulesSync";
+import { getDataSources, getRules, setDataSources, setRules } from "../drawingMeta";
+import { normalizeSources } from "../../../shared/dataLink";
+import { refreshAll, refreshSource, sourceStatus } from "../dataLinkSync";
 import { formatLength, isScaleUnit, SCALE_UNITS, scaleFrom } from "../../../shared/scale";
 import { getScale, setScale } from "../drawingMeta";
 import { dimensionFields, syncDimensions } from "../dimensionOps";
@@ -181,6 +188,37 @@ function keepPinnedPlaces(built: El[], oldPinned: ReadonlyMap<string, El>, st: A
     els = els.map((e) => byId.get(e.id) ?? e);
   }
   return els;
+}
+
+/** Grow each zone (and move its title) so every member fits inside with some room. */
+function fitZonesToContents(els: El[]): El[] {
+  const PAD = 24;
+  let out = els;
+  // Inner zones first, so outer ones fit the grown inner ones.
+  const zones = out.filter(isZone);
+  const byId = new Map(zones.map((z) => [z.id, z]));
+  const depth = (z: El) => {
+    let d = 0;
+    for (let p = zoneOf(z); p && byId.has(p) && d < 20; p = zoneOf(byId.get(p)!)) d++;
+    return d;
+  };
+  for (const z0 of [...zones].sort((a, b) => depth(b) - depth(a))) {
+    const z = out.find((e) => e.id === z0.id)!;
+    const members = out.filter((e) => !e.isDeleted && e.id !== z.id && zoneOf(e) === z.id);
+    if (!members.length) continue;
+    const box = boundsOf(withGroupsAndLabels(members.map((m) => m.id), out).filter((e) => e.id !== z.id && !e.customData?.mydrawZoneTitle));
+    const title = out.find((e) => e.customData?.mydrawZoneTitle === z.id);
+    const top = (title ? title.height + 16 : 0) + PAD;
+    const x1 = Math.min(z.x, box.x - PAD);
+    const y1 = Math.min(z.y, box.y - top);
+    const x2 = Math.max(z.x + z.width, box.x + box.width + PAD);
+    const y2 = Math.max(z.y + z.height, box.y + box.height + PAD);
+    if (x1 === z.x && y1 === z.y && x2 === z.x + z.width && y2 === z.y + z.height) continue;
+    const dx = x1 - z.x;
+    const dy = y1 - z.y;
+    out = out.map((e) => (e.id === z.id ? newElementWith(e, { x: x1, y: y1, width: x2 - x1, height: y2 - y1 }) : title && e.id === title.id ? newElementWith(e, { x: e.x + dx, y: e.y + dy }) : e));
+  }
+  return out;
 }
 
 /**
@@ -856,6 +894,59 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         return { resized: r.updates.map((u) => u.id), reference: r.reference ?? null, ...(r.icons ? { note: `${r.icons} icon node(s) keep their size` } : {}) };
       }
 
+      case "add_data_source": {
+        const { api } = await target(p);
+        const { drawing: _d, ...src } = p;
+        const sources = getDataSources(api);
+        const id = typeof src.id === "string" && src.id ? src.id : `data-${sources.length + 1}`;
+        const [one] = normalizeSources([{ ...src, id }]);
+        if (!one) throw new Error("give a path or an http(s) URL");
+        const list = setDataSources(api, [...sources.filter((x) => x.id !== one.id), one]);
+        const added = list.find((x) => x.ref === one.ref) ?? one;
+        const status = await refreshSource(api, added);
+        if (!status.ok) throw new Error(status.error ?? "could not read the data source");
+        return { source: added, rows: status.rows, matched: status.matched, unmatched: status.unmatched.slice(0, 50), columns: status.columns };
+      }
+      case "list_data_sources": {
+        const { api } = await target(p);
+        return { sources: getDataSources(api).map((s) => ({ ...s, status: sourceStatus(api, s.id) ?? null })) };
+      }
+      case "refresh_data": {
+        const { api } = await target(p);
+        const id = typeof p.id === "string" ? p.id : undefined;
+        if (id && !getDataSources(api).some((s) => s.id === id)) throw new Error(`no data source "${id}"`);
+        return { refreshed: await refreshAll(api, id) };
+      }
+      case "remove_data_source": {
+        const { api } = await target(p);
+        const id = String(p.id ?? "");
+        const sources = getDataSources(api);
+        if (!sources.some((s) => s.id === id)) throw new Error(`no data source "${id}" (sources: ${sources.map((s) => s.id).join(", ") || "none"})`);
+        setDataSources(api, sources.filter((s) => s.id !== id));
+        return { removed: id };
+      }
+      case "list_rules": {
+        const { api } = await target(p);
+        const scene = api.getSceneElements();
+        return { rules: getRules(api).map((r) => ({ ...r, matches: matchCount(scene, r) })) };
+      }
+      case "set_rules": {
+        const { api } = await target(p);
+        if (!Array.isArray(p.rules)) throw new Error("rules must be a list");
+        const rules = normalizeRules(p.rules);
+        if (rules.length !== p.rules.length) throw new Error(`${p.rules.length - rules.length} rule(s) are invalid: each needs when: [{key, op (= != > < >= <= contains empty notEmpty), value}]`);
+        setRules(api, rules);
+        const scene = api.getSceneElements();
+        return { rules: rules.map((r) => ({ id: r.id, name: r.name, matches: matchCount(scene, r) })) };
+      }
+      case "delete_rule": {
+        const { api } = await target(p);
+        const id = String(p.id ?? "");
+        const rules = getRules(api);
+        if (!rules.some((r) => r.id === id)) throw new Error(`no rule "${id}" (rules: ${rules.map((r) => r.id).join(", ") || "none"})`);
+        setRules(api, rules.filter((r) => r.id !== id));
+        return { deleted: id };
+      }
       case "pin": {
         const { api } = await target(p);
         const scene = api.getSceneElements() as El[];
@@ -1288,10 +1379,38 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
             spec = { ...spec, x: b.x, y: b.y };
           }
         }
+        // adopt: loose shapes (the code pane's "Make diagram from selection") become this diagram in place:
+        // their ids are the spec's node ids, so the rebuild replaces them and keeps their positions.
+        let keep = p.keepPositions === true;
+        if (!old && Array.isArray(p.adopt) && p.adopt.length) {
+          const ids = strArray(p.adopt, "adopt");
+          const scene = api.getSceneElements() as El[];
+          const unit = new Set(withGroupsAndLabels(ids, scene).map((e) => e.id));
+          const arrows = scene.filter((e) => e.type === "arrow" && unit.has((e as El & { startBinding?: { elementId: string } | null }).startBinding?.elementId ?? "") && unit.has((e as El & { endBinding?: { elementId: string } | null }).endBinding?.elementId ?? ""));
+          for (const a of withGroupsAndLabels(arrows.map((a) => a.id), scene)) unit.add(a.id);
+          const elements = scene.filter((e) => unit.has(e.id));
+          if (!elements.length) throw new Error("adopt: none of those elements exist");
+          const b = boundsOf(elements);
+          old = { id: `dgm-${randomId()}`, elements };
+          spec = { ...spec, x: spec.x ?? b.x, y: spec.y ?? b.y };
+          keep = true;
+        }
         if (p.renameOnClash) spec = uniquifySpec(spec, new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id)));
-        return buildAndCommit(api, spec, (p.items ?? {}) as Record<string, LibraryItem | null>, p.zoom !== false, old);
+        return buildAndCommit(api, spec, (p.items ?? {}) as Record<string, LibraryItem | null>, p.zoom !== false, old, keep);
       }
 
+      case "get_diagram_code": {
+        // The diagram as code (item 14), with the hand edits made on the canvas read back.
+        const { api } = await target(p);
+        const all = diagramsIn(api.getSceneElements());
+        const id = typeof p.diagram === "string" ? p.diagram : all.size === 1 ? [...all.keys()][0] : null;
+        if (!id) throw new Error(all.size ? `give the diagram id (${[...all.keys()].join(", ")})` : "this drawing has no diagram built by build_diagram (build one, or use set_diagram_code)");
+        const d = all.get(id);
+        if (!d?.spec) throw new Error(`no diagram "${id}" with a stored spec`);
+        const spec = specFromScene(api.getSceneElements() as never, d.spec, id);
+        const format = p.format === "mermaid" ? "mermaid" : "yaml";
+        return { diagram: id, format, code: format === "mermaid" ? specToMermaid(spec) : specToYaml(spec) };
+      }
       case "get_diagram_spec": {
         const { api } = await target(p);
         const all = diagramsIn(api.getSceneElements());
@@ -1403,7 +1522,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     }
   }
 
-  async function buildAndCommit(api: ExcalidrawImperativeAPI, spec: DiagramSpec, items: Record<string, LibraryItem | null>, zoom: boolean, replace: { id: string; elements: El[] } | null = null) {
+  async function buildAndCommit(api: ExcalidrawImperativeAPI, spec: DiagramSpec, items: Record<string, LibraryItem | null>, zoom: boolean, replace: { id: string; elements: El[] } | null = null, keepPositions = false) {
     const gone = new Set(replace?.elements.map((e) => e.id) ?? []);
     // The replaced diagram's ids are free again (deleted elements keep their ids, so they are left out entirely).
     const scene = api.getSceneElementsIncludingDeleted().filter((e) => !gone.has(e.id));
@@ -1419,6 +1538,14 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         b.added = keepPinnedPlaces(b.added, oldPinned, api.getAppState());
         (b.result as Record<string, unknown>).kept = [...oldPinned.keys()].filter((id) => b.added.some((e) => e.id === id));
       }
+    }
+    // keepPositions (re-import, code pane): nodes and zones that were there before go back to where the
+    // user left them (zones with their contents first); new ones keep the layout's place; zones grow to fit.
+    if (replace && keepPositions) {
+      const specIds = new Set([...spec.nodes.map((n) => n.id), ...(spec.zones ?? []).map((z) => z.id)]);
+      const was = new Map(replace.elements.filter((e) => specIds.has(e.id) && !oldPinned.has(e.id)).map((e) => [e.id, e]));
+      b.added = fitZonesToContents(keepPinnedPlaces(b.added, was, api.getAppState()));
+      (b.result as Record<string, unknown>).keptPositions = [...was.keys()].filter((id) => b.added.some((e) => e.id === id)).length;
     }
     if (replace) commitReplace(api, replace.elements, b.added);
     else commit(api, [], b.added);

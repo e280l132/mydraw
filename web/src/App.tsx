@@ -54,7 +54,19 @@ import { DEFAULT_PAGE_VIEW } from "../../shared/canvasGuides";
 import { Minimap } from "./Minimap";
 import { Rulers } from "./Rulers";
 import { ScaleDialog } from "./ScaleDialog";
+import { RulesDialog } from "./RulesDialog";
+import { DataSourcesDialog } from "./DataSourcesDialog";
 import { armDimension, measureSelection, selectionMeasure, syncDimensions } from "./dimensionOps";
+import { onPipelineChange, registerStage, stageIds, unregisterStage } from "./elementPipeline";
+import { deselectHidden, repaint } from "./pipelineSync";
+import { addPlaceholderToLabels, showTemplateWhileEditing, syncPlaceholders } from "./placeholderSync";
+import { syncRules } from "./rulesSync";
+import { addBadgeToNodes, clearBadges } from "./badgeOps";
+import { setBadgeStencils } from "./badgeRender";
+import { findStencil, libraryFileUrl } from "../../shared/library";
+import { DATA_STATUS_EVENT, failedSource, registerDataLinks } from "./dataLinkSync";
+import { diagramsIn } from "./agent/diagram";
+import { idSetStage } from "../../shared/pipeline";
 import { setGuides } from "./drawingMeta";
 import { LayoutSection } from "./LayoutSection";
 import { sc } from "../../shared/shortcuts";
@@ -72,6 +84,7 @@ import { DEFAULT_QUICK_CONNECT } from "../../shared/quickBindings";
 import { VersionHistoryDialog } from "./VersionHistoryDialog";
 import { PresentationMode } from "./PresentationMode";
 import { LintPanel } from "./LintPanel";
+import { CodePane } from "./CodePane";
 import { PropertyTip } from "./PropertyTip";
 import { QuickConnect } from "./QuickConnect";
 import { StyleBrush } from "./StyleBrush";
@@ -81,7 +94,7 @@ import { fileLink } from "../../shared/links";
 import { selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
-import { addDrawingColor, forkHistory, getMeta, setMeta } from "./drawingMeta";
+import { addDrawingColor, DATA_EVENT, forkHistory, getMeta, RULES_EVENT, setMeta } from "./drawingMeta";
 import type { DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
@@ -292,6 +305,26 @@ export function App() {
   const [styleEditing, setStyleEditing] = useState<El | null>(null);
   const [replacing, setReplacing] = useState(false);
   const [scaleOpen, setScaleOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [dataOpen, setDataOpen] = useState(false);
+  // Live data (item 12): the tabs whose data sources failed, shown as ⚠ on the tab.
+  const [dataErrors, setDataErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const on = () => {
+      const next: Record<string, string> = {};
+      for (const [id, a] of apis.current) {
+        const bad = failedSource(a);
+        if (bad) next[id] = bad;
+      }
+      setDataErrors((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+    };
+    window.addEventListener(DATA_STATUS_EVENT, on);
+    window.addEventListener(DATA_EVENT, on);
+    return () => {
+      window.removeEventListener(DATA_STATUS_EVENT, on);
+      window.removeEventListener(DATA_EVENT, on);
+    };
+  }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [fontsOpen, setFontsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -346,6 +379,13 @@ export function App() {
       return !v;
     });
   }, []);
+  const [codeOpen, setCodeOpen] = useState(() => localStorage.getItem("mydraw.codePane") === "1");
+  const toggleCodePane = useCallback(() => {
+    setCodeOpen((v) => {
+      localStorage.setItem("mydraw.codePane", v ? "0" : "1");
+      return !v;
+    });
+  }, []);
   const [minimapOpen, setMinimapOpen] = useState(() => localStorage.getItem("mydraw.minimap") === "1");
   const toggleMinimap = useCallback(() => {
     setMinimapOpen((v) => {
@@ -354,8 +394,8 @@ export function App() {
     });
   }, []);
   const menuPanels = useMemo<MenuPanels>(
-    () => ({ stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned, minimap: minimapOpen }),
-    [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen],
+    () => ({ stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned, minimap: minimapOpen, code: codeOpen }),
+    [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen, codeOpen],
   );
   const [addLabels, setAddLabels] = useState(() => localStorage.getItem("mydraw.addLabels") !== "0");
   const [saveSelection, setSaveSelection] = useState<(StencilContent & { suggestedName: string }) | null>(null);
@@ -390,6 +430,7 @@ export function App() {
   const activeRef = useRef("");
   const settingsRef = useRef<Settings | null>(null);
   const apis = useRef(new Map<string, ExcalidrawImperativeAPI>());
+  const dataLinks = useRef(new Map<string, () => void>());
   const baselines = useRef(new Map<string, string>());
   const timers = useRef(new Map<string, { autosave?: number; recovery?: number }>());
   const saveChains = useRef(new Map<string, Promise<boolean>>());
@@ -547,6 +588,9 @@ export function App() {
     apis.current.set(id, api);
     const meta = getTab(id)?.meta;
     if (meta) setMeta(api, meta);
+    // Live data sources (item 12): relative paths resolve from the tab's file.
+    dataLinks.current.get(id)?.();
+    dataLinks.current.set(id, registerDataLinks(api, () => tabsRef.current.find((t) => t.id === id)?.filePath ?? null));
     if (id === activeRef.current) setPalette([...getMeta(api).palette]);
   }, []);
 
@@ -564,6 +608,10 @@ export function App() {
         if (!pt) patternTrackers.current.set(id, (pt = newPatternTracker()));
         pinPatterns(zoneApi, pt, elements);
         syncDimensions(zoneApi, elements, appState);
+        deselectHidden(zoneApi, elements, appState);
+        syncPlaceholders(zoneApi, elements, appState);
+        syncRules(zoneApi, elements, appState.cursorButton === "down");
+        showTemplateWhileEditing(id, elements, appState);
       }
       if (id === activeRef.current) {
         const sel = appState.viewModeEnabled ? NO_ICONS : iconSelection(elements, appState, files);
@@ -1102,6 +1150,8 @@ export function App() {
       const replace =
         active && !active.keep && !active.filePath && !active.dirty && activeApi && activeApi.getSceneElements().length === 0;
       if (replace) {
+        dataLinks.current.get(active.id)?.();
+        dataLinks.current.delete(active.id);
         apis.current.delete(active.id);
         baselines.current.delete(active.id);
         clearTimers(active.id);
@@ -1226,6 +1276,8 @@ export function App() {
       const tab = getTab(id);
       if (!tab) return;
       clearTimers(id);
+      dataLinks.current.get(id)?.();
+      dataLinks.current.delete(id);
       apis.current.delete(id);
       baselines.current.delete(id);
       saveChains.current.delete(id);
@@ -1362,11 +1414,52 @@ export function App() {
           return togglePinPanel();
         case "toggleMinimap":
           return toggleMinimap();
+        case "toggleCodePane":
+          return toggleCodePane();
         case "togglePageView": {
           const s = settingsRef.current;
           if (s) void bridge.updateSettings({ pageView: { ...s.pageView, enabled: !s.pageView.enabled } });
           return;
         }
+        case "addBadge": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const n = addBadgeToNodes(api, { kind: cmd.kind, key: cmd.key });
+          showToast(n ? `Badge "${cmd.key}" on ${n} shape${n === 1 ? "" : "s"}` : `No shapes with a "${cmd.key}" property (select shapes to add it anyway)`, !n);
+          return;
+        }
+        case "clearBadges": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const n = clearBadges(api);
+          showToast(n ? `Badges removed from ${n} shape${n === 1 ? "" : "s"}` : "No badges to remove");
+          return;
+        }
+        case "refreshInfra": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          // The imported diagram: the one the selection belongs to, else the only one with an origin.
+          const all = [...diagramsIn(api.getSceneElements() as never)].filter(([, d]) => d.spec?.origin);
+          const sel = api.getAppState().selectedElementIds;
+          const hit = all.find(([, d]) => d.elements.some((e) => sel[e.id])) ?? (all.length === 1 ? all[0] : null);
+          if (!hit) return showToast(all.length ? "Select a shape of the imported diagram to refresh" : "No diagram here was imported from infrastructure (Import… → Infrastructure)", true);
+          showToast(`Reading ${hit[1].spec!.origin!.source} again…`);
+          bridge
+            .importInfra({ refresh: hit[0], drawing: activeRef.current })
+            .then((r) => {
+              const removed = (r.removed as string[] | undefined)?.length ?? 0;
+              const added = (r.added as string[] | undefined)?.length ?? 0;
+              showToast(`Refreshed from ${r.source}: ${added} new, ${removed} removed (greyed out)`);
+            })
+            .catch((e: Error) => showToast(`Refresh failed: ${e.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, "")}`, true));
+          return;
+        }
+        case "dataSources":
+          if (apis.current.get(activeRef.current)) setDataOpen(true);
+          return;
+        case "conditionalFormatting":
+          if (apis.current.get(activeRef.current)) setRulesOpen(true);
+          return;
         case "drawingScale":
           if (apis.current.get(activeRef.current)) setScaleOpen(true);
           return;
@@ -1428,6 +1521,13 @@ export function App() {
             (e) =>
               showToast(e instanceof Error && /nothing to lay out/.test(e.message) ? "Nothing to lay out: select at least two shapes, icons or groups (or a zone), or none for the whole drawing." : `Layout failed: ${e instanceof Error ? e.message : String(e)}`, true),
           );
+          return;
+        }
+        case "labelProperty": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const r = addPlaceholderToLabels(api, cmd.key);
+          showToast(r.changed ? `Labels show %${cmd.key}%: ${r.changed} shape${r.changed === 1 ? "" : "s"}` : `No shapes with ${cmd.key} (select shapes to add it anyway)`, !r.changed);
           return;
         }
         case "togglePin": {
@@ -1701,6 +1801,13 @@ export function App() {
         void onCommand({ type: "togglePin" });
         return;
       }
+      if (e.altKey && !e.shiftKey && e.code === "KeyE") {
+        // ⌥⌘E: diagram-as-code pane.
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "toggleCodePane" });
+        return;
+      }
       if (e.altKey && e.shiftKey && e.code === "KeyO") {
         // ⇧⌥⌘O: minimap.
         e.preventDefault();
@@ -1837,6 +1944,41 @@ export function App() {
     return bridge.onAgentCommand(run);
   }, [newTab, openFiles, patchTab, save, setActive]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Element pipeline: a stage changed -> every drawing re-renders and drops hidden ids from its selection.
+  useEffect(
+    () =>
+      onPipelineChange(() => {
+        for (const a of apis.current.values()) {
+          repaint(a);
+          deselectHidden(a, a.getSceneElements(), a.getAppState());
+        }
+      }),
+    [],
+  );
+
+  // Stencil icon badges (item 11) find their pictures in the library.
+  useEffect(() => {
+    const items = libraryIndex?.items ?? [];
+    setBadgeStencils(
+      items.length
+        ? (ref) => {
+            const item = findStencil(items, ref, true);
+            return item?.file ? libraryFileUrl(item.file) : null;
+          }
+        : null,
+    );
+  }, [libraryIndex]);
+
+  // Conditional formatting: a drawing's rules changed -> apply them now.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const api = (e as CustomEvent<ExcalidrawImperativeAPI | undefined>).detail;
+      for (const a of api ? [api] : apis.current.values()) syncRules(a, a.getSceneElements());
+    };
+    window.addEventListener(RULES_EVENT, on);
+    return () => window.removeEventListener(RULES_EVENT, on);
+  }, []);
+
   // ---------- test hook (only when launched by the smoke test) ----------
 
   useEffect(() => {
@@ -1859,6 +2001,37 @@ export function App() {
       canvasStatus: () => canvasStatusByTab.get(activeRef.current)?.() ?? null,
       /** Counters of the exact-colour image patches (web/src/darkImages.ts). */
       darkImageStats: () => darkImageStats(),
+      /** Element pipeline (web/src/elementPipeline.ts): a test skip stage for `ids` (null removes it). */
+      pipelineSkip: (ids: string[] | null) => {
+        if (!ids) return unregisterStage("test-skip");
+        registerStage(idSetStage("test-skip", ids, api().getSceneElements()));
+      },
+      /** A test `after` stage: a 6 px square at each element's top-left (canvas) / a marked rect (SVG). */
+      pipelineAfter: (on: boolean) => {
+        if (!on) return unregisterStage("test-after");
+        type Box = { x: number; y: number };
+        registerStage({
+          id: "test-after",
+          after: {
+            canvas: (el, info) => {
+              const b = el as unknown as Box;
+              info.ctx.fillStyle = "#ff00ff";
+              info.ctx.fillRect(b.x + info.scrollX, b.y + info.scrollY, 6, 6);
+            },
+            svg: (el, info) => {
+              const b = el as unknown as Box;
+              const r = info.root.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "rect");
+              r.setAttribute("data-md-after", el.id);
+              r.setAttribute("x", `${b.x + info.offsetX}`);
+              r.setAttribute("y", `${b.y + info.offsetY}`);
+              r.setAttribute("width", "6");
+              r.setAttribute("height", "6");
+              info.root.appendChild(r);
+            },
+          },
+        });
+      },
+      pipelineStats: () => ({ ...globalThis.__mydrawPipelineStats!, stages: stageIds() }),
       /** Extra fonts (web/src/fontRegistry.tsx): status and the registered list. */
       fonts: () => ({
         status: fontStatus(),
@@ -2039,6 +2212,11 @@ export function App() {
         askOpen={askOpen}
         askBusy={askStatus === "starting" || askStatus === "running"}
         onAsk={() => void onCommand({ type: "askClaude" })}
+        dataErrors={dataErrors}
+        onDataWarning={(id) => {
+          setActive(id);
+          setDataOpen(true);
+        }}
       />
       <UpdateBanner toast={showToast} />
       <div className="md-main">
@@ -2094,6 +2272,7 @@ export function App() {
         />
       )}
       {lintOpen && <LintPanel api={activeApi} onClose={toggleLint} />}
+      {codeOpen && activeApi && <CodePane key={`code-${activeId}`} api={activeApi} tabId={activeId} onClose={toggleCodePane} onToast={showToast} />}
       {panelOpen && (
         <StencilPanel
           index={libraryIndex}
@@ -2154,7 +2333,7 @@ export function App() {
           quick={settings?.quickConnect ?? DEFAULT_QUICK_CONNECT}
           insertSketch={insertSketch}
           captionPrefs={settings}
-          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen}
+          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen || rulesOpen || dataOpen}
           onToast={showToast}
           onOpenSettings={() => setShortcutsOpen(true)}
         />
@@ -2178,7 +2357,7 @@ export function App() {
           key={`tip-${activeId}`}
           tabId={activeId}
           getApi={getActiveApi}
-          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen}
+          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen || rulesOpen || dataOpen}
         />
       )}
       {presenting && activeApi && <PresentationMode key={activeId} api={activeApi} darkMode={theme === "dark"} onClose={() => setPresenting(false)} />}
@@ -2220,6 +2399,8 @@ export function App() {
       )}
       {importOpen && activeApi && <ImportDialog onClose={() => setImportOpen(false)} onDone={showToast} />}
       {scaleOpen && activeApi && <ScaleDialog api={activeApi} onClose={() => setScaleOpen(false)} onDone={showToast} />}
+      {rulesOpen && activeApi && <RulesDialog key={`rules-${activeId}`} api={activeApi} onClose={() => setRulesOpen(false)} />}
+      {dataOpen && activeApi && <DataSourcesDialog key={`data-${activeId}`} api={activeApi} onClose={() => setDataOpen(false)} onToast={showToast} />}
       {replacing && activeApi && (
         <ReplaceDialog api={activeApi} library={libraryIndex} sketch={insertSketch} captionPrefs={settings ?? null} onClose={() => setReplacing(false)} onDone={showToast} />
       )}

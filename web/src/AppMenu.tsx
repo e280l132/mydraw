@@ -157,6 +157,7 @@ export interface MenuPanels {
   lint: boolean;
   pinned: boolean;
   minimap: boolean;
+  code: boolean;
 }
 
 interface Props {
@@ -228,6 +229,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <CheckItem checked={panels.pages} shortcut={sc("pages")} onToggle={run({ type: "togglePages" })}>
           Pages panel
         </CheckItem>
+        <CheckItem checked={panels.code} shortcut={sc("codePane")} onToggle={run({ type: "toggleCodePane" })}>
+          Diagram as code
+        </CheckItem>
         <CheckItem checked={panels.minimap} shortcut={sc("minimap")} onToggle={run({ type: "toggleMinimap" })}>
           Minimap
         </CheckItem>
@@ -283,6 +287,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "polishWithClaude" })}>Polish with Claude</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "snapToGrid" })}>Snap selection to grid</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "conditionalFormatting" })}>Conditional formatting…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "dataSources" })}>Data sources…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "refreshInfra" })}>Refresh imported infrastructure</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "saveStencil" })}>Save selection as stencil…</MainMenu.Item>
       </Section>

@@ -1,8 +1,12 @@
 import "./assetPath";
 // Installs the text outline draw hooks the patched Excalidraw renderers call (before any render).
 import "./textOutline";
-// Installs the shadow hooks the patched renderElement / renderElementToSvg call.
+// Installs the element pipeline the patched renderElement / renderElementToSvg and hit tests call.
+import "./elementPipeline";
+// Registers shadows (and gradients) as the pipeline's outermost wrap stage.
 import "./shadowRender";
+// Registers data badges (shared/badges.ts) as an `after` stage of the pipeline.
+import "./badgeRender";
 // Installs the dash-pattern hook (extra stroke styles) Excalidraw's patched generator options call.
 import "./dashRender";
 // Installs the fill-pattern hook (hatch line width / spacing apart from the stroke width).

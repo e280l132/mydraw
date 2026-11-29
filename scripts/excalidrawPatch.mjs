@@ -59,15 +59,16 @@ export function patchTextOutline(code) {
   return out;
 }
 
-// ---------- shadows ----------
-// A shadow (customData.mydrawShadow, web/src/shadowRender.ts) has to wrap the drawing of a whole
-// element, so both per-element renderers delegate to a hook when one is installed and wants the element:
+// ---------- element pipeline (shadows, skip, dim, decorations) ----------
+// Both per-element renderers delegate to the element pipeline (web/src/elementPipeline.ts) when it is
+// installed and wants the element:
 // - canvas `renderElement(element, elementsMap, allElementsMap, rc, context, renderConfig, appState)`
-//   (static scene AND exportToCanvas): `globalThis.__mydrawShadowRender.run(renderElement, args)`.
+//   (static scene AND exportToCanvas): `globalThis.__mydrawRender.run(renderElement, args)`.
 // - SVG `renderElementToSvg(element, elementsMap, rsvg, svgRoot, files, offsetX, offsetY, renderConfig)`
-//   (exportToSvg: SVG, HTML, PDF): `globalThis.__mydrawSvgShadow.run(renderElementToSvg, args)`.
-// The hook calls the function again (its `wants` is false while it runs), so the original body still
-// does all the drawing. Anchored on the first statement of each body. See EXCALIDRAW-UPGRADE.md ("Shadows").
+//   (exportToSvg: SVG, HTML, PDF): `globalThis.__mydrawSvgRender.run(renderElementToSvg, args)`.
+// The pipeline calls the function again (its `wants` is false while it runs), so the original body
+// still does all the drawing; or it returns without calling it (a skipped element). Anchored on the
+// first statement of each body. See EXCALIDRAW-UPGRADE.md ("Element pipeline", "Shadows").
 
 // dev:  var renderElement = (element, ..., appState) => {\n const reduceAlphaForSelection = appState.openDialog?.name === "elementLinkSelector" && !appState.selectedElementIds[element.id]
 // prod: Fn=(e,t,n,r,o,i,a)=>{let s=a.openDialog?.name==="elementLinkSelector"&&!a.selectedElementIds[e.id]
@@ -82,17 +83,46 @@ const delegate = (hook, name, params) =>
   `if(globalThis.${hook}?.wants(${params[0]}))return globalThis.${hook}.run(${name},[${params.join(",")}]);`;
 
 /** Returns the patched source, or null unless each renderer is found exactly once. */
-export function patchShadow(code) {
+export function patchRenderers(code) {
   const canvas = [...code.matchAll(RENDER_ELEMENT)];
   const svg = [...code.matchAll(RENDER_SVG)];
   if (canvas.length !== 1 || svg.length !== 1) return null;
   const edits = [
-    { at: canvas[0].index + canvas[0][0].length, text: delegate("__mydrawShadowRender", canvas[0][1], canvas[0].slice(2, 9)) },
-    { at: svg[0].index + svg[0][0].length, text: delegate("__mydrawSvgShadow", svg[0][1], svg[0].slice(2, 10)) },
+    { at: canvas[0].index + canvas[0][0].length, text: delegate("__mydrawRender", canvas[0][1], canvas[0].slice(2, 9)) },
+    { at: svg[0].index + svg[0][0].length, text: delegate("__mydrawSvgRender", svg[0][1], svg[0].slice(2, 10)) },
   ].sort((a, b) => b.at - a.at);
   let out = code;
   for (const e of edits) out = out.slice(0, e.at) + e.text + out.slice(e.at);
   return out;
+}
+
+// ---------- hit filter (element pipeline) ----------
+// Hidden elements (a pipeline `skip` stage) must not be clicked, hovered or marquee-selected. Two spots
+// ask `globalThis.__mydrawHitFilter(el)` (true = ignore):
+// - chunk `getElementsWithinSelection` (marquee): its filter returns `element.locked === false && ...`.
+// - index.js `App.getElementsAtPosition` (getElementAtPosition, hover, double-click, eraser...):
+//   `.filter((el) => this.hitElement(x, y, el))`.
+// dev:  return element.locked === false && element.type !== "selection" && !isBoundToContainer(element)
+// prod: return c.locked===!1&&c.type!=="selection"&&!Ne(c)
+const MARQUEE = /return\s+(\w+)\.locked\s*===\s*(?:false|!1)\s*&&\s*\1\.type\s*!==\s*"selection"/g;
+// dev:  .filter((el) => this.hitElement(x, y, el))
+// prod: .filter(c=>this.hitElement(t,r,c))
+const HIT = /\.filter\(\s*\(?(\w+)\)?\s*=>\s*(?=this\.hitElement\(\w+,\s*\w+,\s*\1\)\))/g;
+
+/** Chunk: returns the patched source, or null unless the marquee filter is found exactly once. */
+export function patchMarqueeFilter(code) {
+  const m = [...code.matchAll(MARQUEE)];
+  if (m.length !== 1) return null;
+  const at = m[0].index + "return".length;
+  return `${code.slice(0, at)} !globalThis.__mydrawHitFilter?.(${m[0][1]})&&${code.slice(at)}`;
+}
+
+/** index.js: returns the patched source, or null unless the hit-test filter is found exactly once. */
+export function patchHitTest(code) {
+  const m = [...code.matchAll(HIT)];
+  if (m.length !== 1) return null;
+  const at = m[0].index + m[0][0].length;
+  return `${code.slice(0, at)}!globalThis.__mydrawHitFilter?.(${m[0][1]})&&${code.slice(at)}`;
 }
 
 // ---------- dash patterns ----------
@@ -134,10 +164,22 @@ export function patchFillPattern(code) {
   return code.slice(0, m[0].index) + text + code.slice(m[0].index + m[0][0].length);
 }
 
-/** Vite plugin: patches the chunk Excalidraw's index imports (build, dev and the dev pre-bundle). */
-export function excalidrawPanelPin(chunkPaths) {
-  const isChunk = (id) => chunkPaths.includes(id.split("?")[0]);
-  const patch = (code, id) => {
+/**
+ * Vite plugin: patches the chunk Excalidraw's index imports and the index itself (build, dev and the dev
+ * pre-bundle).
+ */
+export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
+  const clean = (id) => id.split("?")[0];
+  const isChunk = (id) => chunkPaths.includes(clean(id)) || indexPaths.includes(clean(id));
+  const patch = (code, id) => (indexPaths.includes(clean(id)) ? patchIndex(code, id) : patchChunk(code, id));
+  const patchIndex = (code, id) => {
+    const out = patchHitTest(code);
+    if (out === null) {
+      throw new Error(`mydraw: Excalidraw's getElementsAtPosition hit filter not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Element pipeline").`);
+    }
+    return out;
+  };
+  const patchChunk = (code, id) => {
     const pinned = patchPanelPin(code);
     if (pinned === null) {
       throw new Error(`mydraw: showSelectedShapeActions not found in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pin style panel").`);
@@ -146,9 +188,13 @@ export function excalidrawPanelPin(chunkPaths) {
     if (outlined === null) {
       throw new Error(`mydraw: Excalidraw's text renderers not found in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Text outline").`);
     }
-    const shadowed = patchShadow(outlined);
+    const rendered = patchRenderers(outlined);
+    if (rendered === null) {
+      throw new Error(`mydraw: Excalidraw's renderElement / renderElementToSvg not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Element pipeline").`);
+    }
+    const shadowed = patchMarqueeFilter(rendered);
     if (shadowed === null) {
-      throw new Error(`mydraw: Excalidraw's renderElement / renderElementToSvg not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Shadows").`);
+      throw new Error(`mydraw: Excalidraw's getElementsWithinSelection filter not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Element pipeline").`);
     }
     const dashed = patchDash(shadowed);
     if (dashed === null) {

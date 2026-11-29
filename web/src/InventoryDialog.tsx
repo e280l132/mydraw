@@ -1,6 +1,7 @@
 // Inventory table (⌥⌘T): every node of the drawing in an editable grid. Sort by clicking a header,
 // filter with the search box; edits go straight to the diagram (name -> label, the rest -> the
 // node's properties). "Export CSV…" hands over to the export dialog.
+import { linkedKeys } from "./dataLinkSync";
 import { useEffect, useMemo, useReducer, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { PropertyKey } from "../../shared/properties";
@@ -42,6 +43,8 @@ export function InventoryDialog({ api, onExportCsv, onClose }: Props) {
   }, [api]);
 
   const all = readInventory(api);
+  // Live data (item 12): which properties a data source sets (read-only here too) and its name.
+  const linked = new Map(api.getSceneElements().map((e) => [e.id, linkedKeys(e)]));
   const rows = useMemo(() => {
     const filtered = filterRows(all, filter);
     return sort ? sortRows(filtered, sort.key, sort.dir) : filtered;
@@ -95,6 +98,7 @@ export function InventoryDialog({ api, onExportCsv, onClose }: Props) {
                   </th>
                 ))}
                 <th>Other</th>
+                <th>Live data</th>
               </tr>
             </thead>
             <tbody>
@@ -102,7 +106,9 @@ export function InventoryDialog({ api, onExportCsv, onClose }: Props) {
                 const cell = (key: "name" | PropertyKey, wide?: boolean) => (
                   <td key={key}>
                     <input
-                      className={`md-inv-cell${wide ? " wide" : ""}`}
+                      readOnly={!!linked.get(r.id)?.get(key)}
+                      title={linked.get(r.id)?.get(key) ? `From ${linked.get(r.id)!.get(key)} (live data)` : undefined}
+                      className={`md-inv-cell${wide ? " wide" : ""}${linked.get(r.id)?.get(key) ? " linked" : ""}`}
                       data-row={r.id}
                       data-col={key}
                       aria-label={`${key} of ${r.name || "node"}`}
@@ -133,6 +139,7 @@ export function InventoryDialog({ api, onExportCsv, onClose }: Props) {
                     <td className="md-inv-ro">{r.zone}</td>
                     {EDITABLE.slice(1).map((c) => cell(c.key, c.wide))}
                     <td className="md-inv-ro">{Object.entries(r.extra).map(([k, v]) => `${k}: ${v}`).join("; ")}</td>
+                    <td className="md-inv-ro md-inv-source">{[...new Set(linked.get(r.id)?.values() ?? [])].join(", ")}</td>
                   </tr>
                 );
               })}

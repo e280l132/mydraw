@@ -18,6 +18,7 @@ export const SHORTCUTS = {
   paletteAlways: "⇧⌘P",
   pages: "⌥⌘P",
   minimap: "⇧⌥⌘O",
+  codePane: "⌥⌘E",
   lint: "⌥⌘L",
   grid: "⌘'",
   present: "⌥⌘↵",

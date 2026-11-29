@@ -4,6 +4,23 @@ import type { DrawingScale } from "../../shared/scale";
 import { normalizeGuides, type Guide } from "../../shared/canvasGuides";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { addToPalette, emptyMeta, newHistoryId, type DrawingMeta } from "../../shared/drawingMeta";
+import { normalizeRules, type Rule } from "../../shared/rules";
+import { normalizeSources, type DataSource } from "../../shared/dataLink";
+
+/** Fired when a drawing's data sources change (detail: its API): links are restarted. */
+export const DATA_EVENT = "mydraw-data-sources";
+
+export function getDataSources(api: ExcalidrawImperativeAPI): DataSource[] {
+  return getMeta(api).dataSources ?? [];
+}
+
+/** Replace a drawing's data sources (normalized; saved with the next save). */
+export function setDataSources(api: ExcalidrawImperativeAPI, sources: unknown): DataSource[] {
+  const list = normalizeSources(sources);
+  getMeta(api).dataSources = list;
+  window.dispatchEvent(new CustomEvent(DATA_EVENT, { detail: api }));
+  return list;
+}
 
 const metas = new WeakMap<ExcalidrawImperativeAPI, DrawingMeta>();
 
@@ -17,8 +34,26 @@ export function getMeta(api: ExcalidrawImperativeAPI): DrawingMeta {
 }
 
 export function setMeta(api: ExcalidrawImperativeAPI, meta: DrawingMeta): void {
-  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null });
+  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])] });
+  window.dispatchEvent(new CustomEvent(DATA_EVENT, { detail: api }));
   window.dispatchEvent(new CustomEvent(GUIDES_EVENT));
+  window.dispatchEvent(new CustomEvent(RULES_EVENT));
+}
+
+/** Fired when a drawing's rules change (App re-applies them; the rules dialog re-reads them). */
+export const RULES_EVENT = "mydraw-rules";
+
+/** The drawing's conditional formatting rules (shared/rules.ts). */
+export function getRules(api: ExcalidrawImperativeAPI): Rule[] {
+  return getMeta(api).rules ?? [];
+}
+
+/** Replace the drawing's rules (normalized; saved with the next save) and re-apply them. */
+export function setRules(api: ExcalidrawImperativeAPI, rules: unknown): Rule[] {
+  const list = normalizeRules(rules);
+  getMeta(api).rules = list;
+  window.dispatchEvent(new CustomEvent(RULES_EVENT, { detail: api }));
+  return list;
 }
 
 /** Fired when a drawing's guides change (the canvas hook repaints, the rulers re-read them). */

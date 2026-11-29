@@ -7,6 +7,7 @@ import { CaptureUpdateAction, newElementWith, viewportCoordsToSceneCoords } from
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { UNLOCKED_KEY, zonesToRelock, zoneTitleAt, type ZoneEditEl } from "../../shared/zoneEdit";
+import { visibleElements } from "./elementPipeline";
 
 type El = ExcalidrawElement;
 
@@ -22,7 +23,7 @@ export function isOverZoneTitle(api: ExcalidrawImperativeAPI, e: PointerEvent): 
   const st = api.getAppState();
   if (st.activeTool.type !== "selection" || st.viewModeEnabled) return false;
   const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, st);
-  return !!zoneTitleAt(api.getSceneElements() as unknown as ZoneEditEl[], x, y);
+  return !!zoneTitleAt(visibleElements(api.getSceneElements()) as unknown as ZoneEditEl[], x, y);
 }
 
 /**
@@ -35,7 +36,7 @@ export function zoneTitleClick(api: ExcalidrawImperativeAPI, e: PointerEvent): b
   if (st.activeTool.type !== "selection" || st.viewModeEnabled || st.editingTextElement) return false;
   const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, st);
   const elements = api.getSceneElements();
-  const hit = zoneTitleAt(elements as unknown as ZoneEditEl[], x, y);
+  const hit = zoneTitleAt(visibleElements(elements) as unknown as ZoneEditEl[], x, y);
   if (!hit) return false;
   const ids = new Set([hit.zone.id, hit.title.id]);
   const next = api.getSceneElementsIncludingDeleted().map((el) => (ids.has(el.id) ? setLocked(el, false) : el));

@@ -33,6 +33,10 @@ export function armDimension(api: ExcalidrawImperativeAPI): void {
   armed.add(api);
   known.set(api, new Set(api.getSceneElements().map((e) => e.id)));
   api.setActiveTool({ type: "arrow" });
+  // Run from the palette, its closing (focus back to the canvas) could reset the tool: set it again.
+  requestAnimationFrame(() => {
+    if (armed.has(api) && api.getAppState().activeTool.type !== "arrow") api.setActiveTool({ type: "arrow" });
+  });
 }
 
 /**

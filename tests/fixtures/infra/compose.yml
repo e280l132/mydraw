@@ -1,0 +1,26 @@
+services:
+  web:
+    image: nginx:1.27
+    ports: ["8080:80"]
+    networks: [front, back]
+    depends_on: [api]
+  api:
+    image: ghcr.io/acme/api:2
+    networks: [back]
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+  db:
+    image: postgres:16
+    networks: [back]
+    volumes: [dbdata:/var/lib/postgresql/data]
+  cache:
+    image: redis:7
+    networks: [back]
+networks:
+  front: {}
+  back: {}
+volumes:
+  dbdata: {}

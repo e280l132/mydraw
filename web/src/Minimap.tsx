@@ -8,6 +8,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { Box } from "../../shared/geometry";
 import { fromMap, mapFit, sceneBox, scrollFor, toMap, zoomAround, type View } from "../../shared/minimap";
+import { visibleElements } from "./elementPipeline";
 
 interface Props {
   getApi(): ExcalidrawImperativeAPI | undefined;
@@ -46,7 +47,7 @@ export function Minimap({ getApi, onClose }: Props) {
     const check = () => {
       const api = getApi();
       if (!api) return;
-      const els = api.getSceneElements().filter((e) => !e.isDeleted);
+      const els = visibleElements(api.getSceneElements().filter((e) => !e.isDeleted));
       const st = api.getAppState();
       const k = `${hashElementsVersion(els as readonly ExcalidrawElement[])}:${els.length}:${st.viewBackgroundColor}:${st.theme}`;
       if (k === key) return;

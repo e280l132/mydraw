@@ -1,5 +1,6 @@
 import { MIME_TYPES, exportToBlob, exportToCanvas, exportToSvg, serializeLibraryAsJSON } from "@excalidraw/excalidraw";
 import { customFonts } from "./fontRegistry";
+import { visibleElements } from "./elementPipeline";
 import type { ExcalidrawElement, ExcalidrawFrameLikeElement, NonDeleted } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { isPagedFormat } from "../../shared/agent";
@@ -91,6 +92,12 @@ export function listFrames(api: ExcalidrawImperativeAPI): FrameInfo[] {
 }
 
 /** Find a frame by id, exact name or case-insensitive name. */
+/** Frames an export can show: not hidden by the element pipeline (`all` = the visible elements). */
+function shownFrames(api: ExcalidrawImperativeAPI, all: readonly Live[]): FrameInfo[] {
+  const ids = new Set(all.map((e) => e.id));
+  return listFrames(api).filter((f) => ids.has(f.id));
+}
+
 export function findFrame(api: ExcalidrawImperativeAPI, ref: string): FrameInfo {
   const frames = listFrames(api);
   const hit =
@@ -121,7 +128,7 @@ export function exportElements(
   ids?: ReadonlySet<string>,
   frameId?: string,
 ): Live[] {
-  const all = api.getSceneElements() as Live[];
+  const all = visibleElements(api.getSceneElements() as Live[]);
   if (scope === "frame") return frameElements(all, findFrame(api, frameId ?? "").id).elements;
   if ((scope === "all" || scope === "frames") && !ids) return all;
   const selected: Record<string, boolean> = ids
@@ -211,7 +218,7 @@ export async function renderExport(
   previewMaxSize?: number,
   ids?: ReadonlySet<string>,
 ): Promise<RenderedExport> {
-  const all = api.getSceneElements() as Live[];
+  const all = visibleElements(api.getSceneElements() as Live[]);
   if (isPagedFormat(opts.format) || opts.scope === "frames") {
     const pages = exportPages(api, opts, ids);
     // Previews (and non-paged formats asked for "frames" here) show the first page.
@@ -231,9 +238,9 @@ export interface ExportPage {
 
 /** The pages of a paged export: one per frame for scope "frames" (empty frames skipped), else one. */
 export function exportPages(api: ExcalidrawImperativeAPI, opts: ExportOptions, ids?: ReadonlySet<string>): ExportPage[] {
-  const all = api.getSceneElements() as Live[];
+  const all = visibleElements(api.getSceneElements() as Live[]);
   if (opts.scope === "frames") {
-    const frames = listFrames(api);
+    const frames = shownFrames(api, all);
     const pages = frames
       .map((f) => ({ name: f.name, ...frameElements(all, f.id) }))
       .filter((p) => p.elements.length >= 2);
@@ -409,9 +416,9 @@ export async function renderFrameExports(
   opts: ExportOptions,
 ): Promise<{ name: string; extension: ExportExtension; data: ArrayBuffer | string }[]> {
   if (isPagedFormat(opts.format)) throw new Error(`${opts.format} puts every frame in one file: use renderExport`);
-  const all = api.getSceneElements() as Live[];
+  const all = visibleElements(api.getSceneElements() as Live[]);
   const out: { name: string; extension: ExportExtension; data: ArrayBuffer | string }[] = [];
-  for (const f of listFrames(api)) {
+  for (const f of shownFrames(api, all)) {
     const { frame, elements } = frameElements(all, f.id);
     if (elements.length < 2 && !TEXT_FORMATS.includes(opts.format)) continue; // an empty frame is not worth a file
     try {

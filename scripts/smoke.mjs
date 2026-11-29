@@ -4286,16 +4286,318 @@ await page.click(".md-scale .md-scale-apply");
 await waitFor(async () => (await dimLabel("dm1")) === "8 m", "a new scale relabels dimension lines");
 // The Dimension line tool: the next arrow drawn becomes one.
 await arrangeRun("dimension line");
+// The palette closes first; the arrow tool must be on before drawing (it once raced the marquee).
+await waitFor(async () => (await t((x) => x.api().getAppState().activeTool.type)) === "arrow", "the Dimension line command picks the arrow tool");
+await sleep(150);
 const dA = await screenOf(300, 700);
 const dB = await screenOf(400, 700);
 await page.mouse.move(dA.x, dA.y);
 await page.mouse.down();
 await page.mouse.move(dB.x, dB.y, { steps: 6 });
 await page.mouse.up();
-await waitFor(async () => (await call("get_scene")).elements.some((e) => e.type === "arrow" && e.dimension && /^(1\.9\d|2(\.0\d)?) m$/.test(e.label ?? "")), "a drawn line became a dimension line of about 2 m");
+try { await waitFor(async () => (await call("get_scene")).elements.some((e) => e.type === "arrow" && e.dimension && /^(1\.9\d|2(\.0\d)?) m$/.test(e.label ?? "")), "a drawn line became a dimension line of about 2 m"); } catch (err) { console.log("DIAG", JSON.stringify((await call("get_scene")).elements.filter((e) => e.type === "arrow")), JSON.stringify(await t((x) => { const st = x.api().getAppState(); return { tool: st.activeTool, sel: st.selectedElementIds, zoom: st.zoom, newEl: !!st.newElement }; })), JSON.stringify([dA, dB])); await page.screenshot({ path: path.join(shots, "diag-dim.png") }); throw err; }
 await call("select", { where: { type: "arrow" } });
 await arrangeRun("measure selected lines");
 await waitFor(async () => /Total length: (9\.9\d|10(\.0\d)?) m/.test((await page.textContent(".md-toast").catch(() => "")) ?? ""), "Measure sums the selected lines in metres");
+
+step("Element pipeline: a skip stage hides an element (not drawn, not clickable, not marquee-selected, deselected, absent from exports); an after stage draws on screen and in SVG; shadows still draw");
+await call("new_drawing", { title: "Pipeline" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "pp_a", x: 300, y: 400, width: 160, height: 100, backgroundColor: "#ff0000", fillStyle: "solid", label: "Hidden A" },
+    { type: "rectangle", id: "pp_b", x: 600, y: 400, width: 160, height: 100, backgroundColor: "#0000ff", fillStyle: "solid", label: "Shown B" },
+  ],
+});
+await call("zoom_to_fit", {});
+await sleep(300);
+const ppRed = (p) => p[0] > 180 && p[1] < 90 && p[2] < 90;
+assert.ok(ppRed((await shadowPx([[320, 420]]))[0]), "before: the red box is drawn");
+const ppSkipped0 = (await t((x) => x.pipelineStats())).skipped;
+await t((x) => x.pipelineSkip(["pp_a"]));
+await waitFor(async () => (await t((x) => x.pipelineStats())).skipped > ppSkipped0, "the skip stage is asked and skips on screen");
+await sleep(200);
+assert.ok(!ppRed((await shadowPx([[320, 420]]))[0]), "a skipped element is not drawn");
+assert.ok(!((await shadowPx([[620, 420]]))[0][0] > 180), "the other box is still drawn (blue)");
+// Clicks go through it; the shown box is still clickable.
+const ppClient = (sx, sy) => t((x, sx, sy) => { const st = x.api().getAppState(); return [(sx + st.scrollX) * st.zoom.value + st.offsetLeft, (sy + st.scrollY) * st.zoom.value + st.offsetTop]; }, sx, sy);
+const ppSel = () => t((x) => Object.keys(x.api().getAppState().selectedElementIds).filter((id) => x.api().getAppState().selectedElementIds[id]).sort());
+await page.mouse.click(...(await ppClient(380, 450)));
+await sleep(200);
+assert.deepEqual(await ppSel(), [], "a click on a hidden element selects nothing");
+await page.mouse.click(...(await ppClient(680, 450)));
+await waitFor(async () => (await ppSel()).includes("pp_b"), "a click on the shown box selects it");
+// Marquee over both: only the shown one.
+await page.mouse.click(...(await ppClient(900, 700)));
+const [mx1, my1] = await ppClient(250, 350);
+const [mx2, my2] = await ppClient(820, 560);
+await page.mouse.move(mx1, my1);
+await page.mouse.down();
+await page.mouse.move(mx2, my2, { steps: 6 });
+await page.mouse.up();
+await waitFor(async () => { const s = await ppSel(); return s.includes("pp_b") && !s.includes("pp_a"); }, "a marquee does not pick the hidden element");
+// Selected by the agent (like select all / undo): App deselects it.
+await call("select", { ids: ["pp_a", "pp_b"] });
+await waitFor(async () => { const s = await ppSel(); return s.includes("pp_b") && !s.includes("pp_a"); }, "a hidden element selected by other means is deselected");
+// Exports leave it out.
+const ppSvg = path.join(work, "pipeline.svg");
+await call("export", { path: ppSvg });
+const ppSvgText = fs.readFileSync(ppSvg, "utf8");
+assert.ok(ppSvgText.includes("Shown B") && !ppSvgText.includes("Hidden A"), "the SVG export leaves the hidden element (and its label) out");
+// An after stage draws on screen and into the SVG.
+await t((x) => x.pipelineAfter(true));
+await waitFor(async () => (await t((x) => x.pipelineStats())).after > 0, "an after stage runs on screen");
+await sleep(200);
+const ppMark = (await shadowPx([[602, 402]]))[0];
+assert.ok(ppMark[0] > 200 && ppMark[1] < 80 && ppMark[2] > 200, `the after stage draws at the element's top-left (${ppMark})`);
+await call("export", { path: ppSvg });
+assert.match(fs.readFileSync(ppSvg, "utf8"), /data-md-after="pp_b"/, "the after stage draws into the SVG export");
+await t((x) => x.pipelineAfter(false));
+// Shadows go through the pipeline too.
+const ppShadow0 = await page.evaluate(() => globalThis.__mydrawShadowDraws.screen);
+await call("update_elements", { updates: [{ id: "pp_b", shadow: "hard" }] });
+await waitFor(() => page.evaluate((n) => globalThis.__mydrawShadowDraws.screen > n, ppShadow0), "shadows still draw through the pipeline");
+await t((x) => x.pipelineSkip(null));
+await sleep(200);
+assert.ok(ppRed((await shadowPx([[320, 420]]))[0]), "removing the stage draws the element again");
+assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["shadow", "badges"], "only the built-in stages are left");
+
+step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
+await call("new_drawing", { title: "Placeholders" });
+await call("add_elements", { elements: [{ type: "rectangle", id: "ph1", x: 300, y: 400, width: 180, height: 90, label: "web\n%ip%" }] });
+await call("set_properties", { id: "ph1", properties: { ip: "10.0.0.5" } });
+const phNode = async (id) => (await call("get_scene")).elements.find((e) => e.id === id);
+await waitFor(async () => (await phNode("ph1"))?.label === "web\n10.0.0.5", "the label shows the IP");
+assert.equal((await phNode("ph1")).labelTemplate, "web\n%ip%", "get_scene shows the template");
+await call("set_properties", { id: "ph1", properties: { ip: "10.0.0.9" } });
+await waitFor(async () => (await phNode("ph1"))?.label === "web\n10.0.0.9", "a property change re-renders the label");
+// Editing shows the template; Escape keeps it rendered.
+await call("zoom_to_fit", {});
+await page.mouse.dblclick(...(await ppClient(390, 445)));
+await waitFor(() => page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) textarea.excalidraw-wysiwyg')?.value), "the label editor opens");
+await waitFor(() => page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) textarea.excalidraw-wysiwyg')?.value === "web\n%ip%"), "the editor shows the template");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await phNode("ph1"))?.label === "web\n10.0.0.9" && !(await t((x) => x.api().getAppState().editingTextElement)), "after editing the label shows the value again");
+// Plain text typed over it drops the template.
+await call("update_elements", { updates: [{ id: "ph1", label: "just web" }] });
+await waitFor(async () => { const n = await phNode("ph1"); return n.label === "just web" && !n.labelTemplate; }, "plain text drops the template");
+// build_diagram labelTemplate.
+await call("build_diagram", {
+  x: 300,
+  y: 700,
+  labelTemplate: "{label}\n%ip%",
+  nodes: [{ id: "phA", label: "db", data: { ip: "10.1.0.1" } }, { id: "phB", label: "cache" }],
+  edges: [{ from: "phA", to: "phB" }],
+});
+await waitFor(async () => (await phNode("phA"))?.label === "db\n10.1.0.1", "labelTemplate fills each node's value");
+assert.equal((await phNode("phB")).label, "cache\n%ip%", "a node without the value keeps the placeholder");
+// Palette: Show IP under label (selected shape).
+await call("update_elements", { updates: [{ id: "ph1", data: { ip: "10.0.0.7" } }] });
+await call("select", { ids: ["ph1"] });
+await t((x) => x.command({ type: "labelProperty", key: "ip" }));
+await waitFor(async () => (await phNode("ph1"))?.label === "just web\n10.0.0.7", "Show IP under label adds the IP line");
+
+step("Conditional formatting + data badges: a rule restyles shapes from their data and restores them, badges draw on screen and in SVG, rules are saved in the file, the dialog lists them");
+await call("new_drawing", { title: "Rules" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "cf1", x: 300, y: 400, width: 160, height: 90, label: "api", backgroundColor: "#d0ebff", fillStyle: "solid" },
+    { type: "rectangle", id: "cf2", x: 600, y: 400, width: 160, height: 90, label: "db" },
+  ],
+});
+await call("set_properties", { id: "cf1", properties: { status: "up" } });
+await call("set_properties", { id: "cf2", properties: { status: "down" } });
+const cfRules = await call("set_rules", { rules: [{ id: "down", name: "Down is red", when: [{ key: "status", op: "=", value: "down" }], style: { fill: "#ff8787" }, badges: [{ kind: "text", value: "DOWN" }] }] });
+assert.equal(cfRules.rules[0].matches, 1, "the rule matches one shape");
+const cfEl = async (id) => (await call("get_scene")).elements.find((e) => e.id === id);
+await waitFor(async () => (await cfEl("cf2"))?.backgroundColor === "#ff8787", "a matching shape gets the rule's fill");
+assert.ok((await cfEl("cf2")).ruleStyled, "get_scene marks rule-styled shapes");
+assert.equal((await cfEl("cf1")).backgroundColor, "#d0ebff", "a shape that doesn't match keeps its own fill");
+// The data changes: the rule follows.
+await call("set_properties", { id: "cf1", properties: { status: "down" } });
+await call("set_properties", { id: "cf2", properties: { status: "up" } });
+await waitFor(async () => (await cfEl("cf1"))?.backgroundColor === "#ff8787" && !(await cfEl("cf2")).backgroundColor, "the rule follows the data and gives the old look back");
+// Switching the rule off restores everything.
+await call("set_rules", { rules: [{ ...cfRules.rules[0], id: "down", enabled: false, when: [{ key: "status", op: "=", value: "down" }], style: { fill: "#ff8787" } }] });
+await waitFor(async () => (await cfEl("cf1"))?.backgroundColor === "#d0ebff" && !(await cfEl("cf1")).ruleStyled, "a disabled rule restores the shape's own fill");
+await call("set_rules", { rules: [{ id: "down", when: [{ key: "status", op: "=", value: "down" }], style: { fill: "#ff8787" }, badges: [{ kind: "text", value: "DOWN" }] }] });
+await waitFor(async () => (await cfEl("cf1"))?.ruleBadges?.length === 1, "the rule's badge is on the matching shape");
+// Badges of a node's own: a status dot.
+await call("update_elements", { updates: [{ id: "cf2", badges: [{ kind: "dot", key: "status" }] }] });
+assert.deepEqual((await cfEl("cf2")).badges, [{ kind: "dot", key: "status" }], "get_scene shows badges");
+await call("zoom_to_fit", {});
+await waitFor(() => page.evaluate(() => (globalThis.__mydrawBadgeDraws?.canvas ?? 0) > 0), "badges drawn on the canvas");
+await sleep(300);
+// The dot sits on the top-right corner (760, 400): green for "up".
+const cfDot = (await shadowPx([[759, 401]]))[0];
+assert.ok(cfDot[1] > 120 && cfDot[0] < 120, `a green status dot on the corner (${cfDot})`);
+const cfSvg = path.join(work, "rules.svg");
+await call("export", { path: cfSvg });
+const cfSvgText = fs.readFileSync(cfSvg, "utf8");
+assert.match(cfSvgText, /data-md-badges="cf2"/, "badges are in the SVG export");
+assert.match(cfSvgText, />DOWN</, "the rule's text badge is in the SVG export");
+// An icon badge drawn from a stencil (the library's TestRouter icon).
+const cfIcon = (await call("search_stencils", { query: "testrouter" })).items[0];
+await call("update_elements", { updates: [{ id: "cf1", badges: [{ kind: "icon", stencil: cfIcon.id, position: "top-left" }] }] });
+await waitFor(async () => {
+  await call("export", { path: cfSvg });
+  return fs.readFileSync(cfSvg, "utf8").includes(`data-md-badge-stencil="${cfIcon.id}"`);
+}, "a stencil icon badge is drawn from the library picture (SVG export)");
+await call("update_elements", { updates: [{ id: "cf1", badges: null }] });
+const cfFile = path.join(work, "rules.excalidraw");
+await call("save", { path: cfFile });
+const cfSaved = JSON.parse(fs.readFileSync(cfFile, "utf8"));
+assert.equal(cfSaved.mydrawData?.rules?.[0]?.id, "down", "rules are saved in the drawing file");
+await page.screenshot({ path: path.join(shots, "rules-badges.png") });
+// The dialog.
+await t((x) => x.command({ type: "conditionalFormatting" }));
+await page.waitForSelector('.md-rules .md-rule[data-rule="down"]');
+assert.equal(await page.locator('.md-rules .md-rule[data-rule="down"] .md-rule-count').getAttribute("data-count"), "1", "the dialog counts the matches");
+await page.click(".md-rules .md-rules-add");
+await waitFor(async () => (await page.locator(".md-rules .md-rule").count()) === 2, "Add rule adds a row");
+await page.keyboard.press("Escape");
+await waitFor(async () => !(await page.$(".md-rules")), "Escape closes the dialog");
+await call("set_rules", { rules: [] });
+await waitFor(async () => (await cfEl("cf1"))?.backgroundColor === "#d0ebff" && !(await cfEl("cf1")).ruleBadges, "removing all rules restores the shapes");
+// Palette: status dots on every node with a status.
+await call("select", { ids: [] });
+await call("update_elements", { updates: [{ id: "cf2", badges: null }] });
+await t((x) => x.command({ type: "addBadge", kind: "dot", key: "status" }));
+await waitFor(async () => (await cfEl("cf1"))?.badges?.length === 1 && (await cfEl("cf2"))?.badges?.length === 1, "Show status dots adds a dot to every node with a status");
+
+step("Live data: a CSV linked to the drawing fills properties, labels and rule colours, and follows edits to the file; the dialog shows its status");
+await call("new_drawing", { title: "Live" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "lv1", x: 300, y: 400, width: 170, height: 90, label: "web-1\n%status%" },
+    { type: "rectangle", id: "lv2", x: 600, y: 400, width: 170, height: 90, label: "db-1" },
+  ],
+});
+await call("set_rules", { rules: [{ id: "down", when: [{ key: "status", op: "=", value: "down" }], style: { fill: "#ff8787" } }] });
+const lvCsv = path.join(work, "status.csv");
+fs.writeFileSync(lvCsv, "host,status,cpu\nweb-1,up,12\ndb-1,down,88\nghost,up,1\n");
+const lvAdd = await call("add_data_source", { path: lvCsv });
+assert.equal(lvAdd.matched, 2, "two rows match shapes");
+assert.deepEqual(lvAdd.unmatched, ["ghost"], "the row without a shape is reported");
+const lvEl = async (id) => (await call("get_scene")).elements.find((e) => e.id === id);
+await waitFor(async () => (await lvEl("lv1"))?.data?.status === "up" && (await lvEl("lv1")).label === "web-1\nup", "the row's columns become properties and the label shows them");
+await waitFor(async () => (await lvEl("lv2"))?.backgroundColor === "#ff8787", "a rule colours the shape from the linked data");
+// The file changes: the drawing follows.
+fs.writeFileSync(lvCsv, "host,status,cpu\nweb-1,down,97\ndb-1,up,20\n");
+await waitFor(async () => { const a = await lvEl("lv1"); const b = await lvEl("lv2"); return a?.label === "web-1\ndown" && a.backgroundColor === "#ff8787" && !b.backgroundColor; }, "editing the CSV updates labels and colours", 15000);
+const lvList = await call("list_data_sources");
+assert.equal(lvList.sources[0].status.ok, true, "list_data_sources shows the status");
+// Saved with the drawing.
+const lvFile = path.join(work, "live.excalidraw");
+await call("save", { path: lvFile });
+assert.equal(JSON.parse(fs.readFileSync(lvFile, "utf8")).mydrawData?.dataSources?.[0]?.ref, lvCsv, "the source is saved in the drawing");
+// Properties shows linked values read-only.
+await call("select", { ids: ["lv1"] });
+await page.waitForSelector('.md-props-input.linked[readonly]', { timeout: 10000 }).catch(() => null);
+// The dialog.
+await t((x) => x.command({ type: "dataSources" }));
+await page.waitForSelector('.md-datasrc .md-datasrc-item[data-source="data-1"][data-state="ok"]');
+await page.keyboard.press("Escape");
+await waitFor(async () => !(await page.$(".md-datasrc")), "Escape closes the data sources dialog");
+// The inventory shows where live values come from (and keeps them read-only).
+await t((x) => x.command({ type: "inventory" }));
+await waitFor(() => page.evaluate(() => [...document.querySelectorAll(".md-inv-source")].some((c) => c.textContent.includes("status.csv"))), "the inventory names the data source");
+await page.locator(".md-modal-backdrop").click({ position: { x: 5, y: 5 } });
+await waitFor(async () => !(await page.$(".md-inv-source")), "the inventory closes");
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+// A source that can't be read: a warning on the tab.
+await assert.rejects(() => call("add_data_source", { path: path.join(work, "missing.csv"), id: "gone" }), /ENOENT|no such file|not a file/i);
+await page.waitForSelector(".md-tab.active .md-tab-data-warn");
+await call("remove_data_source", { id: "gone" });
+await waitFor(async () => !(await page.$(".md-tab.active .md-tab-data-warn")), "the warning goes when the failing source is removed");
+await call("remove_data_source", { id: "data-1" });
+assert.equal((await call("list_data_sources")).sources.length, 0, "the source is removed");
+await call("set_rules", { rules: [] });
+
+step("Infrastructure import: a compose file becomes zones per network, services and depends_on arrows; a re-import keeps a moved node in place, greys out a removed service and adds a new one");
+await call("new_drawing", { title: "Infra" });
+const inCompose = path.join(work, "compose.yml");
+fs.copyFileSync(path.join(root, "tests/fixtures/infra/compose.yml"), inCompose);
+const inR = await call("import_infra", { path: inCompose, filters: { icons: false } });
+assert.equal(inR.source, "compose", "detected as a compose file");
+assert.equal(inR.nodes, 4, "a node per service");
+const inScene = async () => (await call("get_scene")).elements;
+let inEls = await inScene();
+for (const z of ["net:front", "net:back"]) assert.ok(inEls.some((e) => e.id === z && e.type === "zone"), `zone ${z}`);
+assert.ok(inEls.some((e) => e.type === "arrow" && e.from === "web" && e.to === "api"), "depends_on becomes an arrow");
+assert.equal(inEls.find((e) => e.id === "db")?.data?.image, "postgres:16", "the image is a property");
+// The user moves a node, then the file changes: cache goes, worker comes.
+await call("move", { ids: ["web"], dx: 300, dy: 40 });
+const inWeb = (await inScene()).find((e) => e.id === "web");
+fs.writeFileSync(inCompose, fs.readFileSync(inCompose, "utf8").replace(/  cache:\n    image: redis:7\n    networks: \[back\]\n/, "  worker:\n    image: acme/worker:1\n    networks: [back]\n    depends_on: [db]\n").replace("        condition: service_healthy\n      cache:\n        condition: service_started\n", "        condition: service_healthy\n"));
+const inR2 = await call("import_infra", { refresh: inR.diagram });
+assert.deepEqual(inR2.removed, ["cache"], "the re-import reports the removed service");
+assert.deepEqual(inR2.added, ["worker"], "the re-import reports the new service");
+inEls = await inScene();
+const inWeb2 = inEls.find((e) => e.id === "web");
+assert.ok(Math.abs(inWeb2.x - inWeb.x) < 1 && Math.abs(inWeb2.y - inWeb.y) < 1, `the moved node keeps its place (${inWeb.x},${inWeb.y} -> ${inWeb2.x},${inWeb2.y})`);
+assert.ok(inEls.some((e) => e.id === "worker"), "the new service is drawn");
+assert.ok(inEls.find((e) => e.id === "cache")?.ruleBadges === undefined && (inEls.find((e) => e.id === "cache")?.badges ?? []).some((b) => b.value === "removed"), "the removed service is greyed with a removed badge");
+const inR3 = await call("import_infra", { refresh: inR.diagram, dropRemoved: true });
+assert.ok(!(await inScene()).some((e) => e.id === "cache"), "dropRemoved takes it away");
+assert.ok(inR3.keptPositions >= 4, "nodes keep their places");
+// Live status: Docker containers imported with liveStatus get a data source that reads the source again.
+await call("new_drawing", { title: "Docker live" });
+const inDocker = path.join(work, "docker.json");
+fs.copyFileSync(path.join(root, "tests/fixtures/infra/docker.json"), inDocker);
+const inD = await call("import_infra", { path: inDocker, liveStatus: true, every: 10, filters: { icons: false } });
+assert.ok(inD.liveStatus && !inD.liveStatus.error, `a live status source is added (${JSON.stringify(inD.liveStatus)})`);
+assert.equal((await call("list_data_sources")).sources[0].infra.source, "docker", "the status source reads the import's source");
+assert.equal((await inScene()).find((e) => e.id === "shop-api-1")?.data?.status, "running");
+fs.writeFileSync(inDocker, fs.readFileSync(inDocker, "utf8").replace('"Names":["/shop-api-1"],"Image":"acme/api","State":"running"', '"Names":["/shop-api-1"],"Image":"acme/api","State":"exited"'));
+await call("refresh_data", {});
+await waitFor(async () => (await inScene()).find((e) => e.id === "shop-api-1")?.data?.status === "exited", "the status follows the source without a re-import");
+// The Import dialog has the tab.
+await t((x) => x.command({ type: "importText" }));
+await page.click('.md-import [data-tab="infra"]');
+await page.waitForSelector(".md-import .md-infra-source");
+assert.ok(await page.$(".md-import .md-infra-live"), "the tab offers keeping the status live");
+await page.keyboard.press("Escape");
+
+step("Diagram as code: get / set_diagram_code keep moved nodes in place, canvas renames show in the code, bad code changes nothing; the pane edits live; D2 import");
+await call("new_drawing", { title: "Code" });
+const dcB = await call("build_diagram", { nodes: [{ id: "ca", label: "Alpha" }, { id: "cb", label: "Beta" }], edges: [{ from: "ca", to: "cb", label: "calls" }], zoom: true });
+const dcCode = await call("get_diagram_code", {});
+assert.match(dcCode.code, /ca -> cb: calls/, "the code lists the edge");
+await call("move", { ids: ["ca"], dx: 0, dy: 260 });
+const dcEl = async (id) => (await call("get_scene")).elements.find((e) => e.id === id);
+const dcA = await dcEl("ca");
+await call("set_diagram_code", { code: dcCode.code.replace("edges:", "  cc: Gamma\nedges:\n  - cb -> cc").replace(/nodes:\n/, "nodes:\n"), diagram: dcB.diagram });
+await waitFor(async () => !!(await dcEl("cc")), "set_diagram_code adds the new node");
+const dcA2 = await dcEl("ca");
+assert.ok(Math.abs(dcA2.x - dcA.x) < 1 && Math.abs(dcA2.y - dcA.y) < 1, `a moved node keeps its place (${dcA.x},${dcA.y} -> ${dcA2.x},${dcA2.y})`);
+await call("update_elements", { updates: [{ id: "cb", label: "Beta 2" }] });
+assert.match((await call("get_diagram_code", {})).code, /cb: Beta 2/, "a rename on the canvas shows in the code");
+const dcCount = (await call("get_scene")).elements.length;
+await assert.rejects(() => call("set_diagram_code", { code: "nodes: [", diagram: dcB.diagram }), /YAML/, "bad code is refused");
+assert.equal((await call("get_scene")).elements.length, dcCount, "bad code leaves the canvas as it was");
+// The pane.
+await t((x) => x.command({ type: "toggleCodePane" }));
+await page.waitForSelector(`.md-code[data-diagram="${dcB.diagram}"]`);
+await waitFor(() => page.evaluate(() => !!document.querySelector(".md-code-text .cm-editor") && document.querySelector(".md-code-text").cmView?.state.doc.toString().includes("cb: Beta 2")), "the pane shows the diagram's code (CodeMirror)");
+const dcText = await page.evaluate(() => document.querySelector(".md-code-text").cmView.state.doc.toString());
+await page.click(".md-code-text .cm-content");
+await page.keyboard.press(`${MOD}+KeyA`);
+await page.keyboard.insertText(dcText.replace("edges:", "  cd: Delta\nedges:"));
+await waitFor(async () => !!(await dcEl("cd")), "typing in the pane adds the node to the canvas", 15000);
+await page.keyboard.press(`${MOD}+KeyA`);
+await page.keyboard.insertText("nodes:\n  x: { label: [ }\n");
+await page.waitForSelector(".md-code-error");
+assert.ok(await page.$(".md-code-text .md-cm-err"), "the error line is marked in the editor");
+await sleep(900);
+assert.ok(await dcEl("cd"), "an error in the pane leaves the canvas as it was");
+await page.screenshot({ path: path.join(shots, "code-pane.png") });
+await t((x) => x.command({ type: "toggleCodePane" }));
+await waitFor(async () => !(await page.$(".md-code")), "the pane closes");
+// D2 import.
+await call("new_drawing", { title: "D2" });
+const dcD2 = await call("import_diagram", { format: "d2", text: "users: Users { shape: person }\nnet: Network {\n  web\n  db: { shape: cylinder }\n  web -> db: SQL\n}\nusers -> net.web" });
+assert.equal(dcD2.nodes.length, 3, "D2 nodes imported");
+assert.ok((await call("get_scene")).elements.some((e) => e.id === "net" && e.type === "zone"), "a D2 container becomes a zone");
 
 step("Dark mode: icons keep their exact colours on screen (in-canvas theme), shapes look as before, fallback = Excalidraw's own filter");
 // If this step fails after an Excalidraw upgrade, read EXCALIDRAW-UPGRADE.md.

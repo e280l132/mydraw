@@ -1,0 +1,7 @@
+{"data":[
+ {"type":"node","node":"pve1","status":"online"},
+ {"type":"qemu","node":"pve1","vmid":101,"name":"homeassistant","status":"running","maxcpu":2,"maxmem":4294967296,"maxdisk":34359738368},
+ {"type":"lxc","node":"pve1","vmid":200,"name":"pihole","status":"stopped","maxcpu":1},
+ {"type":"qemu","node":"pve1","vmid":9000,"name":"tmpl","template":1},
+ {"type":"storage","node":"pve1","storage":"local-lvm","plugintype":"lvmthin","status":"available","maxdisk":107374182400,"disk":53687091200}
+]}

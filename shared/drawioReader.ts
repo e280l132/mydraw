@@ -25,6 +25,8 @@ export interface ImportShape {
   width: number;
   height: number;
   label: string;
+  /** The label before draw.io's `placeholders=1` filled it (`%key%` kept), when it had any. */
+  labelTemplate?: string;
   fill?: string;
   stroke?: string;
   fontColor?: string;
@@ -202,6 +204,8 @@ interface RawCell {
   geo?: XmlElement;
   data: Record<string, string>;
   link?: string;
+  /** Raw label with `%key%` placeholders (draw.io placeholders=1). */
+  template?: string;
 }
 
 const OBJECT_SKIP = new Set(["id", "label", "placeholders", "tooltip", "link"]);
@@ -216,6 +220,7 @@ function readCells(model: XmlElement): RawCell[] {
     let value: string | undefined;
     const data: Record<string, string> = {};
     let link: string | undefined;
+    let template: string | undefined;
     if (node.name === "mxCell") {
       cell = node;
       id = node.attrs.id;
@@ -226,7 +231,10 @@ function readCells(model: XmlElement): RawCell[] {
       value = node.attrs.label ?? "";
       for (const [k, v] of Object.entries(node.attrs)) if (!OBJECT_SKIP.has(k) && v !== "") data[k] = v;
       if (node.attrs.link) link = node.attrs.link;
-      if (node.attrs.placeholders === "1" && value) value = value.replace(/%([A-Za-z_][\w.-]*)%/g, (m, k: string) => node.attrs[k] ?? m);
+      if (node.attrs.placeholders === "1" && value && /%[A-Za-z_][\w.-]*%/.test(value)) {
+        template = value;
+        value = value.replace(/%([A-Za-z_][\w.-]*)%/g, (m, k: string) => node.attrs[k] ?? m);
+      }
     }
     if (!cell || id === undefined) continue;
     cells.push({
@@ -242,6 +250,7 @@ function readCells(model: XmlElement): RawCell[] {
       geo: childElements(cell, "mxGeometry")[0],
       data,
       link,
+      template,
     });
   }
   return cells;
@@ -350,6 +359,7 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
       width,
       height,
       label: labelText(c),
+      ...(c.template ? { labelTemplate: labelText({ ...c, value: c.template }) } : {}),
       fill: color(s.fillColor) ?? (k === "text" || k === "image" ? undefined : k === "zone" || k === "frame" ? undefined : "#ffffff"),
       gradient: s.gradientColor && s.gradientColor !== "none" ? { color: color(s.gradientColor), direction: s.gradientDirection } : undefined,
       stroke: color(s.strokeColor) ?? (k === "text" || k === "image" ? undefined : "#000000"),

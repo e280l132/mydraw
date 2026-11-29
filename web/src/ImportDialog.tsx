@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { ImportSummary } from "../../shared/types";
 
-type Format = "csv" | "yaml" | "mermaid";
+type Format = "csv" | "yaml" | "mermaid" | "d2" | "structurizr";
 
 const EXAMPLES: Record<Format, { label: string; hint: string; sample: string }> = {
   csv: {
@@ -21,6 +21,16 @@ const EXAMPLES: Record<Format, { label: string; hint: string; sample: string }> 
     hint: "Flowcharts (flowchart / graph, subgraphs become zones) get the same layout as the other formats; other Mermaid diagram types are converted by Mermaid itself.",
     sample: "flowchart LR\n  A[Users] --> B[Load balancer]\n  subgraph Prod\n    B --> C[Web]\n    C --> D[(Database)]\n  end",
   },
+  d2: {
+    label: "D2",
+    hint: "A D2 subset: shapes (a: Label), connections (a -> b: label, chains), containers (net: Network { ... }) as zones, shape: and label: in blocks, direction. Styles and icons are skipped.",
+    sample: "direction: right\nusers: Users { shape: person }\naws: AWS {\n  lb: Load balancer\n  web: Web\n  db: { shape: cylinder; label: Postgres }\n  lb -> web -> db: SQL\n}\nusers -> aws.lb: HTTPS",
+  },
+  structurizr: {
+    label: "Structurizr",
+    hint: "The model of a Structurizr DSL workspace: people, software systems (with containers as zones), containers and relationships. Views are not read.",
+    sample: 'workspace {\n  model {\n    u = person "Customer"\n    shop = softwareSystem "Shop" {\n      web = container "Web app" "" "React"\n      db = container "Database" "" "PostgreSQL" "Database"\n      web -> db "Reads"\n    }\n    u -> web "Uses"\n  }\n}',
+  },
 };
 
 interface Props {
@@ -29,16 +39,17 @@ interface Props {
 }
 
 export function ImportDialog({ onClose, onDone }: Props) {
-  const [format, setFormat] = useState<Format>("csv");
+  const [format, setFormat] = useState<Format | "infra">("csv");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ex = EXAMPLES[format];
+  const ex = EXAMPLES[format === "infra" ? "csv" : format];
 
   const run = async () => {
     setBusy(true);
     setError(null);
     try {
+      if (format === "infra") return;
       const r: ImportSummary = await window.mydraw.importDiagram({ format, text });
       const counts = [r.nodes !== undefined ? `${r.nodes} node${r.nodes === 1 ? "" : "s"}` : null, r.edges !== undefined ? `${r.edges} connection${r.edges === 1 ? "" : "s"}` : null].filter(Boolean).join(", ");
       onDone(`Imported ${counts || "the diagram"}${r.warnings.length ? `. ${r.warnings[0]}${r.warnings.length > 1 ? ` (+${r.warnings.length - 1} more)` : ""}` : ""}`, false);
@@ -73,14 +84,18 @@ export function ImportDialog({ onClose, onDone }: Props) {
           else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim() && !busy) void run();
         }}
       >
-        <h2>Import diagram from text</h2>
+        <h2>Import diagram</h2>
         <div className="md-seg" role="tablist">
           {(Object.keys(EXAMPLES) as Format[]).map((f) => (
             <button key={f} role="tab" aria-selected={format === f} className={format === f ? "on" : ""} onClick={() => setFormat(f)}>
               {EXAMPLES[f].label}
             </button>
           ))}
+          <button role="tab" data-tab="infra" aria-selected={format === "infra"} className={format === "infra" ? "on" : ""} onClick={() => setFormat("infra")}>
+            Infrastructure
+          </button>
         </div>
+        {format === "infra" ? <InfraImport onClose={onClose} onDone={onDone} /> : <>
         <p className="md-import-hint">{ex.hint}</p>
         <textarea
           className="md-import-text"
@@ -100,6 +115,123 @@ export function ImportDialog({ onClose, onDone }: Props) {
             {busy ? "Importing…" : "Import"}
           </button>
         </div>
+        </>}
+      </div>
+    </div>
+  );
+}
+
+const INFRA_SOURCES = [
+  ["auto", "Detect from file"],
+  ["compose", "docker-compose file"],
+  ["docker", "Docker on this Mac"],
+  ["portainer", "Portainer"],
+  ["kubernetes", "Kubernetes (kubectl)"],
+  ["terraform", "Terraform (show -json / state)"],
+  ["proxmox", "Proxmox VE"],
+] as const;
+
+/** "Infrastructure" tab (item 13): a file, or a live source with its connection and filters. */
+function InfraImport({ onClose, onDone }: Props) {
+  const [source, setSource] = useState<string>("auto");
+  const [file, setFile] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [insecure, setInsecure] = useState(false);
+  const [context, setContext] = useState("");
+  const [namespace, setNamespace] = useState("");
+  const [onlyRunning, setOnlyRunning] = useState(false);
+  const [liveStatus, setLiveStatus] = useState(false);
+  const [exclude, setExclude] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const server = source === "portainer" || source === "proxmox";
+  const live = server || source === "docker" || source === "kubernetes";
+  const canRun = !busy && (file !== null || (live && (!server || url.trim() !== "")));
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const filters: Record<string, unknown> = { ...(onlyRunning ? { onlyRunning: true } : {}), ...(exclude.trim() ? { exclude: exclude.trim() } : {}), ...(namespace.trim() ? { namespace: namespace.trim() } : {}) };
+      const r = await window.mydraw.importInfra({
+        source,
+        ...(file ? { path: file } : {}),
+        ...(server ? { url: url.trim(), ...(token.trim() ? { token: token.trim() } : {}), insecure } : {}),
+        ...(source === "kubernetes" && context.trim() ? { context: context.trim() } : {}),
+        filters,
+        ...(liveStatus ? { liveStatus: true } : {}),
+      });
+      const w = (r.warnings as string[] | undefined) ?? [];
+      onDone(`Imported ${r.nodes} node${r.nodes === 1 ? "" : "s"} in ${r.zones} zone${r.zones === 1 ? "" : "s"} from ${r.source}${w.length ? `. ${w[0]}` : ""}`);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ""));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="md-infra">
+      <p className="md-import-hint">Draw what is really running: containers, networks, workloads, VMs and cloud resources, with their IP, status, image and ports as properties. Import again later to update it: moved shapes keep their place, removed ones are greyed out. Tokens stay in your keychain, never in the drawing.</p>
+      <div className="md-infra-row">
+        <label>
+          Source{" "}
+          <select className="md-infra-source" value={source} onChange={(e) => setSource(e.target.value)}>
+            {INFRA_SOURCES.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="md-infra-file"
+          onClick={async () => {
+            const f = await window.mydraw.pickInfraFile();
+            if (f) setFile(f);
+          }}
+        >
+          {file ? file.split("/").pop() : "Choose file…"}
+        </button>
+        {file && (
+          <button type="button" onClick={() => setFile(null)} aria-label="Forget file">
+            ×
+          </button>
+        )}
+      </div>
+      {server && !file && (
+        <div className="md-infra-row">
+          <input className="md-infra-url" placeholder={source === "proxmox" ? "https://pve.lan:8006" : "https://portainer.lan:9443"} value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false} />
+          <input className="md-infra-token" type="password" placeholder={source === "proxmox" ? "USER@REALM!ID=SECRET (remembered)" : "API token (remembered)"} value={token} onChange={(e) => setToken(e.target.value)} />
+          <label title="Accept a self-signed certificate for this server">
+            <input type="checkbox" checked={insecure} onChange={(e) => setInsecure(e.target.checked)} /> self-signed
+          </label>
+        </div>
+      )}
+      {source === "kubernetes" && !file && (
+        <div className="md-infra-row">
+          <input placeholder="context (default: current)" value={context} onChange={(e) => setContext(e.target.value)} spellCheck={false} />
+        </div>
+      )}
+      <div className="md-infra-row">
+        {(source === "kubernetes" || source === "auto") && <input placeholder="namespace" value={namespace} onChange={(e) => setNamespace(e.target.value)} spellCheck={false} />}
+        <input placeholder="leave out names containing…" value={exclude} onChange={(e) => setExclude(e.target.value)} spellCheck={false} />
+        <label>
+          <input type="checkbox" checked={onlyRunning} onChange={(e) => setOnlyRunning(e.target.checked)} /> only running
+        </label>
+        <label title="Read the source again every minute and update each node's status, IP… (no re-layout). Shows under Data sources.">
+          <input type="checkbox" className="md-infra-live" checked={liveStatus} onChange={(e) => setLiveStatus(e.target.checked)} /> keep status live
+        </label>
+      </div>
+      {error && <div className="md-import-error">{error}</div>}
+      <div className="md-modal-actions">
+        <span style={{ flex: 1 }} />
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary md-infra-run" disabled={!canRun} onClick={() => void run()}>
+          {busy ? "Importing…" : "Import"}
+        </button>
       </div>
     </div>
   );

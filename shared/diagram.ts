@@ -9,6 +9,8 @@ import { defaultPattern, resolvePatternInput, type FillPattern } from "./fillPat
 import { requireFillStyle, type FillStyleId } from "./fills";
 import { hexToRgb, rgbToHex } from "./colorMath";
 import { linkProblem } from "./links";
+import { fillLabelTemplate } from "./placeholders";
+import { normalizeBadges, type Badge } from "./badges";
 import { requireColor, resolveColor } from "./palettes";
 import { ARROWHEADS, EDGE_WEIGHTS, LOOKS_LIST, NODE_EMPHASES, type Arrowhead, type EdgeWeight, type KindStyle, type LookName, type NodeEmphasis } from "./diagramLook";
 import type { LayoutAlgorithm, LayoutDirection } from "./layout";
@@ -75,6 +77,8 @@ export interface DiagramNode {
   role?: NodeRole;
   /** Pinned (shared/pin.ts): auto_layout, tidy, align and snap leave it in place; a rebuild keeps it where it was. */
   pinned?: boolean;
+  /** Data badges (shared/badges.ts): status dot, text pill, progress bar or glyph, from the node's data. */
+  badges?: Badge[];
 }
 
 export interface DiagramZone {
@@ -159,6 +163,10 @@ export interface DiagramSpec {
   steps?: string[];
   /** Node `data` keys shown as the node's subtitle (when it has none), e.g. ["instanceType", "ip"]. */
   showData?: string[];
+  /** Where an imported diagram came from (import_infra): a re-import / "Refresh from source" reads it again. No secrets. */
+  origin?: InfraOrigin;
+  /** Every node's label through this template: `{label}` = the label, `%key%` = a data value shown live, e.g. "{label}\n%ip%". Applied once by normalizeSpec. */
+  labelTemplate?: string;
   /** Extra pages: the same diagram again in a frame per view, with only the view's arrows (and their nodes) at full strength. */
   views?: DiagramView[];
   /** "polished" (default: colour by role, soft shadows), "professional" (plain, white nodes) or "sketch" (hand-drawn). */
@@ -286,6 +294,28 @@ function arr(v: unknown, what: string): Loose[] {
 }
 
 /** Validate an agent-supplied diagram and fill in edge ids. Throws with a readable message. */
+export interface InfraOrigin {
+  source: string;
+  path?: string;
+  url?: string;
+  context?: string;
+  filters?: Record<string, string | boolean | string[]>;
+}
+
+function originOf(raw: unknown): InfraOrigin | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Loose;
+  if (typeof r.source !== "string") return null;
+  const out: InfraOrigin = { source: r.source.slice(0, 40) };
+  for (const k of ["path", "url", "context"] as const) if (typeof r[k] === "string") out[k] = (r[k] as string).slice(0, 2000);
+  if (r.filters && typeof r.filters === "object") {
+    const f: Record<string, string | boolean | string[]> = {};
+    for (const [k, v] of Object.entries(r.filters as Loose)) if (typeof v === "string" || typeof v === "boolean" || (Array.isArray(v) && v.every((x) => typeof x === "string"))) f[k] = v as never;
+    out.filters = f;
+  }
+  return out;
+}
+
 export function normalizeSpec(raw: unknown): DiagramSpec {
   if (!raw || typeof raw !== "object") throw new Error("diagram must be an object with nodes");
   const r = raw as Loose;
@@ -340,6 +370,10 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       strokeStyle: oneOf(n.strokeStyle, STYLES, `node ${id} strokeStyle`),
       role: oneOf(n.role, NODE_ROLES, `node ${id} role`),
       pinned: flag(n.pinned, `node ${id} pinned`),
+      ...((): { badges?: Badge[] } => {
+        const b = normalizeBadges(n.badges ?? r.badges);
+        return b.length ? { badges: b } : {};
+      })(),
     };
   });
   if (!nodes.length && !zones.length) throw new Error("diagram needs at least one node");
@@ -400,6 +434,10 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       if (parts.length) n.subtitle = parts.join(" · ");
     }
   }
+  if (r.labelTemplate !== undefined) {
+    if (typeof r.labelTemplate !== "string") throw new Error("labelTemplate must be a string");
+    for (const n of nodes) n.label = fillLabelTemplate(r.labelTemplate, n.label ?? n.id);
+  }
   const views = viewsOf(r.views, new Set(nodes.map((n) => n.id)));
   const zoneIds = new Set(zones.map((z) => z.id));
   for (const n of nodes) if (n.zone && !zoneIds.has(n.zone)) throw new Error(`node "${n.id}": no zone "${n.zone}"`);
@@ -409,6 +447,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     nodes,
     edges,
     zones,
+    ...(originOf(r.origin) ? { origin: originOf(r.origin)! } : {}),
     ...(grid ? { grid } : {}),
     ...(views ? { views } : {}),
     direction: oneOf(r.direction, DIRECTIONS, "direction"),

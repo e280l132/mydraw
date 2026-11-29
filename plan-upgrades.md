@@ -17,8 +17,16 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 6 Canvas guides | ✅ done 2026-11-29 | page view in the canvas hook, rulers, guide lines in the drawing meta |
 | 7 Drawing scale + dimension lines | ✅ done 2026-11-29 | scale in the drawing meta, dimension lines, Measure, ruler units; MCP set_scale |
 | **Section A** | ✅ **complete** | items 1-7 |
-| 8 Element pipeline hook | next | start of section B |
-| 9-32 | not started | |
+| 8 Element pipeline hook | ✅ done 2026-11-29 | CLAUDE.md "Element pipeline"; stages skip / opacity / wrap / after, hit filter patches, exports filtered; smoke "Element pipeline" |
+| 9 Label placeholders | ✅ done 2026-11-29 | CLAUDE.md "Data-driven diagrams"; smoke "Label placeholders" |
+| 10 Conditional formatting | ✅ done 2026-11-29 | rules in the file's "mydrawData" key; smoke "Conditional formatting + data badges" |
+| 11 Data badges | ✅ done 2026-11-29 | pipeline `after` stage; icon badges from stencils (glyph fallback) |
+| 12 Live data linking | ✅ done 2026-11-29 | files watched, URLs polled, ⚠ on the tab when a source fails, source column in the inventory; smoke "Live data" |
+| 13 Infrastructure import | ✅ done 2026-11-29 | compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; re-import keeps positions; live status as a data source; smoke "Infrastructure import" |
+| 14 Diagram-as-code pane | ✅ done 2026-11-29 | YAML / Mermaid pane in CodeMirror 6, D2 + Structurizr import; smoke "Diagram as code" |
+| **Section B** | ✅ **complete** | items 8-14 |
+| 15 Show what Claude is changing | next | start of section C |
+| 16-32 | not started | |
 
 Both shipped items are listed under `## 0.3` in CHANGELOG.md (unreleased). Not committed yet as of 2026-11-29.
 
@@ -157,7 +165,7 @@ Built as planned; the dimension `offset` is not used (the line itself is the dim
 
 # B. Data-driven diagrams
 
-## 8. Element pipeline hook (foundation)
+## 8. Element pipeline hook (foundation) ✅
 **What**: one general per-element hook that later items plug into, instead of each patching Excalidraw on its own.
 **Build**: extend the existing delegation (`renderElement` / `renderElementToSvg` → `globalThis.__mydrawShadowRender` / `__mydrawSvgShadow`, `patchShadow` in `scripts/excalidrawPatch.mjs`) into `web/src/elementPipeline.ts` with registered stages:
 - `skip(el)`: element not drawn (hidden layers 22, folded zones 23, flow arrows drawn by their overlay 27).
@@ -168,7 +176,7 @@ Built as planned; the dimension `offset` is not used (the line itself is the dim
 Shadows keep working through the same entry point (one delegation, stages in order: shadow, element, after).
 **Tests**: pure stage ordering / id-set logic in `shared/pipeline.ts`; smoke: a test stage that skips one id: not drawn, not selectable, absent from SVG export.
 
-## 9. Label placeholders  (draw.io #3)
+## 9. Label placeholders  (draw.io #3) ✅
 **What**: a label may contain `%ip%`, `%hostname%`, `%vlan%` (any property key, aliases via `shared/properties.ts`). The canvas shows the values; editing the property (Properties, Inventory, `set_properties`, live data 11) updates the label. While being edited the raw template shows.
 **Model** (`shared/placeholders.ts`, pure, tests): `renderTemplate(template, props)` (unknown keys stay `%key%`, `%%` = %), `hasPlaceholders`.
 **Store**: `customData.mydrawTemplate` on the TEXT element; `text`/`originalText` hold the rendered value (exports, search, Mermaid/CSV and other apps see real text). Props from the container (bound label) or the icon node / group a free text belongs to.
@@ -178,7 +186,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **draw.io**: writer `placeholders=1` with the template; reader keeps the template.
 **Smoke**: node with `%ip%`, set_properties ip, label updates; edit shows template.
 
-## 10. Conditional formatting  (Lucid #1)
+## 10. Conditional formatting  (Lucid #1) ✅
 **What**: ordered rules on shape data change the look live: `status = down → fill red`, `cpu > 80 → outline orange`, `role = db → badge`. Rule sets can be switched on/off (a "status view").
 **Model** (`shared/rules.ts`, pure, `tests/rules.test.ts`): drawing meta `rules: [{id, name, enabled, set?, when: [{key, op: = != > < >= <= contains empty notEmpty, value}], match: all|any, then: StyleSpec patch + badges?}]`. `evaluate(props, rules)` → style patch + badges. Keys via property aliases; numbers compared numerically.
 **Apply**: never lose the user's own style: the base is kept in `customData.mydrawBaseStyle` the first time a rule changes an element; effective look = base + rule patch (through `stylePatch` / `styleElements`, `web/src/agent/styles.ts`). Re-evaluated in App's onChange when properties or rules change (`web/src/rulesSync.ts`, EVENTUALLY). Disabling a rule restores the base; hand-styling a rule-styled element updates its base.
@@ -187,7 +195,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **Export / draw.io**: effective look (already in the elements).
 **Smoke**: rule status=down → red; set_properties status down → red; disable → original fill.
 
-## 11. Data badges  (Lucid #2)
+## 11. Data badges  (Lucid #2) ✅
 **What**: small indicators drawn on a shape from its data: status dot, text badge (`VLAN 10`), progress bar (0-100), corner icon (stencil). Corner / top / bottom; separate from the label; move, resize and hide with the shape.
 **Model** (`shared/badges.ts`, pure, tests): `customData.mydrawBadges = [{kind: dot|text|progress|icon, key?, value?, colorMap?, position, icon?}]` on the shape/icon node, or from a rule (10). `badgeLayout(box, badges)` → boxes.
 **Render**: an `after` stage of the pipeline (8): canvas, SVG and every export; no extra elements, so nothing to keep in place. Dot colours from `colorMap` (`up: green, down: red`) or a default status map. Icon badges load the stencil via `mdlib://`, cached.
@@ -195,7 +203,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **MCP**: `badges` on `add_elements` / `update_elements` / `build_diagram` nodes and diagram-wide; `get_scene` shows them. Lint skips badges. draw.io: small child cells, or dropped with a warning.
 **Smoke**: dot badge from status, SVG export contains it, value change recolours.
 
-## 12. Live data linking  (Lucid #3)
+## 12. Live data linking  (Lucid #3) ✅
 **What**: attach a CSV / JSON file (or http(s) URL, opt-in) to a drawing; rows match shapes by a key column (id, hostname, name or label); matched properties update when the source changes. With 9-11 the drawing becomes a live dashboard (a cron writes `status.csv`).
 **Model** (`shared/dataLink.ts`, pure, tests): drawing meta `dataSources: [{id, name, path|url, format csv|json, key, columns?, refresh: watch|interval|manual}]`; `matchRows(rows, nodes, key)` → property patches + unmatched rows. Parsing via `shared/csv.ts` `parseCsv`; JSON = array of objects or `{rows}`.
 **Main**: `app/src/dataSources.ts`: file watcher (like the library watcher in `app/src/library.ts`), interval fetch for URLs (http/https only, 2 MB cap, no redirects to file:), IPC `data:rows`; paths allowed only when the user picked them or via MCP; relative paths resolve from the drawing's folder (portable).
@@ -204,7 +212,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **MCP**: `add_data_source`, `list_data_sources`, `refresh_data`, `remove_data_source`.
 **Smoke**: link a temp CSV, change the file, properties update and a rule (10) recolours.
 
-## 13. Infrastructure import  (Lucid #4)
+## 13. Infrastructure import  (Lucid #4) ✅
 **What**: generate a diagram from real infrastructure: docker-compose files, Docker / Portainer API (containers, networks, ports, volumes), Kubernetes (`kubectl get -o json` or a kubeconfig context), Terraform state / `terraform show -json`, Proxmox API (nodes, VMs, LXCs, bridges, storage). Filters (namespace, label, only running, hide sidecars). Re-import updates the diagram and keeps hand edits.
 **Model** (`shared/infraImport/*.ts`, pure, one file per source; `tests/infraImport.test.ts`, fixtures `tests/fixtures/infra/`): each parser → raw `DiagramSpec` (icons by type via `findStencil`, zones per host / network / namespace / VPC, edges: depends_on, network membership, service → pod, VM → bridge; properties: ip, ports, image, status) → `normalizeSpec`.
 **Fetchers** (`app/src/infraSources.ts`, main): files via dialog; APIs (Portainer URL + token, Proxmox URL + token, kubectl via the login-shell PATH like `findClaude`); tokens in the OS keychain (`safeStorage`), never in the drawing; network only on an explicit Import / Refresh click; per-source opt-in for self-signed certificates.
@@ -214,7 +222,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **MCP**: `import_infra {source, path?|connection?, filters?, replace?}`.
 **Smoke**: compose fixture → zones per network, containers, depends_on arrows; re-import after editing the fixture keeps a moved node's position.
 
-## 14. Diagram-as-code pane  (Eraser.io, D2, Structurizr)
+## 14. Diagram-as-code pane  (Eraser.io, D2, Structurizr) ✅
 **What**: a text pane beside the canvas holding the diagram as code: mydraw YAML spec (the `import_diagram` YAML) or a Mermaid flowchart. Typing updates the canvas live; canvas edits on a built diagram (rename, add/delete node or arrow, recolour, move into a zone) write back into the code. Parse errors show inline with line numbers and leave the canvas as it was. Also imports D2 and Structurizr DSL.
 **Model**: the stored spec (`customData.mydrawDiagramSpec`, `diagramsIn`, `get_diagram_spec`) is the source. Code → spec: `yamlToSpec` (`shared/importers.ts`), `parseMermaidFlowchart` (`shared/mermaid.ts`). Spec → code: new `specToYaml` (`shared/specWriter.ts`, pure, round-trip tests) and `toMermaid` (`shared/mermaidWriter.ts`). Canvas → spec: `specFromScene(diagram elements, stored spec)` (pure): labels, edges, zones, colours read back from elements by node id; positions kept as `x/y` pins.
 **Rebuild**: debounced 600 ms → `build_diagram {replace}` in a keep-positions mode shared with item 13: nodes that exist keep their place (ELK fixed positions or layout only the new ones near their neighbours), new nodes placed, removed ones deleted; one undo step per settle. "Re-layout" button in the pane does a full layout.

@@ -1,0 +1,5 @@
+[
+  {"Id":"a1","Names":["/shop-web-1"],"Image":"nginx:1.27","State":"running","Status":"Up 2 hours","Ports":[{"PrivatePort":80,"PublicPort":8080,"Type":"tcp"},{"PrivatePort":80,"PublicPort":8080,"Type":"tcp"}],"Labels":{"com.docker.compose.project":"shop","com.docker.compose.service":"web","com.docker.compose.depends_on":"api:service_started:false"},"NetworkSettings":{"Networks":{"shop_default":{"IPAddress":"172.18.0.3"}}}},
+  {"Id":"b2","Names":["/shop-api-1"],"Image":"acme/api","State":"running","Status":"Up 2 hours","Ports":[],"Labels":{"com.docker.compose.project":"shop","com.docker.compose.service":"api"},"NetworkSettings":{"Networks":{"shop_default":{"IPAddress":"172.18.0.2"}}}},
+  {"Id":"c3","Names":["/watchtower"],"Image":"containrrr/watchtower","State":"exited","Status":"Exited (0)","Ports":[],"Labels":{},"NetworkSettings":{"Networks":{"bridge":{"IPAddress":""}}}}
+]

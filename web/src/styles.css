@@ -5349,3 +5349,266 @@ input.md-is-range {
   text-align: center;
   color: var(--md-ruler-ink);
 }
+
+/* Label placeholders (item 9): which properties the label shows. */
+.md-props-inlabel {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  color: var(--color-gray-60, #868e96);
+}
+
+/* Data badges row in Properties (item 11). */
+.md-props-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+}
+.md-props-badges-title {
+  color: var(--color-gray-60, #868e96);
+  margin-right: 2px;
+}
+.md-props-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-surface-low, #f1f3f5);
+}
+.md-props-badge.ruled {
+  font-style: italic;
+}
+.md-props-badge button {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  cursor: pointer;
+  color: inherit;
+}
+.md-props-badge-kind,
+.md-props-badge-key {
+  font-size: 0.72rem;
+  min-width: 0;
+}
+.md-props-badge-key {
+  width: 70px;
+}
+
+/* Conditional formatting dialog (item 10). */
+.md-rules {
+  width: min(720px, 94vw);
+}
+.md-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55vh;
+  overflow: auto;
+  margin: 8px 0;
+}
+.md-rules-empty {
+  color: var(--color-gray-60, #868e96);
+}
+.md-rule {
+  border: 1px solid var(--default-border-color, #dee2e6);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.md-rule.off {
+  opacity: 0.55;
+}
+.md-rule-head,
+.md-rule-cond,
+.md-rule-then {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+.md-rule-name {
+  flex: 1;
+  min-width: 120px;
+}
+.md-rule-setname {
+  width: 90px;
+}
+.md-rule-count {
+  color: var(--color-gray-60, #868e96);
+}
+.md-rule-key {
+  width: 120px;
+}
+.md-rule-value {
+  width: 120px;
+}
+.md-rule-del,
+.md-rule-cond-del {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 1rem;
+  color: inherit;
+}
+.md-rules-sets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.md-rules-set.on {
+  font-weight: 600;
+}
+
+/* Live data (item 12). */
+.md-props-input.linked {
+  background: var(--color-surface-low, #f1f3f5);
+  font-style: italic;
+}
+.md-datasrc {
+  width: min(720px, 94vw);
+}
+.md-datasrc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  max-height: 50vh;
+  overflow: auto;
+}
+.md-datasrc-item {
+  border: 1px solid var(--default-border-color, #dee2e6);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.md-datasrc-item[data-state="error"] .md-datasrc-status {
+  color: #e03131;
+}
+.md-datasrc-status {
+  flex: 1;
+  font-size: 0.8rem;
+  color: var(--color-gray-60, #868e96);
+}
+.md-datasrc-unmatched {
+  font-size: 0.75rem;
+  color: var(--color-gray-60, #868e96);
+}
+.md-datasrc-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.md-datasrc-url {
+  flex: 1;
+}
+
+/* Infrastructure import tab (item 13). */
+.md-infra {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.md-infra-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+.md-infra-url {
+  flex: 1;
+  min-width: 200px;
+}
+
+/* Diagram-as-code pane (item 14), docked right like the lint panel. */
+.md-code {
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  flex: none;
+  border-left: 1px solid var(--md-border);
+  background: var(--md-panel);
+  color: var(--md-fg);
+  overflow: hidden;
+}
+.md-code-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--md-border);
+  font-size: 0.85rem;
+}
+.md-code-close {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 1.1rem;
+  color: inherit;
+}
+.md-code-empty {
+  padding: 8px;
+  font-size: 0.8rem;
+}
+.md-code-editor {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  line-height: 18px;
+}
+.md-code-text {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.md-code .cm-editor {
+  background: transparent;
+  color: var(--md-fg);
+}
+.md-code .cm-gutters {
+  background: transparent;
+  border-right: 1px solid var(--md-border);
+  color: var(--color-gray-50, #adb5bd);
+}
+.md-code .cm-activeLine,
+.md-code .cm-activeLineGutter {
+  background: rgba(134, 142, 150, 0.08);
+}
+.md-app.theme-dark .md-code .cm-cursor {
+  border-left-color: #e9ecef;
+}
+.md-cm-sel {
+  background: rgba(105, 101, 219, 0.2) !important;
+}
+.md-cm-err {
+  background: rgba(224, 49, 49, 0.2) !important;
+}
+.md-code-error {
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  color: #e03131;
+  border-top: 1px solid var(--md-border);
+}
+
+/* A tab whose live data source failed (item 12). */
+.md-tab-data-warn {
+  margin-left: 4px;
+  color: #e8590c;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.md-inv-cell.linked {
+  font-style: italic;
+  background: var(--color-surface-low, #f1f3f5);
+}

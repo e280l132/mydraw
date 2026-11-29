@@ -2,6 +2,10 @@
 // panel next to the Colors & styles section, for one selected shape or icon node. Values live in the
 // element's customData (shared/properties.ts) and feed the inventory table, CSV and `get_inventory`.
 // Note: Excalidraw's undo does not track customData, so property edits are not undoable.
+import { placeholderKeys } from "../../shared/placeholders";
+import { badgesOf, type BadgeKind } from "../../shared/badges";
+import { setBadges } from "./badgeOps";
+import { linkedKeys } from "./dataLinkSync";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -57,6 +61,12 @@ export function PropertiesSection({ api, tick }: Props) {
 
   if (!api || !target) return null;
   const setCount = PROPERTY_FIELDS.filter((f) => stored[f.key]).length;
+  // Label placeholders (shared/placeholders.ts): which properties the label shows.
+  const labelEl = (api.getSceneElements() as El[]).find((e) => e.type === "text" && (e as El & { containerId?: string | null }).containerId === target.id);
+  const labelTemplate = labelEl?.customData?.mydrawTemplate;
+  const inLabel = typeof labelTemplate === "string" ? placeholderKeys(labelTemplate) : [];
+  // Live data (item 12): properties a data source sets are read-only here.
+  const linked = linkedKeys(target);
 
   const commit = (key: PropertyKey) => {
     // Escape blurs the field, which lands here with the typed text still in `draft`: skip it then.
@@ -106,11 +116,20 @@ export function PropertiesSection({ api, tick }: Props) {
           </button>
         </div>
       )}
+      {!collapsed && <BadgeRow api={api} target={target} />}
+      {!collapsed && inLabel.length > 0 && (
+        <div className="md-props-inlabel" title="The label shows these values and updates when they change">
+          Used in label: {inLabel.map((k) => PROPERTY_FIELDS.find((f) => f.key === k)?.label ?? k).join(", ")}
+        </div>
+      )}
       {!collapsed && PROPERTY_FIELDS.map((f) => {
         const multiline = "multiline" in f && f.multiline;
+        const from = linked.get(f.key);
         const common = {
-          className: "md-props-input",
+          className: `md-props-input${from ? " linked" : ""}`,
           "data-prop": f.key,
+          readOnly: !!from,
+          title: from ? `${f.label} from ${from} (live data)` : undefined,
           value: draft[f.key] ?? "",
           "aria-label": f.label,
           placeholder: f.label,
@@ -131,5 +150,37 @@ export function PropertiesSection({ api, tick }: Props) {
         return multiline ? <textarea key={f.key} rows={2} {...common} /> : <input key={f.key} type="text" spellCheck={false} {...common} />;
       })}
     </fieldset>
+  );
+}
+
+/** Data badges (shared/badges.ts) of the node: chips with ×, and a small adder. */
+function BadgeRow({ api, target }: { api: ExcalidrawImperativeAPI; target: El }) {
+  const own = badgesOf(target.customData);
+  const ruled = Array.isArray(target.customData?.mydrawRuleBadges) ? (target.customData.mydrawRuleBadges as unknown[]).length : 0;
+  const [kind, setKind] = useState<BadgeKind>("dot");
+  const [key, setKey] = useState("status");
+  return (
+    <div className="md-props-badges">
+      <span className="md-props-badges-title">Badges</span>
+      {own.map((b, i) => (
+        <span key={i} className="md-props-badge" data-badge-kind={b.kind}>
+          {b.kind}: {b.key ?? b.value ?? b.stencil ?? b.icon}
+          <button type="button" aria-label="Remove badge" onClick={() => setBadges(api, target.id, own.filter((_, j) => j !== i))}>
+            ×
+          </button>
+        </span>
+      ))}
+      {ruled > 0 && <span className="md-props-badge ruled" title="Added by conditional formatting rules">+{ruled} from rules</span>}
+      <select className="md-props-badge-kind" value={kind} onChange={(e) => setKind(e.target.value as BadgeKind)} aria-label="Badge kind">
+        <option value="dot">dot</option>
+        <option value="text">pill</option>
+        <option value="progress">bar</option>
+        <option value="icon">icon</option>
+      </select>
+      <input className="md-props-badge-key" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder={kind === "icon" ? "icon search" : "property"} aria-label={kind === "icon" ? "Badge icon (stencil search)" : "Badge property"} spellCheck={false} />
+      <button type="button" className="md-props-badge-add" disabled={!key.trim()} onClick={() => setBadges(api, target.id, [...own, kind === "icon" ? { kind, stencil: key.trim(), icon: "★" } : { kind, key: key.trim() }])}>
+        +
+      </button>
+    </div>
   );
 }

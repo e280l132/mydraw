@@ -2,6 +2,7 @@
 // the same builders as the agent tools: zones are mydraw zones (makeZone), labelled images are icon
 // nodes (makeIconNode), shapes/text/edges go through buildElements (bound arrows). Several pages
 // become frames stacked top to bottom. Used by the CLI (`mydraw convert x.drawio`).
+import { RENDERED_KEY, TEMPLATE_KEY } from "../../shared/placeholders";
 import { strokeFromDrawio } from "../../shared/dash";
 import { gradientFromDrawio } from "../../shared/gradient";
 import { SHADOW_PRESETS, withShadow } from "../../shared/shadow";
@@ -254,11 +255,16 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
   const all = [...out, ...built.added];
   // Members of mydraw frames written by our exporter.
   const frameOf = new Map(page.shapes.filter((s) => s.frame).map((s) => [ids(s.id), ids(s.frame!)]));
+  // draw.io placeholders=1 labels keep their template (label placeholders, web/src/placeholderSync.ts).
+  const templates = new Map(page.shapes.filter((s) => s.labelTemplate).map((s) => [ids(s.id), s]));
   const placed = all.map((el) => {
     const owner = (el as El & { containerId?: string | null }).containerId ?? el.id;
     const base = owner.replace(/\.(img|title)$/, ""); // icon image / zone title -> its node / zone
     const f = frameOf.get(base);
-    return f ? newElementWith(el, { frameId: f }) : el;
+    let out = f ? newElementWith(el, { frameId: f }) : el;
+    const tpl = el.type === "text" ? templates.get(base) : undefined;
+    if (tpl) out = newElementWith(out, { customData: { ...(out.customData ?? {}), [TEMPLATE_KEY]: tpl.labelTemplate, [RENDERED_KEY]: (out as El & { originalText?: string }).originalText ?? tpl.label } } as never);
+    return out;
   });
   return { elements: [...placed, ...frames], files };
 }

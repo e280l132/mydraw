@@ -86,6 +86,15 @@ const bridge: MydrawBridge = {
   pickDrawingForLink: () => ipcRenderer.invoke("link:pick-drawing"),
   importDiagram: (req) => ipcRenderer.invoke("ui:import-diagram", req),
   pickImportFile: () => ipcRenderer.invoke("ui:pick-import-file"),
+  pickDataSource: () => ipcRenderer.invoke("data:pick"),
+  pickInfraFile: () => ipcRenderer.invoke("ui:pick-infra-file"),
+  importInfra: (req) => ipcRenderer.invoke("ui:import-infra", req),
+  setDiagramCode: (req) => ipcRenderer.invoke("ui:set-diagram-code", req),
+  readDataSource: (ref, base) => ipcRenderer.invoke("data:read", ref, base),
+  watchDataSource: (ref, base) => ipcRenderer.invoke("data:watch", ref, base),
+  unwatchDataSource: (abs) => ipcRenderer.invoke("data:unwatch", abs),
+  readInfraStatus: (infra) => ipcRenderer.invoke("infra:status", infra),
+  onDataChanged: (cb) => subscribe("data:changed", cb),
 };
 
 contextBridge.exposeInMainWorld("mydraw", bridge);

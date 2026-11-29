@@ -1,7 +1,8 @@
-// Shadow draw hooks (see shared/shadow.ts). Excalidraw's per-element renderers are patched
-// (scripts/excalidrawPatch.mjs, "shadows") to hand a shadowed element to these hooks, which call
-// the original renderer back with the shadow set up around it. Installed on import; main.tsx imports
-// this module before anything renders (the app and the headless CLI).
+// Shadow draw hooks (see shared/shadow.ts). A `wrap` stage of the element pipeline
+// (web/src/elementPipeline.ts): Excalidraw's per-element renderers hand an element to the pipeline,
+// which calls these hooks with the rest of the chain as `fn`; they call it back with the shadow set
+// up around it. Registered on import; main.tsx imports this module before anything renders (the app
+// and the headless CLI).
 //
 // Canvas (`renderElement`):
 // - On screen an element is ONE drawImage of its cached element canvas, so the context's shadow
@@ -19,6 +20,7 @@ import { preDarkColor } from "../../shared/grid";
 import { canShadow, contactEllipse, drawnBox, shadowExtent, shadowKind, shadowLayers, shadowOf, shadowOffset, shadowRgba, type Shadow, type ShadowBoxInput, type ShadowLayer } from "../../shared/shadow";
 import { THEME_FILTER } from "./darkImages";
 import { gradientOf, linearEnds, radialEnds, type Gradient } from "../../shared/gradient";
+import { registerStage } from "./elementPipeline";
 
 type El = ShadowBoxInput & { id: string; customData?: Record<string, unknown> | null };
 type AnyFn = (...args: unknown[]) => unknown;
@@ -28,10 +30,6 @@ interface Hook {
 }
 
 declare global {
-  // eslint-disable-next-line no-var
-  var __mydrawShadowRender: Hook | undefined;
-  // eslint-disable-next-line no-var
-  var __mydrawSvgShadow: Hook | undefined;
   // eslint-disable-next-line no-var
   var __mydrawShadowDraws: { screen: number; layer: number; svg: number; inner: number; contact: number; gradient: number } | undefined;
 }
@@ -209,7 +207,7 @@ function innerShadow(layer: HTMLCanvasElement, s: Shadow, k: number, color: stri
   draws.inner++;
 }
 
-globalThis.__mydrawShadowRender = {
+const canvasShadow: Hook = {
   wants,
   run(fnIn, argsIn) {
     const el0 = argsIn[0] as El;
@@ -379,7 +377,7 @@ function contactSvg(doc: Document, el: El, s: Shadow, color: string, offsetX: nu
   return g;
 }
 
-globalThis.__mydrawSvgShadow = {
+const svgShadow: Hook = {
   wants,
   run(fn, args) {
     const [el, elementsMap, rsvg, svgRoot, files, offsetX, offsetY, renderConfig] = args as [El, unknown, unknown, SVGElement, unknown, number, number, { exportWithDarkMode?: boolean }];
@@ -441,3 +439,10 @@ globalThis.__mydrawSvgShadow = {
     return out;
   },
 };
+
+// Outermost wrap (order 10): later wrap stages draw inside the shadow.
+registerStage({
+  id: "shadow",
+  order: 10,
+  wrap: { wants, canvas: (next, args) => canvasShadow.run(next, args), svg: (next, args) => svgShadow.run(next, args) },
+});

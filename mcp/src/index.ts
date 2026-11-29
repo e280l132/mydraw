@@ -216,7 +216,8 @@ const server = new McpServer(
       "Styling beyond Excalidraw's own: fillStyle patterns (hachure, cross-hatch, solid, zigzag, zigzag-line, dots, dashed; fillPattern {weight, gap} sets the hatch line width and spacing apart from the border), gradient fills on rectangles/diamonds/ellipses (`gradient`: a preset like \"sky\" or {from, to, kind: linear|radial, angle}), extra dash styles (strokeStyle short-dash, long-dash, dash-dot, dash-dot-dot, fine-dot, sparse-dot), shadow kinds (drop, inner, layered, extrude = 3D, contact = ground; presets soft, drop, lifted, hard, glow, long, inner, elevated, neon, extrude, float) and text outlines. They work in add_elements, update_elements, build_diagram nodes/edges/zones and style presets, and show in every export.",
       "Make diagrams look good: build_diagram's default look (polished) colours nodes by role (give `role` when the guess would be wrong), soft shadows, firm strokes; mark the main path's arrows weight primary and give each relationship a kind (own colour/dash) and a legend. To restyle an existing drawing without moving anything, follow the polish_diagram prompt (it has the full design guide).",
       "Copy a look from one element to others with copy_look {from, to, parts}: the fill (with its gradient or pattern) by default; add stroke, effects (shadow, opacity) or text (font, size, colour, outline of text or labels).",
-      "Fonts: list_fonts, then fontFamily by name (\"Inter Bold\", \"Caveat\") on text, labels, update_elements and style presets. Node data (ip, hostname, vlan, role, owner, url, notes): set_properties / build_diagram `data`; review with get_inventory.",
+      "Fonts: list_fonts, then fontFamily by name (\"Inter Bold\", \"Caveat\") on text, labels, update_elements and style presets. Node data (ip, hostname, vlan, role, owner, url, notes): set_properties / build_diagram `data`; review with get_inventory. A label may hold `%key%` placeholders (\"web-1\\n%ip%\", or build_diagram labelTemplate \"{label}\\n%ip%\"): the canvas shows the property value and updates when it changes (get_scene labelTemplate).",
+      "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
   },
@@ -248,6 +249,7 @@ const iconStyle = z
   );
 const ids = z.array(z.string()).describe("Element ids");
 const loose = z.record(z.string(), z.any());
+const badgeList = z.union([z.string(), z.array(z.union([z.string(), loose]))]);
 const shadowArg = z
   .union([z.boolean(), z.enum(["soft", "drop", "lifted", "hard", "glow", "long", "inner", "elevated", "neon", "extrude", "float", "none"]), loose, z.null()])
   .optional()
@@ -410,6 +412,7 @@ tool(
     'Text: {type:"text", x, y, text, fontSize, fontFamily (a name from list_fonts, e.g. "Inter Bold" or "Caveat"), textAlign, textOutline:{color, width?} (outline around the letters)}; labels take fontFamily too. Any shape, text, line, arrow, freedraw or image takes shadow: true | "soft"|"drop"|"lifted"|"hard"|"glow"|"long"|"inner"|"elevated"|"neon"|"extrude"|"float" | {preset?, kind: drop|inner|layered|extrude|contact, color, opacity, blur, distance, angle, amount}. Rectangles, diamonds and ellipses take gradient: "sky"|"sunset"|"mint"|"grape"|"slate"|"peach"|"glow"|"spot" (preset) or {from, to (names or hex), kind: "linear"|"radial", angle (degrees, 90 = top to bottom)}. Rectangles, diamonds, ellipses and closed lines with a pattern fill (hachure, cross-hatch, ...) take fillPattern: {weight (line width 0.25-8 px), gap (spacing 2-48 px)}; otherwise the hatch follows strokeWidth (weight = strokeWidth/2, gap = strokeWidth*4). Frames: {type:"frame", x, y, width, height, name, children:[ids]}.',
     'Arrows/lines: {type:"arrow"|"line", from:id, to:id, label, routing:"straight"|"elbow"|"curved"} draws a bound connector edge to edge (ids may be earlier in the same call or already in the drawing); or give x, y, points:[[0,0],[dx,dy],...] for a free line.',
     "pinned: true on a shape, text, image or zone keeps it in place for auto_layout, tidy, align, distribute and snap.",
+    "badges (data badges drawn on a shape or icon node from its properties, moving and exporting with it: a list of {kind dot|text|progress|icon, key (property shown) or value, position top-right|top-left|bottom-right|bottom-left|top|bottom, colorMap {value: color} for dots/pills (default: up/ok/running green, warn/degraded orange, down/error/stopped red), color, icon (glyph like \"⚠\"), stencil (an icon badge drawn from a stencil: id or \"Collection:query\", e.g. \"Dashboard Icons:grafana\"; the glyph shows until it loads)}; \"status\" = a status dot from the status property; null removes).",
     'Dimension lines: {type:"dimension", start:[x,y], end:[x,y]} = an arrow with bar ends labelled with its length in the drawing\'s units (set_scale); the label follows when it is moved.',
     "Colors are hex. Unset style fields use the drawing's current style.",
   ].join("\n"),
@@ -447,11 +450,107 @@ tool(
   [
     "Change elements: [{id, ...fields}]. Fields: x, y, dx, dy, width, height, angle, strokeColor, backgroundColor, fillStyle (solid|hachure|cross-hatch|zigzag|zigzag-line|dots|dashed), strokeWidth, strokeStyle (solid|dashed|dotted|short-dash|long-dash|dash-dot|dash-dot-dot|fine-dot|sparse-dot), roughness, opacity, roundness, text, fontSize, fontFamily, textAlign, link, locked, name (frames), startArrowhead, endArrowhead,",
     "label (shape/arrow label text, icon-node caption or zone title; null removes it), data (merged into custom properties, e.g. {ip, hostname}), routing (arrows: straight|elbow|curved), textOutline ({color, width?} = a colored outline around the letters, width 0.5-16 px, default 2, drawn at most fontSize/4; on a shape or arrow it outlines the label; null removes it),",
-    "shadow (true = soft, a preset soft|drop|lifted|hard|glow|long|inner|elevated|neon|extrude|float, or {preset?, kind drop|inner|layered|extrude|contact, color hex, opacity 0-1, blur 0-80, distance 0-80, angle degrees with 90 = down, amount 0-100}; null removes; on an icon node it goes under the icon), shadowLabel (true: the label or caption gets the same shadow; false removes it). gradient (rectangles/diamonds/ellipses: preset sky|sunset|mint|grape|slate|peach|glow|spot, or {from, to, kind linear|radial, angle}; null = flat fill). fillPattern (pattern fills: {weight?, gap?} px = hatch line width and spacing; null = follow the stroke width again; changing strokeWidth alone keeps the hatch as it was). iconStyle (icons, icon nodes and drawn shapes: original | pen | marker | pencil | crayon | ink | line-art | hatch | wobble, or {preset, roughness, fill, outline, weight, offset, hatchGap, hatchAngle, doubleStroke, texture, seed}; a new seed redraws the strokes). pinned (true/false: keep it in place for auto_layout, tidy, align, distribute and snap; on a label or icon image it pins the shape or node).",
+    "shadow (true = soft, a preset soft|drop|lifted|hard|glow|long|inner|elevated|neon|extrude|float, or {preset?, kind drop|inner|layered|extrude|contact, color hex, opacity 0-1, blur 0-80, distance 0-80, angle degrees with 90 = down, amount 0-100}; null removes; on an icon node it goes under the icon), shadowLabel (true: the label or caption gets the same shadow; false removes it). gradient (rectangles/diamonds/ellipses: preset sky|sunset|mint|grape|slate|peach|glow|spot, or {from, to, kind linear|radial, angle}; null = flat fill). fillPattern (pattern fills: {weight?, gap?} px = hatch line width and spacing; null = follow the stroke width again; changing strokeWidth alone keeps the hatch as it was). iconStyle (icons, icon nodes and drawn shapes: original | pen | marker | pencil | crayon | ink | line-art | hatch | wobble, or {preset, roughness, fill, outline, weight, offset, hatchGap, hatchAngle, doubleStroke, texture, seed}; a new seed redraws the strokes). pinned (true/false: keep it in place for auto_layout, tidy, align, distribute and snap; on a label or icon image it pins the shape or node). badges (data badges drawn on a shape or icon node from its properties, moving and exporting with it: a list of {kind dot|text|progress|icon, key (property shown) or value, position top-right|top-left|bottom-right|bottom-left|top|bottom, colorMap {value: color} for dots/pills (default: up/ok/running green, warn/degraded orange, down/error/stopped red), color, icon (glyph like \"⚠\"), stencil (an icon badge drawn from a stencil: id or \"Collection:query\", e.g. \"Dashboard Icons:grafana\"; the glyph shows until it loads)}; \"status\" = a status dot from the status property; null removes).",
     "Moved or resized shapes keep their label centred and their arrows attached.",
   ].join(" "),
   { drawing, updates: z.array(loose) },
   call("update_elements"),
+);
+tool(
+  "get_diagram_code",
+  "A built diagram as code (YAML = the import_diagram / build_diagram spec with `a -> b: label` edges, or a Mermaid flowchart), including the edits the user made on the canvas (renames, deleted or added nodes and arrows, moves between zones). Edit it and send it back with set_diagram_code: often easier than many element edits.",
+  { drawing, diagram: z.string().optional().describe("Diagram id (default: the only one)"), format: z.enum(["yaml", "mermaid"]).optional() },
+  call("get_diagram_code"),
+);
+tool(
+  "set_diagram_code",
+  "Rebuild a diagram from code (yaml, mermaid, d2 or structurizr): nodes that are still there keep the place and the size the user gave them, new ones are laid out, removed ones go. One undo step. Without a diagram in the drawing (or with `diagram` naming none), builds a new one. YAML keeps node ids exactly as written.",
+  { drawing, code: z.string(), format: z.enum(["yaml", "mermaid", "d2", "structurizr"]).optional(), diagram: z.string().optional(), adopt: ids.optional().describe("Loose shapes (and the arrows between them) to turn into this diagram in place: their ids are the code's node ids") },
+  call("set_diagram_code"),
+);
+tool(
+  "import_infra",
+  [
+    "Draw real infrastructure as a diagram (zones, icons, arrows, properties such as ip / status / image / ports), built like build_diagram:",
+    "source compose (docker-compose.yml: services, networks, depends_on), docker (local docker inspect, or a saved docker API / inspect JSON), portainer (url + token: containers), kubernetes (kubectl get -o json, or the local kubectl with filters.namespace / context: workloads, services, ingresses per namespace), terraform (terraform show -json or a state file: VPC / subnet zones, resources, depends_on), proxmox (url + API token USER@REALM!ID=SECRET: hosts, VMs, LXCs, storage, bridges); auto detects files.",
+    "Give path (a file) or text, else it reads the live source. Tokens are kept in the OS keychain, never in the drawing.",
+    "Re-import: replace (the diagram id) or refresh (diagram id: read its source again): nodes keep the place and look the user gave them, new ones are laid out, removed ones stay greyed with a \"removed\" badge until a re-import with dropRemoved.",
+  ].join(" "),
+  {
+    drawing,
+    source: z.enum(["auto", "compose", "docker", "portainer", "kubernetes", "terraform", "proxmox"]).optional(),
+    path: z.string().optional().describe("A file to read (compose YAML, JSON from docker / kubectl / terraform / Proxmox)"),
+    text: z.string().optional().describe("The same, inline"),
+    url: z.string().optional().describe("Portainer or Proxmox server, e.g. https://pve.lan:8006"),
+    token: z.string().optional().describe("API token (remembered encrypted for that server)"),
+    insecure: z.boolean().optional().describe("Accept a self-signed certificate for this server"),
+    context: z.string().optional().describe("kubectl context"),
+    filters: z
+      .object({
+        namespace: z.union([z.string(), z.array(z.string())]).optional(),
+        label: z.string().optional().describe("key=value"),
+        onlyRunning: z.boolean().optional(),
+        exclude: z.string().optional().describe("Leave out names containing this"),
+        pods: z.boolean().optional().describe("Kubernetes: show pods too"),
+        icons: z.boolean().optional().describe("false = shapes only"),
+      })
+      .optional(),
+    title: z.string().optional(),
+    replace: z.union([z.string(), z.boolean()]).optional(),
+    refresh: z.string().optional().describe("Diagram id: read its source again (same filters)"),
+    liveStatus: z.boolean().optional().describe("Also add a data source that reads this source again every `every` seconds and updates the nodes' properties (status, ip, ...) without a re-layout; pair with set_rules / badges for a live status view"),
+    every: z.number().optional().describe("Seconds between live status reads (default 60, min 10)"),
+    dropRemoved: z.boolean().optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+  },
+  call("import_infra"),
+);
+tool(
+  "add_data_source",
+  [
+    "Link a CSV or JSON file (or an http(s) URL) to the drawing: each row matches a node (by key column vs the node's id, hostname / name property or label first line) and its other columns become the node's properties, updated live when the file changes (watched) or every `every` seconds (URLs).",
+    "Combine with label placeholders (%status%), set_rules and badges for a live status diagram. Returns rows, matched count, unmatched keys and columns.",
+  ].join(" "),
+  {
+    drawing,
+    path: z.string().optional().describe("CSV / JSON file (absolute)"),
+    url: z.string().optional().describe("http(s) URL instead of a file"),
+    id: z.string().optional(),
+    name: z.string().optional(),
+    format: z.enum(["csv", "json"]).optional().describe("Default: from the extension"),
+    key: z.string().optional().describe("Key column (default: id, hostname, host, name or label, else the first)"),
+    match: z.enum(["auto", "id", "hostname", "name", "label"]).optional().describe("What the key is compared with (default auto = any)"),
+    columns: z.array(z.string()).optional().describe("Only these columns become properties"),
+    refresh: z.enum(["watch", "interval", "manual"]).optional().describe("Default: watch for files, interval for URLs"),
+    every: z.number().optional().describe("Seconds between fetches for refresh interval (min 10, default 60)"),
+  },
+  call("add_data_source"),
+);
+tool("list_data_sources", "The drawing's live data sources with their last status (rows, matched, unmatched, error).", { drawing }, call("list_data_sources"));
+tool("refresh_data", "Read the drawing's data sources again now (all, or one by id).", { drawing, id: z.string().optional() }, call("refresh_data"));
+tool("remove_data_source", "Unlink a data source; the properties it set stay as they are.", { drawing, id: z.string() }, call("remove_data_source"));
+tool(
+  "list_rules",
+  "The drawing's conditional formatting rules (in order; later rules win where they set the same field) and how many nodes each matches now.",
+  { drawing },
+  call("list_rules"),
+);
+tool(
+  "set_rules",
+  [
+    "Replace the drawing's conditional formatting rules (saved in the drawing). Rules restyle shapes live from their properties (set_properties, build_diagram data, live data):",
+    "{id?, name?, enabled?, set? (a group name, switched together), when: [{key, op = != > < >= <= contains empty notEmpty, value}], match all|any, style {fill, stroke, strokeWidth, strokeStyle solid|dashed|dotted, fillStyle, opacity}, badges [...]}.",
+    "Numbers compare numerically, text case-insensitively; keys accept property aliases (ip = address). The shape's own look is kept and comes back when no rule matches. Example: [{when: [{key: \"status\", op: \"=\", value: \"down\"}], style: {fill: \"red\"}}].",
+  ].join(" "),
+  { drawing, rules: z.array(loose) },
+  call("set_rules"),
+);
+tool(
+  "delete_rule",
+  "Delete one conditional formatting rule by id; shapes it styled get their own look back.",
+  { drawing, id: z.string() },
+  call("delete_rule"),
 );
 tool(
   "pin",
@@ -613,6 +712,7 @@ const node = z
     data: z.record(z.string(), z.any()).optional().describe("Custom properties, e.g. {ip, hostname}"),
     link: z.string().optional(),
     pinned: z.boolean().optional().describe("Keep this node in place: auto_layout, tidy, align and rebuilds (replace) don't move it"),
+    badges: badgeList.optional().describe("Data badges from the node's data, e.g. [{kind: \"dot\", key: \"status\"}, {kind: \"text\", key: \"vlan\", position: \"top\"}]"),
   })
   .describe("A node: a shape with a label, or an icon with a caption");
 const zone = z.object({
@@ -673,6 +773,8 @@ const placeOpts = {
   kinds: z.record(z.string(), kindStyle).optional().describe('Style per relationship kind, e.g. {"Traffic": {"color": "#1971c2", "weight": "primary"}, "Async": {"style": "dashed", "head": "triangle_outline"}}; kinds without an entry get a distinct colour'),
   legend: z.union([z.boolean(), z.string()]).optional().describe("Add a legend (true or its title)"),
   showData: z.array(z.string()).optional().describe('Node `data` keys shown as each node\'s subtitle when it has none, e.g. ["instanceType", "ip"]'),
+  badges: badgeList.optional().describe("Badges for every node that has none of its own (e.g. a status dot on each)"),
+  labelTemplate: z.string().optional().describe('Every node\'s label through a template: {label} = its label, %key% = a data value kept live (re-rendered when the property changes), e.g. "{label}\\n%ip%"'),
   views: z
     .array(
       z.object({
@@ -740,7 +842,7 @@ tool(
     "YAML: the build_diagram spec written as YAML (nodes list or map, zones, edges, direction) with shortcuts: a node can be just a name; an edge can be a string like `web -> db: SQL`, `a <-> b`, `a -- b`.",
     "Mermaid: same as mermaid_to_scene. Same layout, zones, icons and elbow arrows as build_diagram; returns warnings (icons not found, nodes created from links). One undo step.",
   ].join(" "),
-  { drawing, format: z.enum(["csv", "yaml", "mermaid"]).optional(), text: z.string().optional(), path: z.string().optional().describe("Absolute path of a .csv/.yaml/.mmd file"), ...layoutOpts, ...placeOpts },
+  { drawing, format: z.enum(["csv", "yaml", "mermaid", "d2", "structurizr"]).optional(), text: z.string().optional(), path: z.string().optional().describe("Absolute path of a .csv/.yaml/.mmd/.d2/.dsl file (D2 and Structurizr DSL: a common subset)"), ...layoutOpts, ...placeOpts },
   call("import_diagram"),
 );
 tool(

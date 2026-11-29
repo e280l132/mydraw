@@ -26,7 +26,7 @@ import { BUILTIN_PRESETS, normalizeStyle, stylePatch } from "../shared/styles";
 import { toDrawio } from "../shared/drawioWriter";
 import { readDrawio } from "../shared/drawioReader";
 // @ts-expect-error plain JS build script
-import { patchPanelPin, patchShadow, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
+import { patchPanelPin, patchRenderers, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
 
 describe("normalizeShadow", () => {
   it("fills missing fields, clamps, expands short hex", () => {
@@ -195,17 +195,17 @@ describe("Excalidraw renderer patch", () => {
   ] as const) {
     it(`delegates renderElement and renderElementToSvg in the ${name} chunk`, () => {
       const code = patchTextOutline(patchPanelPin(readFileSync(path.join(dist, file), "utf8")));
-      const out: string | null = patchShadow(code);
+      const out: string | null = patchRenderers(code);
       expect(out).not.toBeNull();
-      expect(out!.match(/globalThis\.__mydrawShadowRender\?\.wants\(/g)).toHaveLength(1);
-      expect(out!.match(/globalThis\.__mydrawSvgShadow\?\.wants\(/g)).toHaveLength(1);
+      expect(out!.match(/globalThis\.__mydrawRender\?\.wants\(/g)).toHaveLength(1);
+      expect(out!.match(/globalThis\.__mydrawSvgRender\?\.wants\(/g)).toHaveLength(1);
       // The original bodies stay intact after the delegation.
       expect(out!.length).toBeGreaterThan(code.length);
-      expect(out!.replace(/if\(globalThis\.__mydraw(ShadowRender|SvgShadow)\?\.wants\([^;]*;/g, "")).toBe(code);
+      expect(out!.replace(/if\(globalThis\.__mydraw(Render|SvgRender)\?\.wants\([^;]*;/g, "")).toBe(code);
     });
   }
   it("returns null when the renderers are missing", () => {
-    expect(patchShadow("const x = 1;")).toBeNull();
+    expect(patchRenderers("const x = 1;")).toBeNull();
   });
 });
 

@@ -177,6 +177,7 @@ export type MenuCommand =
   | { type: "toggleLint" }
   | { type: "togglePinPanel" }
   | { type: "togglePin" }
+  | { type: "labelProperty"; key: string }
   | { type: "layoutAs"; kind: LayoutKindId }
   | { type: "selectWhere"; pick: SelectPickId }
   | { type: "matchSize"; dimension: SizeDimension }
@@ -184,10 +185,16 @@ export type MenuCommand =
   | { type: "saveNamedVersion" }
   | { type: "replaceShape" }
   | { type: "toggleMinimap" }
+  | { type: "toggleCodePane" }
   | { type: "togglePageView" }
   | { type: "toggleRulers" }
   | { type: "clearGuides" }
   | { type: "drawingScale" }
+  | { type: "conditionalFormatting" }
+  | { type: "dataSources" }
+  | { type: "refreshInfra" }
+  | { type: "addBadge"; kind: "dot" | "text" | "progress"; key: string }
+  | { type: "clearBadges" }
   | { type: "dimensionLine" }
   | { type: "measureLines" }
   | { type: "inventory" }
@@ -243,9 +250,25 @@ export interface MydrawBridge {
   /** Ask for a drawing to link to; returns its absolute path (nothing is opened). */
   pickDrawingForLink(): Promise<string | null>;
   /** Build a diagram from CSV / YAML / Mermaid text in the active drawing (same as the MCP `import_diagram`). */
-  importDiagram(req: { format: "csv" | "yaml" | "mermaid"; text: string }): Promise<ImportSummary>;
+  importDiagram(req: { format: "csv" | "yaml" | "mermaid" | "d2" | "structurizr"; text: string }): Promise<ImportSummary>;
   /** Ask for a CSV / YAML / Mermaid file; returns its text, or null if cancelled. */
-  pickImportFile(): Promise<{ name: string; format: "csv" | "yaml" | "mermaid" | null; text: string } | null>;
+  pickImportFile(): Promise<{ name: string; format: "csv" | "yaml" | "mermaid" | "d2" | "structurizr" | null; text: string } | null>;
+  /** Infrastructure import (item 13): pick a compose / JSON file; its absolute path, or null. */
+  pickInfraFile(): Promise<string | null>;
+  /** Diagram-as-code pane: rebuild a diagram from code (set_diagram_code). */
+  setDiagramCode(req: { code: string; format: string; diagram?: string; adopt?: string[]; drawing?: string; relayout?: boolean }): Promise<Record<string, unknown>>;
+  /** Run import_infra (see the MCP tool) in the active drawing. */
+  importInfra(req: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Live data (item 12): pick a CSV / JSON file (allowed from then on); its absolute path, or null. */
+  pickDataSource(): Promise<string | null>;
+  /** Read a data source (path relative to `base`, the drawing file, or an http(s) URL). */
+  readDataSource(ref: string, base: string | null): Promise<{ abs: string; text: string }>;
+  /** Watch a data file; "data:changed" fires with its absolute path. Returns that path. */
+  watchDataSource(ref: string, base: string | null): Promise<string>;
+  unwatchDataSource(abs: string): Promise<void>;
+  /** An imported infrastructure source read again for status: JSON rows {id, ...properties}. */
+  readInfraStatus(infra: Record<string, unknown>): Promise<string>;
+  onDataChanged(cb: (abs: string) => void): () => void;
   /** Open a file from the recent list; missing files are dropped from the list. */
   openRecent(path: string): Promise<OpenedFile[]>;
   clearRecent(): Promise<void>;

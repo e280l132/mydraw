@@ -1,3 +1,5 @@
+import { setupDataSources } from "./dataSources";
+import { infraStatusText } from "./infraSources";
 import { BrowserWindow, ClipboardItem, app, clipboard, dialog, ipcMain, nativeTheme, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
@@ -54,6 +56,18 @@ let rendererReady = false;
 const pendingPaths: string[] = [];
 /** Paths the renderer may write to: ones the user opened or picked in a dialog. */
 const allowedPaths = new Set<string>();
+let dataSources: ReturnType<typeof setupDataSources> | null = null;
+/** Infrastructure files the user picked or the agent named this session (item 13). */
+const infraFiles = new Set<string>();
+
+/** May the renderer have `file` read for an infrastructure import or status? Asks once otherwise. */
+async function permitInfraFile(file: string): Promise<void> {
+  if (infraFiles.has(file)) return;
+  if (isTest || !win) throw new Error("that file was not chosen in this session");
+  const ok = await dialog.showMessageBox(win, { type: "question", buttons: ["Read It", "Cancel"], defaultId: 0, cancelId: 1, message: "Read this file again?", detail: `The diagram was imported from:\n${file}` });
+  if (ok.response !== 0) throw new Error("cancelled");
+  infraFiles.add(file);
+}
 
 const DRAWING_FILTERS = [{ name: "Excalidraw drawing", extensions: ["excalidraw"] }];
 
@@ -480,6 +494,8 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     store,
     openFile: (abs) => open(abs),
     allowPath: (abs) => allowedPaths.add(abs),
+    allowData: (ref, base) => dataSources!.allow(ref, base && allowedPaths.has(base) ? base : null),
+    allowInfraFile: (abs) => infraFiles.add(abs),
   });
   // Internal methods without an MCP tool, used by scripts/verify-package.mjs and the smoke test.
   const handler = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
@@ -509,17 +525,65 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     if (e.sender !== win?.webContents) throw new Error("invalid request");
     if (!req || typeof req !== "object") throw new Error("invalid request");
     const { format, text } = req as { format?: unknown; text?: unknown };
-    if ((format !== "csv" && format !== "yaml" && format !== "mermaid") || typeof text !== "string") throw new Error("invalid request");
+    if (!["csv", "yaml", "mermaid", "d2", "structurizr"].includes(format as string) || typeof text !== "string") throw new Error("invalid request");
     const r = (await handler("import_diagram", { format, text, zoom: true })) as { nodes?: unknown; edges?: unknown; warnings?: unknown };
     const count = (v: unknown) => (Array.isArray(v) ? v.length : typeof v === "number" ? v : undefined);
     return { nodes: count(r.nodes), edges: count(r.edges), warnings: Array.isArray(r.warnings) ? r.warnings.map(String) : [] };
+  });
+  // Infrastructure import (item 13) from the Import dialog / "Refresh from source". A file path must have
+  // been picked here (or given by the agent), or the user agrees (a path stored in a drawing could point anywhere).
+  ipcMain.handle("ui:pick-infra-file", async (e) => {
+    if (e.sender !== win?.webContents || !win) throw new Error("invalid request");
+    const res = await dialog.showOpenDialog(win, {
+      properties: ["openFile"],
+      filters: [
+        { name: "Infrastructure (compose YAML, JSON)", extensions: ["yml", "yaml", "json", "tfstate"] },
+        { name: "All files", extensions: ["*"] },
+      ],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const file = path.resolve(res.filePaths[0]);
+    infraFiles.add(file);
+    return file;
+  });
+  ipcMain.handle("ui:import-infra", async (e, req: unknown) => {
+    if (e.sender !== win?.webContents || !win) throw new Error("invalid request");
+    if (!req || typeof req !== "object") throw new Error("invalid request");
+    const r = req as Record<string, unknown>;
+    if (r.path !== undefined) {
+      if (typeof r.path !== "string" || !path.isAbsolute(r.path)) throw new Error("invalid path");
+      await permitInfraFile(path.resolve(r.path));
+    }
+    const allowed = ["source", "path", "text", "url", "token", "insecure", "context", "filters", "title", "replace", "refresh", "dropRemoved", "drawing", "liveStatus", "every"];
+    const params = Object.fromEntries(Object.entries(r).filter(([k]) => allowed.includes(k)));
+    return handler("import_infra", { ...params, zoom: true });
+  });
+  // Diagram-as-code pane (item 14): code -> rebuild (set_diagram_code).
+  ipcMain.handle("ui:set-diagram-code", async (e, req: unknown) => {
+    if (e.sender !== win?.webContents) throw new Error("invalid request");
+    if (!req || typeof req !== "object") throw new Error("invalid request");
+    const r = req as Record<string, unknown>;
+    if (typeof r.code !== "string" || r.code.length > 2_000_000) throw new Error("invalid request");
+    const allowed = ["code", "format", "diagram", "adopt", "drawing", "relayout"];
+    return handler("set_diagram_code", { ...Object.fromEntries(Object.entries(r).filter(([k]) => allowed.includes(k))), zoom: false });
+  });
+  // An imported source read again for live status (a data source with `infra`).
+  ipcMain.handle("infra:status", async (e, infra: unknown) => {
+    if (e.sender !== win?.webContents) throw new Error("invalid request");
+    if (!infra || typeof infra !== "object" || typeof (infra as { source?: unknown }).source !== "string") throw new Error("invalid request");
+    const i = infra as { source: string; path?: unknown; url?: unknown; context?: unknown; filters?: unknown };
+    if (i.path !== undefined) {
+      if (typeof i.path !== "string" || !path.isAbsolute(i.path)) throw new Error("invalid path");
+      await permitInfraFile(path.resolve(i.path));
+    }
+    return infraStatusText({ source: i.source, path: typeof i.path === "string" ? path.resolve(i.path) : undefined, url: typeof i.url === "string" ? i.url : undefined, context: typeof i.context === "string" ? i.context : undefined, filters: i.filters && typeof i.filters === "object" ? (i.filters as Record<string, unknown>) : undefined });
   });
   ipcMain.handle("ui:pick-import-file", async (e) => {
     if (e.sender !== win?.webContents || !win) throw new Error("invalid request");
     const res = await dialog.showOpenDialog(win, {
       properties: ["openFile"],
       filters: [
-        { name: "Diagram text", extensions: ["csv", "tsv", "yaml", "yml", "mmd", "mermaid"] },
+        { name: "Diagram text", extensions: ["csv", "tsv", "yaml", "yml", "mmd", "mermaid", "d2", "dsl"] },
         { name: "All files", extensions: ["*"] },
       ],
     });
@@ -585,6 +649,7 @@ if (!isTest && !app.requestSingleInstanceLock()) {
     registerIpc();
     registerPdfIpc();
     const store = setupLibrary(() => win, settings, (patch) => updateSettings(patch));
+    dataSources = setupDataSources({ getWin: () => win, isOpenedFile: (abs) => allowedPaths.has(abs), isTest });
     setupFonts();
     createWindow();
     setupUpdater({

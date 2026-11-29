@@ -198,6 +198,8 @@ interface Cell {
   geometry: string;
   /** Extra <object> attributes (user properties, link). */
   props: Record<string, string>;
+  /** The label is a template with `%key%` placeholders (draw.io `placeholders="1"`). */
+  placeholders?: boolean;
   source?: string;
   target?: string;
 }
@@ -220,11 +222,19 @@ function cellXml(c: Cell): string {
   const kindAttr = c.kind === "vertex" ? 'vertex="1"' : 'edge="1"';
   const ends = `${c.source ? ` source="${escapeXml(c.source)}"` : ""}${c.target ? ` target="${escapeXml(c.target)}"` : ""}`;
   const propNames = Object.keys(c.props);
-  if (!propNames.length) {
+  if (!propNames.length && !c.placeholders) {
     return `<mxCell id="${escapeXml(c.id)}" value="${escapeXml(c.value)}" style="${escapeXml(c.style)}" ${kindAttr} parent="${escapeXml(c.parent)}"${ends}>${c.geometry}</mxCell>`;
   }
   const attrs = propNames.map((k) => ` ${k}="${escapeXml(c.props[k])}"`).join("");
-  return `<object label="${escapeXml(c.value)}"${attrs} id="${escapeXml(c.id)}"><mxCell style="${escapeXml(c.style)}" ${kindAttr} parent="${escapeXml(c.parent)}"${ends}>${c.geometry}</mxCell></object>`;
+  const ph = c.placeholders ? ' placeholders="1"' : "";
+  return `<object label="${escapeXml(c.value)}"${ph}${attrs} id="${escapeXml(c.id)}"><mxCell style="${escapeXml(c.style)}" ${kindAttr} parent="${escapeXml(c.parent)}"${ends}>${c.geometry}</mxCell></object>`;
+}
+
+/** A cell's label: the template (with placeholders=1) when the label has one, else its text. */
+function labelCell(t: DrawioEl | undefined): { value: string; placeholders?: boolean } {
+  const tpl = t?.customData?.mydrawTemplate;
+  if (typeof tpl === "string" && /%[A-Za-z_][\w.-]*%/.test(tpl)) return { value: htmlLabel(tpl), placeholders: true };
+  return { value: htmlLabel(t?.text ?? "") };
 }
 
 function props(el: DrawioEl): Record<string, string> {
@@ -391,7 +401,7 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
       }
       cells.push({
         ...base,
-        value: htmlLabel(caption?.text ?? ""),
+        ...labelCell(caption),
         geometry: geom(el, pid, img ?? el),
         style: imageUri
           ? styleString({
@@ -450,7 +460,7 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
       const shape = el.type === "ellipse" ? { ellipse: null } : el.type === "diamond" ? { rhombus: null } : {};
       cells.push({
         ...base,
-        value: htmlLabel(label?.text ?? ""),
+        ...labelCell(label),
         geometry: geom(el, pid),
         style: styleString({
           ...shape,

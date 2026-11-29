@@ -1,6 +1,7 @@
 // Element-level helpers for agent commands: compact descriptions, building elements from skeletons,
 // binding arrows, relabeling and rerouting. Functions here never call updateScene; the executor
 // collects their results and applies each command as one scene update (= one undo step).
+import { badgesOf, BADGES_KEY, normalizeBadges } from "../../../shared/badges";
 import { iconSketchPreset, storedIconSketch, type IconSketch } from "../../../shared/iconSketch";
 import { requireFillStyle } from "../../../shared/fills";
 import { dashPatch, isDashId, requireStrokeStyle, strokeStyleName } from "../../../shared/dash";
@@ -152,6 +153,16 @@ function hasCustomData(el: El): Loose | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** customData with `badges` stored (null / [] removes them). Always an object (newElementWith ignores undefined). */
+export function withBadges(data: Loose | undefined | null, badges: unknown): Loose {
+  const out: Loose = { ...(data ?? {}) };
+  const list = badges === null ? [] : normalizeBadges(badges);
+  if (badges !== null && badges !== undefined && !list.length && !(Array.isArray(badges) && badges.length === 0)) throw new Error("badges: each needs a kind (dot, text, progress, icon) and a key or value");
+  if (list.length) out[BADGES_KEY] = list;
+  else delete out[BADGES_KEY];
+  return out;
+}
+
 /** Compact, agent-friendly description of an element. */
 export function describe(el: El, map: ElMap): Loose {
   const e = el as El & Loose;
@@ -159,6 +170,8 @@ export function describe(el: El, map: ElMap): Loose {
   if (el.angle) o.angle = Math.round(el.angle * 1000) / 1000;
   const label = boundTextOf(el, map);
   if (label) o.label = typedText(label as El & Loose);
+  const labelTemplate = label?.customData?.mydrawTemplate;
+  if (typeof labelTemplate === "string") o.labelTemplate = labelTemplate;
   const labelOutline = label ? outlineOf(label as El & Loose) : null;
   if (labelOutline) o.labelOutline = labelOutline;
   // An icon node's shadow sits on its image.
@@ -173,6 +186,7 @@ export function describe(el: El, map: ElMap): Loose {
   if (labelShadow) o.labelShadow = labelShadow;
   if (el.type === "text") {
     o.text = e.text;
+    if (typeof el.customData?.mydrawTemplate === "string") o.template = el.customData.mydrawTemplate;
     o.fontSize = e.fontSize;
     if (e.containerId) o.containerId = e.containerId;
     const outline = outlineOf(e);
@@ -248,6 +262,10 @@ export function describe(el: El, map: ElMap): Loose {
   if (el.link) o.link = el.link;
   if (el.locked) o.locked = true;
   if (isPinned(el)) o.pinned = true;
+  const ownBadges = badgesOf(el.customData);
+  if (ownBadges.length) o.badges = ownBadges;
+  if (el.customData?.mydrawRuleStyle) o.ruleStyled = true;
+  if (Array.isArray(el.customData?.mydrawRuleBadges)) o.ruleBadges = el.customData.mydrawRuleBadges;
   if (el.customData?.mydrawDimension) o.dimension = true;
   const data = hasCustomData(el);
   if (data) o.data = data;
@@ -356,6 +374,10 @@ function withDefaults(sk: Loose, st: AppState): Loose {
     if (sk.type === "arrow" || sk.type === "line") throw new Error(`pinned applies to shapes, text, images and zones; arrows follow what they connect`);
     delete out.pinned;
     out.customData = withPin(out.customData as Loose | undefined, sk.pinned);
+  }
+  if (sk.badges !== undefined) {
+    delete out.badges;
+    out.customData = withBadges(out.customData as Loose | undefined, sk.badges);
   }
   if (sk.fontFamily !== undefined) out.fontFamily = resolveFontFamily(sk.fontFamily);
   if (sk.fillStyle !== undefined) out.fillStyle = requireFillStyle(sk.fillStyle);
@@ -948,7 +970,7 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     ids.push(id);
     const patch: Loose = {};
     for (const [k, v] of Object.entries(u)) {
-      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned") continue;
+      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned" || k === "badges") continue;
       if (!UPDATABLE.has(k)) throw new Error(`"${k}" can't be updated here (use raw_update for other fields)`);
       patch[k] =
         (k === "strokeColor" || k === "backgroundColor") && typeof v === "string"
@@ -994,6 +1016,13 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
       const holder = container && map.get(container) ? map.get(container)! : bindTarget(el, map);
       if (holder.id === el.id) patch.customData = withPin((patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined), u.pinned);
       else set(newElementWith(map.get(holder.id) ?? holder, { customData: withPin((map.get(holder.id) ?? holder).customData as Loose | undefined, u.pinned) } as never));
+    }
+    if (u.badges !== undefined) {
+      // Data badges (shared/badges.ts) go on the node: a label or icon image counts as its shape/node.
+      const container = el.type === "text" ? ((el as El & Loose).containerId as string | null | undefined) : null;
+      const holder = container && map.get(container) ? map.get(container)! : bindTarget(el, map);
+      if (holder.id === el.id) patch.customData = withBadges((patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined), u.badges);
+      else set(newElementWith(map.get(holder.id) ?? holder, { customData: withBadges((map.get(holder.id) ?? holder).customData as Loose | undefined, u.badges) } as never));
     }
     if (u.textOutline !== undefined) {
       // On text: its own outline. On a shape or arrow: its label's.

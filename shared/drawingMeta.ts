@@ -7,8 +7,16 @@
 import { normalizeScale, scaleToString, type DrawingScale } from "./scale";
 import { normalizeGuides, type Guide } from "./canvasGuides";
 import { FONTS_KEY, type EmbeddedFonts } from "./fonts";
+import { normalizeRules, type Rule } from "./rules";
+import { normalizeSources, type DataSource } from "./dataLink";
 
 export const META_KEY = "mydraw";
+/**
+ * Bigger, nested per-drawing data (conditional formatting rules, data sources) in its own top-level
+ * key just before the meta block: the meta block must stay free of nested braces (`withMeta`,
+ * `historyIdFromContent` find it with a regex).
+ */
+export const DATA_KEY = "mydrawData";
 export const PALETTE_MAX = 12;
 /** What a history id may look like (it becomes a folder name, so keep it strict). */
 export const HISTORY_ID = /^[0-9a-f-]{8,64}$/;
@@ -20,6 +28,26 @@ export interface DrawingMeta {
   guides?: Guide[];
   /** Drawing scale (shared/scale.ts), written as "100:m". */
   scale?: DrawingScale | null;
+  /** Conditional formatting rules (shared/rules.ts), in the file's "mydrawData" key. */
+  rules?: Rule[];
+  /** Live data sources (shared/dataLink.ts), in the file's "mydrawData" key. */
+  dataSources?: DataSource[];
+}
+
+/** The "mydrawData" part of a drawing's meta (absent when empty). */
+export function dataBlockOf(meta: DrawingMeta): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  if (meta.rules?.length) out.rules = meta.rules;
+  if (meta.dataSources?.length) out.dataSources = meta.dataSources;
+  return Object.keys(out).length ? out : null;
+}
+
+/** Untrusted "mydrawData" value -> the meta fields it holds. */
+export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources"> {
+  const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const rules = normalizeRules(r.rules);
+  const dataSources = normalizeSources(r.dataSources);
+  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}) };
 }
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -77,7 +105,7 @@ export function normalizeMeta(raw: unknown): DrawingMeta {
 export function readMeta(content: string): DrawingMeta {
   try {
     const data = JSON.parse(content) as Record<string, unknown>;
-    return normalizeMeta(data?.[META_KEY]);
+    return { ...normalizeMeta(data?.[META_KEY]), ...dataFromFile(data?.[DATA_KEY]) };
   } catch {
     return emptyMeta();
   }
@@ -109,5 +137,7 @@ export function withMeta(content: string, meta: DrawingMeta, fonts?: EmbeddedFon
   const existing = /,\s*"mydraw"\s*:\s*\{[^}]*\}$/.exec(head);
   const base = existing ? head.slice(0, existing.index) : head;
   const fontsBlock = fonts?.faces.length ? `,\n  "${FONTS_KEY}": ${JSON.stringify(fonts)}` : "";
-  return `${base}${fontsBlock},\n  "${META_KEY}": ${block}\n}\n`;
+  const data = dataBlockOf(meta);
+  const dataBlock = data ? `,\n  "${DATA_KEY}": ${JSON.stringify(data)}` : "";
+  return `${base}${fontsBlock}${dataBlock},\n  "${META_KEY}": ${block}\n}\n`;
 }

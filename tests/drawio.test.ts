@@ -298,3 +298,17 @@ describe("export formats", () => {
     expect(isPagedFormat("png")).toBe(false);
   });
 });
+
+describe("drawio label placeholders", () => {
+  it("writes the template with placeholders=1 and reads it back", async () => {
+    const els: DrawioEl[] = [
+      { id: "web", type: "rectangle", x: 0, y: 0, width: 140, height: 70, customData: { ip: "10.0.0.5" }, boundElements: [{ id: "web.t", type: "text" }] } as DrawioEl,
+      { id: "web.t", type: "text", x: 10, y: 20, width: 100, height: 30, text: "web\n10.0.0.5", containerId: "web", customData: { mydrawTemplate: "web\n%ip%", mydrawRendered: "web\n10.0.0.5" } } as DrawioEl,
+    ];
+    const { xml } = toDrawio([{ name: "P", elements: els }], {});
+    expect(xml).toMatch(/<object label="web(&lt;br&gt;|<br>|&#10;)?%ip%"[^>]*placeholders="1"[^>]*ip="10.0.0.5"/);
+    const p = (await readDrawio(xml)).pages[0];
+    const s = p.shapes.find((x) => x.id === "web");
+    expect(s).toMatchObject({ label: "web\n10.0.0.5", labelTemplate: "web\n%ip%" });
+  });
+});

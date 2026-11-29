@@ -68,12 +68,19 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
 
   cmd("View", "Show / hide pages panel", { type: "togglePages" }, { hint: sc("pages"), keywords: "frames navigator slides" });
   cmd("View", "Show / hide diagram lint", { type: "toggleLint" }, { hint: sc("lint"), keywords: "check problems review overlap unconnected arrows palette colors fix" });
+  cmd("Diagram", "Show status dots from status", { type: "addBadge", kind: "dot", key: "status" }, { keywords: "badge indicator status up down health dot data" });
+  cmd("Diagram", "Show VLAN badges", { type: "addBadge", kind: "text", key: "vlan" }, { keywords: "badge pill vlan tag data" });
+  cmd("Diagram", "Remove data badges", { type: "clearBadges" }, { keywords: "badge remove clear indicator dot" });
+  cmd("Diagram", "Refresh imported infrastructure (read the source again)", { type: "refreshInfra" }, { keywords: "infrastructure import docker kubernetes proxmox terraform compose portainer refresh reimport update sync" });
+  cmd("Diagram", "Data sources… (live CSV / JSON data)", { type: "dataSources" }, { keywords: "live data link csv json url status file watch dashboard properties import refresh" });
+  cmd("Diagram", "Conditional formatting… (restyle shapes from their data)", { type: "conditionalFormatting" }, { keywords: "rules status down red colour color data driven view highlight condition badge" });
   cmd("Diagram", "Drawing scale… (e.g. 100 px = 1 m)", { type: "drawingScale" }, { keywords: "scale units metres meters feet floor plan real size measure" });
   cmd("Diagram", "Dimension line", { type: "dimensionLine" }, { keywords: "measure length distance ruler dimension cable floor plan" });
   cmd("Diagram", "Measure selected lines (total length)", { type: "measureLines" }, { keywords: "length distance cable run sum total measure" });
   cmd("View", "Page view (on / off)", { type: "togglePageView" }, { keywords: "paper sheets a4 letter print pdf pages margins" });
   cmd("View", "Rulers (on / off)", { type: "toggleRulers" }, { keywords: "ruler measure guides guide lines units" });
   cmd("View", "Remove all guide lines", { type: "clearGuides" }, { keywords: "guides delete clear rulers" });
+  cmd("View", "Diagram as code (on / off)", { type: "toggleCodePane" }, { hint: sc("codePane"), keywords: "code yaml mermaid text editor spec d2 structurizr pane source" });
   cmd("View", "Minimap (on / off)", { type: "toggleMinimap" }, { hint: sc("minimap"), keywords: "overview navigator thumbnail map pan zoom whole drawing" });
   cmd("View", "Pin / unpin style panel", { type: "togglePinPanel" }, { keywords: "colors styles sidebar keep open always show stroke fill panel" });
   cmd("Text", "Bold (selected text and labels)", { type: "toggleBold" }, { hint: sc("bold"), keywords: "font weight strong heavy b" });
@@ -101,6 +108,8 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Arrange", "Same height as the largest selected shape", { type: "matchSize", dimension: "height" }, { keywords: "make same size match height equal resize" });
   cmd("Arrange", "Same size as the largest selected shape", { type: "matchSize", dimension: "both" }, { keywords: "make same size match equal resize dimensions" });
   for (const k of LAYOUT_KINDS) cmd("Layout", `Layout: ${k.label.toLowerCase()}`, { type: "layoutAs", kind: k.id }, { keywords: `arrange auto layout re-layout selection ${k.keywords}` });
+  cmd("Edit", "Show IP under label", { type: "labelProperty", key: "ip" }, { keywords: "placeholder %ip% address label template property value data" });
+  cmd("Edit", "Show hostname under label", { type: "labelProperty", key: "hostname" }, { keywords: "placeholder %hostname% host label template property value data" });
   cmd("Edit", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
   cmd("Edit", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
   cmd("Edit", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });
