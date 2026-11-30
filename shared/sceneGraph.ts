@@ -59,6 +59,10 @@ export interface GraphEdge {
   label?: string;
   dashed: boolean;
   arrow: "end" | "both" | "none";
+  /** customData.mydrawKind of the arrow (build_diagram edge `kind`). */
+  kind?: string;
+  /** Number of the step badge on the arrow (build_diagram edge `step`). */
+  step?: number;
 }
 
 export interface SceneGraph {
@@ -143,6 +147,13 @@ export function extractGraph(elements: readonly SceneEl[]): SceneGraph {
   }
 
   const nodeIds = new Set(nodes.map((n) => n.id));
+  // Step badges (shared/stepBadges.ts) name their arrow in customData.mydrawStepOf.
+  const stepOf = new Map<string, number>();
+  for (const b of live) {
+    const of = b.customData?.mydrawStepOf;
+    const n = b.customData?.mydrawStep;
+    if (typeof of === "string" && typeof n === "number") stepOf.set(of, n);
+  }
   const edges: GraphEdge[] = [];
   for (const el of live.filter((e) => e.type === "arrow" || e.type === "line").sort(byPosition)) {
     const from = el.startBinding?.elementId;
@@ -156,6 +167,8 @@ export function extractGraph(elements: readonly SceneEl[]): SceneGraph {
       label: labelOf(el) || undefined,
       dashed: el.strokeStyle === "dashed" || el.strokeStyle === "dotted",
       arrow: el.type === "line" ? "none" : s && e ? "both" : s || e ? "end" : "none",
+      ...(asText(el.customData?.mydrawKind) ? { kind: asText(el.customData?.mydrawKind) } : {}),
+      ...(stepOf.has(el.id) ? { step: stepOf.get(el.id) } : {}),
     });
     // An arrow with only a start head points the other way.
     if (el.type === "arrow" && s && !e) {

@@ -147,3 +147,11 @@ describe("cli args: rejected values", () => {
     expect(parseCliArgs(["export", "a.excalidraw", "-o", "out.v2", "--scope", "frames"])).toMatchObject({ format: "png" });
   });
 });
+
+describe("CLI format doc (item 16)", () => {
+  it("is picked explicitly; .md alone stays the markdown inventory; not with every frame", () => {
+    expect(parseCliArgs(["export", "a.excalidraw", "--format", "doc"])).toMatchObject({ format: "doc", output: null });
+    expect(parseCliArgs(["export", "a.excalidraw", "-o", "a.md"])).toMatchObject({ format: "markdown" });
+    expect(() => parseCliArgs(["export", "a.excalidraw", "--format", "doc", "--scope", "frames"])).toThrow(CliUsageError);
+  });
+});

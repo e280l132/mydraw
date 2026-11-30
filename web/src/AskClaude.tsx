@@ -1,7 +1,8 @@
 // Ask Claude box (⌥⌘J or the tab bar's Ask Claude button, Phase 10): type what should change and
 // Claude Code does it with the mydraw MCP tools (`claude -p`, app/src/askClaude.ts); "Tidy with
 // Claude" runs the tidy recipe and "Polish" the design recipe (shared/recipes.ts) on the drawing or
-// the selection. Drops down under the tab-bar button. Shows each step live; Cancel stops the run. Every tool call is one undo
+// the selection; "Document" has Claude explain the drawing read-only, and the app saves the answer as
+// <drawing>.md + .svg (web/src/docSave.ts). Drops down under the tab-bar button. Shows each step live; Cancel stops the run. Every tool call is one undo
 // step, so the user can step back through Claude's changes.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -9,10 +10,13 @@ import { ASK_MODEL_LABELS, ASK_MODELS, type AskModel, type AskRequest } from "..
 import { askBusy, cancelAsk, clearAsk, followUpSession, startAsk, useAskState, type AskStep } from "./askRun";
 import { selectedIds } from "./uiActions";
 import { revealElements } from "./AgentActivity";
+import { saveDocument, savedMessage } from "./docSave";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
   drawing: { id: string; title: string } | null;
+  /** The active drawing's file (a document is saved beside it), or null when unsaved. */
+  filePath: string | null;
   model: AskModel;
   onModel(model: AskModel): void;
   /** Settings.askClaude.follow: move the view to each change Claude makes. */
@@ -20,6 +24,7 @@ interface Props {
   onFollow(follow: boolean): void;
   onSetup(): void;
   onClose(): void;
+  onToast(text: string, error?: boolean): void;
 }
 
 const KEEP_STORE = "mydraw.askKeep";
@@ -61,7 +66,48 @@ function StepItem({ step, reveal }: { step: AskStep; reveal: ((ids: string[]) =>
   );
 }
 
-export function AskClaude({ api, drawing, model, onModel, follow, onFollow, onSetup, onClose }: Props) {
+/** A document run's answer: the Markdown preview and Save document… (the app writes the files, never Claude). */
+function DocResult({ answer, canSave, save }: { answer: string; canSave: boolean; save(): Promise<{ md: string; svg: string } | null> }) {
+  const [saved, setSaved] = useState<{ md: string; svg: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  return (
+    <>
+      <pre className="md-ask-doc-preview" aria-label="Document preview">
+        {answer}
+      </pre>
+      <div className="md-find-row md-ask-doc-row">
+        <button
+          className="md-find-btn primary md-ask-doc-save"
+          disabled={!canSave || saving}
+          title={canSave ? "Writes <drawing>.md and the .svg it links beside the saved drawing (else asks where), with the inventory table and connections added" : "Switch to the drawing this document is about to save it"}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              const r = await save();
+              if (r) setSaved(r);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          Save document…
+        </button>
+        {saved && (
+          <>
+            <span className="md-ask-doc-saved" title={saved.md}>
+              {saved.md.replace(/^.*[\\/]/, "")}
+            </span>
+            <button className="md-find-btn md-ask-doc-reveal" onClick={() => void window.mydraw.revealFile(saved.md)}>
+              Show in Finder
+            </button>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFollow, onSetup, onClose, onToast }: Props) {
   const s = useAskState();
   // Step links select in the drawing the run worked on, only while it is the active one.
   const onDrawing = !!drawing && s.drawingId === drawing.id;
@@ -167,6 +213,9 @@ export function AskClaude({ api, drawing, model, onModel, follow, onFollow, onSe
         <button className="md-find-btn md-ask-polish" disabled={busy || !drawing} onClick={() => run("polish")} title="Claude restyles the diagram: colour by role, fills, stroke weights, shadows, arrow kinds, legend. Doesn't move anything">
           Polish
         </button>
+        <button className="md-find-btn md-ask-document" disabled={busy || !drawing} onClick={() => run("document")} title="Claude reads the diagram (changes nothing) and explains it: overview, zones, roles, data flows, dependencies, single points of failure, open questions. Then Save document… writes it as Markdown with the picture">
+          Document
+        </button>
         <label className="md-ask-plan" title="Ask: Claude first replies with an outline (zones, nodes, flows) and changes nothing; then Build it or say what to change">
           <input type="checkbox" checked={plan} disabled={busy} onChange={(e) => setPlan(e.target.checked)} /> Outline first
         </label>
@@ -218,7 +267,26 @@ export function AskClaude({ api, drawing, model, onModel, follow, onFollow, onSe
           {s.mcpFailed && busy && <div className="md-ask-warn">Claude couldn't connect to mydraw's tools; it may stop without changes.</div>}
           {!busy && (
             <div className={`md-ask-result ${s.status === "failed" ? "error" : ""}`}>
-              <p>{s.result}</p>
+              {s.mode === "document" && s.status === "done" ? (
+                <DocResult
+                  key={s.runId ?? 0}
+                  answer={s.result}
+                  canSave={onDrawing && !!api}
+                  save={async () => {
+                    if (!api || !drawing) return null;
+                    try {
+                      const r = await saveDocument({ api, title: drawing.title, filePath }, s.result, s.selection);
+                      if (r) onToast(savedMessage(r));
+                      return r;
+                    } catch (e) {
+                      onToast(e instanceof Error ? e.message : String(e), true);
+                      return null;
+                    }
+                  }}
+                />
+              ) : (
+                <p>{s.result}</p>
+              )}
               <div className="md-find-row md-ask-foot">
                 {s.status === "done" && <span className="md-ask-meta">{[`${s.tools} step${s.tools === 1 ? "" : "s"}`, s.seconds !== undefined ? `${s.seconds} s` : "", "⌘Z undoes one step"].filter(Boolean).join(" · ")}</span>}
                 {s.noClaude && (

@@ -10,7 +10,8 @@ import path from "node:path";
 import { AGENT_EXPORT_EXTENSION, isPagedFormat } from "../../shared/agent";
 import { CLI_USAGE, CliUsageError, defaultOutput, inputKind, parseCliArgs, type CliExport } from "../../shared/cli";
 import { APP_VERSION_LABEL } from "../../shared/appVersion";
-import { batchFileStems } from "../../shared/names";
+import { batchFileStems, titleFromPath } from "../../shared/names";
+import { docFiles } from "../../shared/docExport";
 import { APP_ORIGIN, registerSchemes, serveApp } from "./appProtocol";
 import { renderStencilRequests, setDrawioCacheDir } from "./packs";
 import { registerPdfIpc } from "./pdf";
@@ -115,7 +116,7 @@ async function exportCommand(cmd: CliExport): Promise<void> {
   if (sameFile(target, input)) throw new Error(`refusing to overwrite the input file ${input} (give -o)`);
 
   const win = await loadRunner();
-  const job = { ...cmd, inputKind: kind, content };
+  const job = { ...cmd, inputKind: kind, content, title: titleFromPath(input).replace(/\.drawio$/i, "") };
   const result = (await Promise.race([
     win.webContents.executeJavaScript(`window.__mydrawHeadless.run(${JSON.stringify(job)})`),
     new Promise((_, rej) => setTimeout(() => rej(new Error("export timed out")), TIMEOUT)),
@@ -131,6 +132,15 @@ async function exportCommand(cmd: CliExport): Promise<void> {
       fs.writeFileSync(file, bytes(f));
       written.push(file);
     });
+  } else if (cmd.format === "doc") {
+    // A document: <name>.md and the <name>.svg it links (item 16).
+    const svg = result.files.find((f) => f.extension === "svg");
+    const files = docFiles(target, bytes(result.files[0]).toString("utf8"), svg ? bytes(svg).toString("utf8") : "");
+    if (sameFile(files.svg.path, input)) throw new Error(`refusing to overwrite the input file ${input} (give -o)`);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(files.md.path, files.md.text);
+    fs.writeFileSync(files.svg.path, files.svg.text);
+    written.push(files.md.path, files.svg.path);
   } else {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, bytes(result.files[0]));

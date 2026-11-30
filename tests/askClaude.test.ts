@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askPrompt, askSystemPrompt, claudeArgs, mcpConfigFor, normalizeAskRequest, normalizeAskSettings, parseStreamLine, stderrSummary, toolLabel, type AskRequest } from "../shared/askClaude";
 import { mergeSettings, DEFAULT_SETTINGS } from "../shared/settings";
+import { readOnlyRefusal } from "../shared/agent";
 
 const req = (over: Partial<AskRequest> = {}): AskRequest => ({ mode: "ask", prompt: "put the web servers in a row", drawing: { id: "tab-1", title: "Homelab" }, selection: [], keep: false, model: "sonnet", ...over });
 
@@ -174,5 +175,56 @@ describe("recipe runs can't edit raw elements", () => {
     expect(dis("tidy")).toMatch(/raw_update/);
     expect(dis("polish")).toMatch(/set_scene/);
     expect(dis("ask")).not.toMatch(/raw_update/);
+  });
+});
+
+describe("document mode (item 16)", () => {
+  const doc = req({ mode: "document", prompt: "" });
+  it("is accepted without a prompt", () => {
+    expect(normalizeAskRequest(doc).mode).toBe("document");
+  });
+  it("runs the document recipe: read-only, the fixed sections, focus and selection", () => {
+    const p = askPrompt({ ...doc, prompt: "the payment flow", selection: ["n1"] });
+    expect(p).toContain('Document the mydraw drawing "tab-1"');
+    expect(p).toContain("with the focus on: the payment flow");
+    expect(p).toContain("ids n1");
+    expect(p).toContain("ONLY read");
+    expect(p).toContain("WITHOUT fix");
+    for (const h of ["## Overview", "## Zones", "## Data flows", "## Dependencies", "## Single points of failure", "## Open questions"]) expect(p).toContain(h);
+  });
+  it("system prompt says read-only and names the drawing; no design guide", () => {
+    const sys = askSystemPrompt(doc);
+    expect(sys).toContain('drawing: "tab-1"');
+    expect(sys).toContain("READ-ONLY");
+    expect(sys).not.toContain("Design guide");
+  });
+  it("allows only read tools, keeps the disallowed list", () => {
+    const args = claudeArgs(doc, "{}");
+    const allowed = args.find((a) => a.startsWith("--allowedTools="))!;
+    expect(allowed).not.toBe("--allowedTools=mcp__mydraw");
+    expect(allowed).toContain("mcp__mydraw__get_scene");
+    expect(allowed).toContain("mcp__mydraw__get_inventory");
+    expect(allowed).toContain("mcp__mydraw__screenshot");
+    expect(allowed).not.toContain("add_elements");
+    expect(allowed).not.toContain("update_elements");
+    const disallowed = args.find((a) => a.startsWith("--disallowedTools="))!;
+    expect(disallowed).toContain("mcp__mydraw__delete_stencil");
+    expect(disallowed).toContain("mcp__mydraw__raw_update");
+    expect(args).toContain("--tools=");
+    // Other modes still get the whole server.
+    expect(claudeArgs(req(), "{}")).toContain("--allowedTools=mcp__mydraw");
+  });
+  it("the MCP server runs read-only for document runs only", () => {
+    const l = { execPath: "/e", script: "/s.js", userData: "/u" };
+    expect(JSON.parse(mcpConfigFor({ ...l, readOnly: true })).mcpServers.mydraw.env.MYDRAW_READ_ONLY).toBe("1");
+    expect(JSON.parse(mcpConfigFor(l)).mcpServers.mydraw.env.MYDRAW_READ_ONLY).toBeUndefined();
+  });
+  it("readOnlyRefusal lets reads through and refuses changes and lint fixes", () => {
+    expect(readOnlyRefusal("get_scene", {})).toBeNull();
+    expect(readOnlyRefusal("lint_diagram", {})).toBeNull();
+    expect(readOnlyRefusal("lint_diagram", { fix: true })).toMatch(/read-only/);
+    expect(readOnlyRefusal("add_elements", {})).toMatch(/read-only/);
+    expect(readOnlyRefusal("zoom_to_fit", {})).toMatch(/read-only/);
+    expect(readOnlyRefusal("export", {})).toMatch(/read-only/);
   });
 });

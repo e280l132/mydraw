@@ -57,3 +57,21 @@ export const POLISH_RECIPE = (target: string, focus: string) =>
     "5. Do NOT move, resize, rename, delete or re-route anything: that is Tidy's job. Don't change label text or properties.",
     "6. Check: screenshot again, compare with the guide, fix what is off (at most twice), lint_diagram (fix: true only for colour snaps). Finish with zoom_to_fit and 1-3 sentences: what you changed.",
   ].join("\n");
+
+/**
+ * "Document this diagram" (plan-upgrades item 16): the Ask box's Document button and the MCP
+ * document_diagram prompt. Claude only reads; its answer is Markdown in a fixed set of sections that
+ * the app parses (shared/docExport.ts parseDocProse) and merges into the document it writes.
+ */
+export const DOC_SECTIONS = ["Overview", "Zones", "Nodes", "Data flows", "Dependencies", "Single points of failure", "Open questions"] as const;
+
+export const DOCUMENT_RECIPE = (target: string, focus: string) =>
+  [
+    `Document the mydraw drawing ${target}${focus}: explain what it shows so someone new can understand the system. Work with the mydraw MCP tools, and ONLY read: do not change the drawing in any way (no add, update, move, delete, style, layout, select, zoom, save or export calls; lint_diagram only WITHOUT fix). This run is read-only and the app refuses tools that change things.`,
+    "",
+    "1. Read: get_scene (ids, zones, nodes, arrows, kinds, steps, properties), get_inventory (names, kinds, zones, IPs, hostnames, roles), screenshot. If the drawing was built with build_diagram, get_diagram_spec (or get_diagram_code) gives its intent: zones, kinds, steps, views. lint_diagram (no fix) lists unconnected arrows, unlabelled nodes and missing IPs.",
+    "2. Work out: what the system is for; each zone's purpose (network boundary, tier, cluster, ...); each node's role (entry point, load balancer, compute, service, data store, queue, storage, security, monitoring, external); the main data flows in order (follow the numbered step badges and the steps list when there are any; otherwise from the entry points along the arrows), with protocols/labels; what depends on what.",
+    "3. Single points of failure: a node every path goes through, a lone database / load balancer / gateway / firewall with no peer, a zone or availability zone that holds the only copy, no redundancy across zones. Only claim what the drawing shows; say \"the diagram shows no …\" rather than guessing about reality.",
+    "4. Open questions: unlabelled arrows, arrows with no kind on a busy diagram, missing IPs/hostnames where others have them, nodes with no connections, flows that stop mid-way, anything ambiguous only the owner can answer.",
+    `5. Reply with Markdown and nothing else, using exactly these level-2 headings in this order (leave out a section only when there is truly nothing to say): ${DOC_SECTIONS.map((h) => `\"## ${h}\"`).join(", ")}. Overview: 2-4 sentences. Zones and Nodes: short bullet lists by name (\"- **web-1**: serves the shop front end\"), roles only, no tables (the app adds the inventory table and the picture). Data flows: numbered lists, one per flow. Dependencies, Single points of failure, Open questions: bullet lists. Use the labels as they appear in the drawing. No title line, no preamble, no closing remarks.`,
+  ].join("\n");

@@ -285,6 +285,8 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "tidyWithClaude" })}>Tidy with Claude</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "polishWithClaude" })}>Polish with Claude</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "documentDiagram" })}>Document this diagram…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "exportDoc" })}>Export as document (no Claude)</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "snapToGrid" })}>Snap selection to grid</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "conditionalFormatting" })}>Conditional formatting…</MainMenu.Item>

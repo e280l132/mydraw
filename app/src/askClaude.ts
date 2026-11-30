@@ -65,7 +65,7 @@ export async function askStart(raw: unknown, target: WebContents): Promise<numbe
   const workDir = path.join(app.getPath("userData"), "ask-claude");
   fs.mkdirSync(workDir, { recursive: true });
 
-  const args = claudeArgs(req, mcpConfigFor({ execPath: process.execPath, script, userData: app.getPath("userData") }));
+  const args = claudeArgs(req, mcpConfigFor({ execPath: process.execPath, script, userData: app.getPath("userData"), readOnly: req.mode === "document" }));
   const child = spawn(claude, args, { cwd: workDir, env: await claudeEnv(), stdio: ["pipe", "pipe", "pipe"], detached: true });
   const run: Run = { id, child, cancelled: false, finished: false, timer: setTimeout(() => killRun(run), MAX_RUN_MS) };
   current = run;

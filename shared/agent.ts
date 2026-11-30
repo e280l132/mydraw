@@ -35,7 +35,7 @@ export interface AgentCommand {
 export type AgentReply = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
 /** Formats the `export` tool can write, and the file extension each gets by default. */
-export const AGENT_EXPORT_FORMATS = ["png", "jpg", "webp", "svg", "html", "pdf", "pptx", "drawio", "mermaid", "csv", "markdown", "excalidrawlib", "excalidraw"] as const;
+export const AGENT_EXPORT_FORMATS = ["png", "jpg", "webp", "svg", "html", "pdf", "pptx", "drawio", "mermaid", "csv", "markdown", "doc", "excalidrawlib", "excalidraw"] as const;
 export type AgentExportFormat = (typeof AGENT_EXPORT_FORMATS)[number];
 
 export const AGENT_EXPORT_EXTENSION: Record<AgentExportFormat, string> = {
@@ -50,6 +50,8 @@ export const AGENT_EXPORT_EXTENSION: Record<AgentExportFormat, string> = {
   mermaid: "mmd",
   csv: "csv",
   markdown: "md",
+  // .md + .svg; exportFormatForPath still reads .md as markdown (it comes first).
+  doc: "md",
   excalidrawlib: "excalidrawlib",
   excalidraw: "excalidraw",
 };
@@ -74,4 +76,40 @@ export function exportFormatForPath(p: string): AgentExportFormat | null {
   if (ext === "markdown") return "markdown";
   if (ext === "dio" || ext === "xml") return "drawio";
   return (Object.keys(AGENT_EXPORT_EXTENSION) as AgentExportFormat[]).find((f) => AGENT_EXPORT_EXTENSION[f] === ext) ?? null;
+}
+
+/**
+ * MCP tools that only read (plan-upgrades item 16): the only ones a read-only Ask run ("Document")
+ * may call. The MCP server refuses every other tool, and lint_diagram with fix, when started with
+ * MYDRAW_READ_ONLY=1 (shared/askClaude.ts mcpConfigFor).
+ */
+export const READ_ONLY_TOOLS = [
+  "list_drawings",
+  "get_scene",
+  "get_selection",
+  "get_element",
+  "get_inventory",
+  "get_diagram_spec",
+  "get_diagram_code",
+  "get_color",
+  "screenshot",
+  "lint_diagram",
+  "get_conventions",
+  "list_rules",
+  "list_data_sources",
+  "list_versions",
+  "compare_versions",
+  "list_fonts",
+  "list_palettes",
+  "list_themes",
+  "list_templates",
+  "list_collections",
+  "search_stencils",
+] as const;
+
+/** Why a read-only run may not make this call, or null when it may. */
+export function readOnlyRefusal(tool: string, args: Record<string, unknown>): string | null {
+  if (!(READ_ONLY_TOOLS as readonly string[]).includes(tool)) return `${tool} is not allowed: this run is read-only (it may only read the drawing)`;
+  if (tool === "lint_diagram" && args.fix) return "lint_diagram with fix is not allowed: this run is read-only (call it without fix)";
+  return null;
 }

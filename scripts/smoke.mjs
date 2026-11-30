@@ -110,6 +110,20 @@ mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initiali
 const session = opt("--resume") ?? "0f8fad5b-d9cb-469f-a165-70867728950e";
 out({ type: "system", subtype: "init", session_id: session, model: "claude-" + opt("--model") + "-fake", mcp_servers: [{ name: "mydraw", status: "connected" }] });
 const drawing = /drawing: "([^"]+)"/.exec(opt("--append-system-prompt"))[1];
+if (prompt.startsWith("Document the mydraw drawing")) {
+  // A document run: read the scene, try (and fail) to change it, answer in Markdown sections.
+  out({ type: "assistant", message: { content: [{ type: "tool_use", id: "d1", name: "mcp__mydraw__get_scene", input: {} }] } });
+  const scene = await rpc("tools/call", { name: "get_scene", arguments: { drawing } });
+  out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "d1", is_error: !!scene.result?.isError, content: scene.result?.content ?? [] }] } });
+  const tried = await rpc("tools/call", { name: "add_elements", arguments: { drawing, elements: [{ type: "rectangle", x: 0, y: 0, width: 10, height: 10 }] } });
+  const lint = await rpc("tools/call", { name: "lint_diagram", arguments: { drawing, fix: true } });
+  fs.writeFileSync(${JSON.stringify(fakeClaudeLog)}, JSON.stringify({ args, prompt, writeRefused: tried.result?.isError ? tried.result.content[0].text : "", lintRefused: !!lint.result?.isError }));
+  const answer = "## Overview\\nA three-node web shop.\\n\\n## Data flows\\n1. Edge LB to Web 1 to Orders DB.\\n\\n## Single points of failure\\n- Orders DB is the only database.\\n\\n## Open questions\\n- Is there a backup?";
+  out({ type: "result", subtype: "success", is_error: false, session_id: "1f8fad5b-d9cb-469f-a165-70867728950e", result: answer, duration_ms: 900, total_cost_usd: 0.001 });
+  mcp.kill();
+  await new Promise((r) => process.stdout.write("", r));
+  process.exit(0);
+}
 out({ type: "assistant", message: { content: [{ type: "text", text: "Adding a box." }, { type: "tool_use", id: "t1", name: "mcp__mydraw__add_elements", input: {} }] } });
 const boxId = opt("--resume") ? "askbox2" : "askbox";
 const res = await rpc("tools/call", { name: "add_elements", arguments: { drawing, elements: [{ type: "rectangle", id: boxId, x: opt("--resume") ? 200 : 0, y: 400, width: 120, height: 60, label: "from Claude" }] } });
@@ -218,6 +232,11 @@ await page.waitForSelector(".md-export-preview .md-export-text", { timeout: 1000
 assert.ok((await page.textContent(".md-export-text")).startsWith("flowchart"), "Mermaid preview");
 await page.click('.md-export-options .md-seg button:text-is("CSV")');
 await waitFor(async () => (await page.textContent(".md-export-text").catch(() => ""))?.startsWith("name,kind,type"), "CSV preview");
+// Document (item 16): the Markdown is previewed; one picture only (no "Every frame").
+await page.click('.md-export-options .md-seg button:text-is("Document")');
+await waitFor(async () => /^# .*\n[\s\S]*## Nodes/.test((await page.textContent(".md-export-text").catch(() => "")) ?? ""), "Document preview");
+await page.waitForSelector(".md-export-doc-note");
+assert.equal(await page.$('.md-export-options label:text-is("Padding (px)")'), null, "a document has no picture options");
 // Paged formats: option rows and a PNG preview.
 await page.click('.md-export-options .md-seg button:text-is("PDF")');
 await page.waitForSelector('.md-export-options button:text-is("Fit to content")');
@@ -974,6 +993,9 @@ assert.ok((await client.listTools()).tools.length >= 30, "MCP tools listed");
   const got = await client.getPrompt({ name: "tidy_diagram", arguments: { keep: "yes", focus: "the request path" } });
   const text = got.messages[0].content.text;
   assert.ok(/screenshot/.test(text) && /lint_diagram/.test(text) && /do NOT run auto_layout/.test(text) && /request path/.test(text), "tidy_diagram recipe honours its arguments");
+  assert.ok(prompts.includes("document_diagram"), "MCP document_diagram prompt listed");
+  const docPrompt = (await client.getPrompt({ name: "document_diagram", arguments: { focus: "the payment flow" } })).messages[0].content.text;
+  assert.ok(/ONLY read/.test(docPrompt) && /## Single points of failure/.test(docPrompt) && /payment flow/.test(docPrompt), "document_diagram recipe");
 }
 
 step("draw.io shapes: installed library is searchable; a .drawio file's stencil shapes come in drawn");
@@ -2262,6 +2284,66 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   const plain = await page.evaluate(() => window.__mydrawTest.api().getSceneElements().find((e) => e.id === "pp_db"));
   assert.equal(plain.backgroundColor, "#ffffff", "professional stays white");
   assert.ok(!plain.customData?.mydrawShadow, "professional has no shadow");
+}
+
+step("Document this diagram (item 16): export format doc (.md + .svg), read-only Document run in the Ask box, Save beside the drawing");
+{
+  await call("new_drawing", { title: "Doc test" });
+  await call("build_diagram", {
+    nodes: [
+      { id: "dc_lb", label: "Edge LB", data: { ip: "10.0.0.1" } },
+      { id: "dc_web", label: "Web 1", zone: "dc_z", data: { ip: "10.0.1.5" } },
+      { id: "dc_db", label: "Orders DB", zone: "dc_z", shape: "cylinder" },
+    ],
+    zones: [{ id: "dc_z", label: "App VPC" }],
+    edges: [{ from: "dc_lb", to: "dc_web", label: "https", kind: "Traffic", step: 1 }, { from: "dc_web", to: "dc_db", kind: "Data", step: 2 }],
+    steps: ["Users reach the LB", "Web reads orders"],
+  });
+  const docMd = path.join(work, "doc-export.md");
+  const exported = await call("export", { format: "doc", path: docMd });
+  assert.equal(exported.path, docMd);
+  assert.equal(exported.image, path.join(work, "doc-export.svg"), "the picture goes beside the document");
+  const md = fs.readFileSync(docMd, "utf8");
+  assert.ok(md.includes("](doc-export.svg)"), "the document links the SVG by file name");
+  assert.ok(fs.readFileSync(exported.image, "utf8").includes("<svg"), "the SVG is written");
+  for (const want of ["# Doc test", "## Zones", "### App VPC", "Orders DB", "Edge LB", "10.0.1.5", "## Connections", "### Traffic", "**1.** Edge LB → Web 1: https", "## Steps", "2. Web reads orders"]) assert.ok(md.includes(want), `doc export has ${want}`);
+  assert.ok(!md.includes("## Open questions"), "the template has no Claude-only sections");
+  await assert.rejects(call("export", { format: "doc", path: path.join(work, "x.md"), scope: "frames" }), /one document/, "doc is one picture");
+  await call("new_drawing", { title: "Doc empty" });
+  await assert.rejects(call("export", { format: "doc", path: path.join(work, "empty-doc.md") }), /nothing to export|no nodes/, "no nodes, no document");
+  await call("activate_drawing", { drawing: "Doc test" });
+
+  // A saved drawing: the Ask box's Document run reads only, then Save writes <drawing>.md + .svg beside it.
+  const docDrawing = (await call("save", { drawing: "Doc test", path: path.join(work, "doc-test.excalidraw") })).path;
+  const versions = () => page.evaluate(() => Object.fromEntries(window.__mydrawTest.api().getSceneElements().map((e) => [e.id, e.version])));
+  const before = await versions();
+  await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
+  await page.keyboard.press(`${MOD}+Alt+KeyJ`);
+  await page.waitForSelector(".md-ask");
+  if (await page.$(".md-ask-clear")) await page.click(".md-ask-clear");
+  await page.click(".md-ask-document");
+  await page.waitForSelector('.md-ask[data-ask-state="done"] .md-ask-doc-preview', { timeout: 30000 });
+  const docRun = JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8"));
+  assert.match(docRun.prompt, /Document the mydraw drawing/);
+  const allowed = docRun.args.find((a) => a.startsWith("--allowedTools="));
+  assert.ok(allowed.includes("mcp__mydraw__get_scene") && !allowed.includes("add_elements") && allowed !== "--allowedTools=mcp__mydraw", "a document run allows read tools only");
+  assert.equal(JSON.parse(docRun.args.find((a) => a.startsWith("--mcp-config=")).slice("--mcp-config=".length)).mcpServers.mydraw.env.MYDRAW_READ_ONLY, "1", "its MCP server runs read-only");
+  assert.match(docRun.writeRefused ?? "", /read-only/, "the MCP server refused a change during the document run");
+  assert.match(await page.textContent(".md-ask-doc-preview"), /## Single points of failure/, "the preview shows Claude's Markdown");
+  assert.deepEqual(await versions(), before, "the document run changed nothing (no element version moved)");
+  assert.equal(await page.$(".md-agent-flash"), null, "nothing to highlight: Claude changed nothing");
+  await page.click(".md-ask-doc-save");
+  await page.waitForSelector(".md-ask-doc-saved");
+  const besideMd = path.join(work, "doc-test.md");
+  const saved = fs.readFileSync(besideMd, "utf8");
+  assert.ok(saved.includes("](doc-test.svg)") && fs.existsSync(path.join(work, "doc-test.svg")), "saved beside the drawing with its picture");
+  assert.ok(saved.includes("## Single points of failure\n\n- Orders DB is the only database."), "Claude's prose is in the document");
+  assert.ok(saved.includes("A three-node web shop.") && saved.includes("| Orders DB |"), "prose and inventory table together");
+  await page.click(".md-ask-doc-reveal");
+  assert.deepEqual(await versions(), before, "saving the document changed nothing either");
+  await page.click(".md-ask-clear");
+  await page.click(".md-find-close");
+  assert.equal(docDrawing, path.join(work, "doc-test.excalidraw"));
 }
 
 step("Phase 7: find & replace (⌥⌘F): counts, replace all in one undo step, selection scope, select matches");
@@ -5473,6 +5555,14 @@ assert.deepEqual(fs.readdirSync(path.join(work, "cli-frames")).sort(), ["Prod.we
 r = cli("export", exportsFrozen, "-f", "csv");
 assert.equal(r.code, 0, r.err);
 assert.ok(fs.readFileSync(path.join(frozenDir, "exports-test.csv"), "utf8").startsWith("name,kind,type,zone"), "CLI default output next to the input");
+
+// Document (item 16): <name>.md + the <name>.svg it links.
+r = cli("export", exportsFrozen, "--format", "doc", "-o", path.join(work, "cli-doc.md"));
+assert.equal(r.code, 0, r.err);
+const cliDoc = fs.readFileSync(path.join(work, "cli-doc.md"), "utf8");
+assert.ok(cliDoc.startsWith("# exports-test\n") && cliDoc.includes("](cli-doc.svg)") && cliDoc.includes("## Nodes"), "CLI document");
+assert.ok(fs.readFileSync(path.join(work, "cli-doc.svg"), "utf8").includes("<svg"), "CLI document picture");
+assert.equal(cli("export", exportsFrozen, "--format", "doc", "--scope", "frames").code, 2, "doc is one document");
 
 // draw.io -> excalidraw keeps the node labels (and the properties).
 const labelsOf = (file) => {

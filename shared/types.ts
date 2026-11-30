@@ -146,6 +146,17 @@ export interface AutoExportRequest {
   data: ArrayBuffer | string;
 }
 
+/** "Document this diagram" (item 16): <stem>.md + <stem>.svg. */
+export interface DocSaveRequest {
+  /** The saved drawing: with a path the user opened or saved, the files go beside it (<drawing>.md/.svg). Null = save dialog. */
+  drawingPath: string | null;
+  /** Default file name (without extension) for the dialog. */
+  defaultName: string;
+  /** Markdown whose image link is DOC_IMAGE_TOKEN (shared/docExport.ts). */
+  markdown: string;
+  svg: string;
+}
+
 export interface ClipboardRequest {
   text?: string;
   png?: ArrayBuffer;
@@ -215,7 +226,11 @@ export type MenuCommand =
   | { type: "setup" }
   | { type: "askClaude" }
   | { type: "tidyWithClaude" }
-  | { type: "polishWithClaude" };
+  | { type: "polishWithClaude" }
+  /** Item 16: Claude explains the drawing (read-only Ask run), then Save document… in the box. */
+  | { type: "documentDiagram" }
+  /** Item 16: the template document (no Claude) as <drawing>.md + .svg. */
+  | { type: "exportDoc" };
 
 export interface MydrawBridge {
   platform: string;
@@ -292,6 +307,10 @@ export interface MydrawBridge {
   exportFiles(req: ExportFilesRequest): Promise<string[] | null>;
   /** Write the image next to the saved drawing (auto-export on save). Returns the path written. */
   autoExportFile(req: AutoExportRequest): Promise<string>;
+  /** Writes a document + its SVG (beside the drawing, or where the user picks). Null if cancelled. */
+  saveDoc(req: DocSaveRequest): Promise<{ md: string; svg: string } | null>;
+  /** Shows a file this app wrote (a saved document) in Finder. */
+  revealFile(path: string): Promise<void>;
   copyToClipboard(req: ClipboardRequest): Promise<void>;
   /** Print an HTML document (built by shared/pdfLayout.ts) to PDF in a hidden window; returns the PDF. */
   printPdf(html: string): Promise<Uint8Array>;

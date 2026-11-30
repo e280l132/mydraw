@@ -119,6 +119,7 @@ import {
   selectionForStencil,
   type StencilContent,
 } from "./library/stencilContent";
+import { saveDocument, savedMessage } from "./docSave";
 import { DEFAULT_EXPORT_OPTIONS, renderClipboard, renderExport, type ExportFormat, type ExportOptions } from "./exportImage";
 import { customFonts, fontIdByName, fontStatus, usedFontFamilies } from "./fontRegistry";
 import { apiSceneHash, parseDrawing, prepareSerialize, sceneHash, serializeScene, type LoadedScene } from "./scene";
@@ -469,7 +470,8 @@ export function App() {
     () =>
       onAskFinished((s) => {
         if (askOpenRef.current) return;
-        if (s.status === "done") showToast(`Claude: ${s.result.split("\n")[0].slice(0, 160)}`);
+        if (s.status === "done" && s.mode === "document") showToast("Claude: the document is ready. Open the Ask box to save it.");
+        else if (s.status === "done") showToast(`Claude: ${s.result.split("\n")[0].slice(0, 160)}`);
         else if (s.status === "failed") showToast(`Claude: ${s.result.slice(0, 160)}`, true);
       }),
     [showToast],
@@ -1582,12 +1584,23 @@ export function App() {
           if (apis.current.get(activeRef.current)) setAskOpen((open) => !open);
           return;
         case "tidyWithClaude":
-        case "polishWithClaude": {
+        case "polishWithClaude":
+        case "documentDiagram": {
           const api = apis.current.get(activeRef.current);
           const tab = tabsRef.current.find((t) => t.id === activeRef.current);
           if (!api || !tab) return;
           setAskOpen(true);
-          void startAsk(askRequest(api, { id: tab.id, title: tab.title }, cmd.type === "tidyWithClaude" ? "tidy" : "polish", "", settingsRef.current?.askClaude.model ?? "sonnet"));
+          const mode = cmd.type === "tidyWithClaude" ? "tidy" : cmd.type === "polishWithClaude" ? "polish" : "document";
+          void startAsk(askRequest(api, { id: tab.id, title: tab.title }, mode, "", settingsRef.current?.askClaude.model ?? "sonnet"));
+          return;
+        }
+        case "exportDoc": {
+          const api = apis.current.get(activeRef.current);
+          const tab = tabsRef.current.find((t) => t.id === activeRef.current);
+          if (!api || !tab) return;
+          saveDocument({ api, title: tab.title, filePath: tab.filePath })
+            .then((r) => r && showToast(savedMessage(r)))
+            .catch((e: Error) => showToast(e.message, true));
           return;
         }
         case "checkUpdates":
@@ -2431,6 +2444,8 @@ export function App() {
         <AskClaude
           api={activeApi}
           drawing={tabs.find((t) => t.id === activeId) ? { id: activeId, title: tabs.find((t) => t.id === activeId)!.title } : null}
+          filePath={tabs.find((t) => t.id === activeId)?.filePath ?? null}
+          onToast={showToast}
           model={settings?.askClaude.model ?? "sonnet"}
           onModel={(model) => settings && onSettings({ askClaude: { ...settings.askClaude, model } })}
           follow={settings?.askClaude.follow ?? false}

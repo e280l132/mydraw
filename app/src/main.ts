@@ -7,7 +7,8 @@ import { batchFileStems, ensureExtension, siblingPath } from "../../shared/names
 import { resolveLink } from "../../shared/links";
 import { importFormatForPath } from "../../shared/importers";
 import { addSnapshot, listSnapshots, pinSnapshot, readSnapshot, renameSnapshot } from "./snapshots";
-import type { AutoExportRequest, ClipboardRequest, ExportExtension, ExportFileRequest, ExportFilesRequest, ImportSummary, LinkResult, OpenedFile, RecoveryEntry, Settings, UnsavedChoice } from "../../shared/types";
+import { docFiles } from "../../shared/docExport";
+import type { AutoExportRequest, ClipboardRequest, DocSaveRequest, ExportExtension, ExportFileRequest, ExportFilesRequest, ImportSummary, LinkResult, OpenedFile, RecoveryEntry, Settings, UnsavedChoice } from "../../shared/types";
 import {
   deleteRecovery,
   listRecovery,
@@ -335,6 +336,36 @@ function registerIpc(): void {
     const target = siblingPath(req.path, req.extension);
     writeBinary(target, req.data);
     return target;
+  });
+
+  // "Document this diagram" (item 16): <drawing>.md + <drawing>.svg beside a drawing the user opened
+  // or saved (same rule as auto-export), else where the user picks. Ask runs never write files: this does.
+  const writtenDocs = new Set<string>();
+  ipcMain.handle("file:save-doc", async (_e, req: DocSaveRequest) => {
+    if (!win || !req || typeof req.markdown !== "string" || typeof req.svg !== "string") throw new Error("invalid document");
+    let target: string;
+    if (typeof req.drawingPath === "string" && allowedPaths.has(req.drawingPath)) target = siblingPath(req.drawingPath, "md");
+    else {
+      assertString(req.defaultName, "defaultName");
+      const res = await dialog.showSaveDialog(win, {
+        title: "Save document",
+        defaultPath: ensureExtension(req.defaultName, "md"),
+        filters: [{ name: "Markdown document (+ SVG picture)", extensions: ["md"] }],
+      });
+      if (res.canceled || !res.filePath) return null;
+      target = ensureExtension(res.filePath, "md");
+    }
+    const files = docFiles(target, req.markdown, req.svg);
+    writeBinary(files.svg.path, files.svg.text);
+    writeBinary(files.md.path, files.md.text);
+    writtenDocs.add(files.md.path);
+    writtenDocs.add(files.svg.path);
+    return { md: files.md.path, svg: files.svg.path };
+  });
+  ipcMain.handle("file:reveal", (_e, p: unknown) => {
+    assertString(p, "path");
+    if (!writtenDocs.has(p)) throw new Error("only files this app just wrote can be shown");
+    if (!process.env.MYDRAW_TEST) shell.showItemInFolder(p);
   });
 
   ipcMain.handle("clipboard:write", async (_e, req: ClipboardRequest) => {

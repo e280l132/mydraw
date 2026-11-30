@@ -2457,6 +2457,34 @@ body.md-panel-dragging * {
   overflow-wrap: anywhere;
 }
 
+/* Document this diagram (item 16): Claude's Markdown, then Save document… */
+.md-ask-doc-preview {
+  margin: 0 0 6px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: var(--md-panel);
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-ask-doc-row {
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.md-ask-doc-saved {
+  font-size: 12px;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 /* ---------- pages panel ---------- */
 
 .md-pages {

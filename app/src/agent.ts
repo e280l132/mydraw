@@ -10,6 +10,7 @@ import { app, clipboard, ClipboardItem, ipcMain, type BrowserWindow } from "elec
 import fs from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
+import { docFiles } from "../../shared/docExport";
 import { AGENT_EXPORT_FORMATS, exportFormatForPath, isPagedFormat, type AgentCommand, type AgentReply } from "../../shared/agent";
 import { normalizeSpec, type DiagramSpec } from "../../shared/diagram";
 import { findStencil as lookupStencil, searchItems, type LibraryItem } from "../../shared/library";
@@ -332,8 +333,10 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
             `format must be one of ${AGENT_EXPORT_FORMATS.join(", ")}${scope === "frames" ? " (required with scope frames unless the path ends in .pdf, .pptx or .drawio)" : " (or use a path with that extension)"}`,
           );
         }
+        if (format === "doc" && scope === "frames") throw new Error("format doc writes one document: use scope all, selection or frame");
         const out = (await renderer("render_export", { ...params, format })) as {
           data?: ArrayBuffer | string;
+          image?: string;
           files?: { name: string; extension: string; data: ArrayBuffer | string }[];
           pages?: number;
           warnings?: string[];
@@ -349,6 +352,13 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
           return { format, files: written };
         }
         if (out.data === undefined) throw new Error("export produced no data");
+        if (format === "doc") {
+          // "Document this diagram" (item 16): the Markdown and the SVG it links, side by side.
+          const files = docFiles(target, String(out.data), out.image ?? "");
+          writeBinary(files.svg.path, files.svg.text);
+          writeBinary(files.md.path, files.md.text);
+          return { path: files.md.path, image: files.svg.path, format, bytes: Buffer.byteLength(files.md.text) };
+        }
         writeBinary(target, out.data);
         return {
           path: target,

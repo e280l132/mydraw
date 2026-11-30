@@ -14,6 +14,8 @@ Usage:
   mydraw help
 
 Formats: ${AGENT_EXPORT_FORMATS.join(", ")}
+  (doc = a Markdown document explaining the diagram, <name>.md + <name>.svg beside it;
+   pick it with --format doc: a .md output alone means the markdown inventory table)
 
 Options:
   -o, --output <path>     output file (default: next to the input, new extension);
@@ -127,6 +129,7 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
   if (scope === "frame" && !opt["--frame"]) throw new CliUsageError("--scope frame needs --frame <name>");
   if (opt["--frame"] && scope !== "frame") throw new CliUsageError("--frame only goes with --scope frame");
   if (format === "excalidraw" && scope !== "all") throw new CliUsageError("excalidraw output is always the whole drawing");
+  if (format === "doc" && scope === "frames") throw new CliUsageError("doc writes one document (<name>.md + <name>.svg): use --scope all or --frame");
 
   const number = (name: string, min: number, max: number): number | undefined => {
     const v = opt[name];

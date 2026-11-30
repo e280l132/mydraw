@@ -3,7 +3,8 @@
 // `--output-format stream-json` lines. The process itself runs in app/src/askClaude.ts, the panel is
 // web/src/AskClaude.tsx. Tested in tests/askClaude.test.ts.
 import { conventionsFor } from "./conventions";
-import { DESIGN_GUIDE, POLISH_RECIPE, TIDY_RECIPE } from "./recipes";
+import { READ_ONLY_TOOLS } from "./agent";
+import { DESIGN_GUIDE, DOCUMENT_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "./recipes";
 
 /** Model aliases `claude --model` accepts. Default Sonnet: fast and cheap for drawing edits. */
 export const ASK_MODELS = ["sonnet", "opus", "haiku"] as const;
@@ -45,8 +46,11 @@ export const MAX_SELECTION = 500;
 
 /** What the panel asks for. `prompt` is the question (ask) or what matters most (tidy / polish, optional). */
 export interface AskRequest {
-  /** ask = the typed request; tidy = TIDY_RECIPE; polish = POLISH_RECIPE (restyle, no moves). */
-  mode: "ask" | "tidy" | "polish";
+  /**
+   * ask = the typed request; tidy = TIDY_RECIPE; polish = POLISH_RECIPE (restyle, no moves);
+   * document = DOCUMENT_RECIPE (read-only: Claude explains the drawing in Markdown, the app writes the file).
+   */
+  mode: "ask" | "tidy" | "polish" | "document";
   prompt: string;
   /** The drawing: tab id (the MCP `drawing` parameter) and its title. */
   drawing: { id: string; title: string };
@@ -70,7 +74,7 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max
 export function normalizeAskRequest(raw: unknown): AskRequest {
   if (!raw || typeof raw !== "object") throw new Error("invalid request");
   const r = raw as Record<string, unknown>;
-  const mode = r.mode === "tidy" || r.mode === "ask" || r.mode === "polish" ? r.mode : null;
+  const mode = r.mode === "tidy" || r.mode === "ask" || r.mode === "polish" || r.mode === "document" ? r.mode : null;
   if (!mode) throw new Error("invalid request");
   const prompt = str(r.prompt, MAX_PROMPT).trim();
   if (mode === "ask" && !prompt) throw new Error("Type what you want Claude to do first.");
@@ -100,6 +104,15 @@ function scopeLine(req: AskRequest): string {
 
 /** Appended to Claude Code's system prompt: where it runs and the rules for working in the app. */
 export function askSystemPrompt(req: AskRequest): string {
+  if (req.mode === "document") {
+    return [
+      "You are running inside the mydraw app (a local Excalidraw editor), started from its Ask Claude box to document a drawing. The user cannot answer questions during this run.",
+      `Work only with the mydraw MCP tools, on the drawing ${quote(req.drawing.id)}${req.drawing.title ? ` (titled ${quote(req.drawing.title)})` : ""}: pass drawing: ${quote(req.drawing.id)} on every call.`,
+      scopeLine(req).replace("work on those", "document those"),
+      "READ-ONLY RUN: only read the drawing (get_scene, get_inventory, get_diagram_spec, get_diagram_code, screenshot, lint_diagram without fix). Never change, select, zoom, save or export anything; the app refuses such calls. The app writes the document file from your answer.",
+      "Your final answer is the document's text: Markdown with the level-2 sections the request lists, nothing before or after them.",
+    ].join("\n");
+  }
   return [
     "You are running inside the mydraw app (a local Excalidraw editor), started from its Ask Claude box. The user watches the drawing change live and cannot answer follow-up questions during this run.",
     `Work only with the mydraw MCP tools, on the drawing ${quote(req.drawing.id)}${req.drawing.title ? ` (titled ${quote(req.drawing.title)})` : ""}: pass drawing: ${quote(req.drawing.id)} on every call. Do not touch other drawings.`,
@@ -129,6 +142,10 @@ function domainLines(req: AskRequest): string[] {
 /** The user message for `claude -p`. */
 export function askPrompt(req: AskRequest): string {
   if (req.mode === "ask") return req.prompt;
+  if (req.mode === "document") {
+    const focus = [req.prompt ? `, with the focus on: ${req.prompt}` : "", req.selection.length ? ` (only the selected part: ids ${req.selection.join(", ")})` : ""].join("");
+    return DOCUMENT_RECIPE(quote(req.drawing.id), focus);
+  }
   if (req.mode === "polish") {
     const focus = [req.prompt ? `, with the focus on: ${req.prompt}` : "", req.selection.length ? ` (only the selected elements: ids ${req.selection.join(", ")}; leave the rest as it is)` : ""].join("");
     return POLISH_RECIPE(quote(req.drawing.id), focus);
@@ -149,13 +166,15 @@ export interface McpLaunch {
   script: string;
   /** The app's userData folder, so the server finds THIS app's control.json. */
   userData: string;
+  /** Document runs: the server refuses every tool that changes something (MYDRAW_READ_ONLY). */
+  readOnly?: boolean;
 }
 
 /** `--mcp-config` JSON: one server named mydraw, run by the app's own binary in Node mode, never launching another app. */
 export function mcpConfigFor(l: McpLaunch): string {
   return JSON.stringify({
     mcpServers: {
-      mydraw: { type: "stdio", command: l.execPath, args: [l.script], env: { ELECTRON_RUN_AS_NODE: "1", MYDRAW_USER_DATA: l.userData, MYDRAW_NO_LAUNCH: "1" } },
+      mydraw: { type: "stdio", command: l.execPath, args: [l.script], env: { ELECTRON_RUN_AS_NODE: "1", MYDRAW_USER_DATA: l.userData, MYDRAW_NO_LAUNCH: "1", ...(l.readOnly ? { MYDRAW_READ_ONLY: "1" } : {}) } },
     },
   });
 }
@@ -174,7 +193,8 @@ export function claudeArgs(req: AskRequest, mcpConfig: string): string[] {
     "--strict-mcp-config",
     // No built-in tools (files, shell, web): the box only edits the drawing.
     "--tools=",
-    "--allowedTools=mcp__mydraw",
+    // Document runs only read: just the read tools are allowed (and the server refuses the rest too).
+    req.mode === "document" ? `--allowedTools=${READ_ONLY_TOOLS.map((t) => `mcp__mydraw__${t}`).join(",")}` : "--allowedTools=mcp__mydraw",
     `--disallowedTools=${[...ASK_DISALLOWED_TOOLS, ...(req.mode === "ask" ? [] : ASK_RECIPE_DISALLOWED_TOOLS)].join(",")}`,
     `--append-system-prompt=${askSystemPrompt(req)}`,
     // Sessions are kept (in Claude Code's own store, under the box's working folder) so a follow-up

@@ -564,7 +564,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       }
 
       case "render_export": {
-        const { api } = await target(p);
+        const { api, tabId } = await target(p);
         const format = String(p.format);
         if (format === "excalidraw") {
           if (p.ids !== undefined || (p.scope !== undefined && p.scope !== "all")) {
@@ -599,6 +599,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           pageSize: p.pageSize === undefined ? "fit" : (PDF_PAGE_SIZES.find((x) => x === p.pageSize) ?? fail("pageSize must be fit, a4 or letter")),
           actualSize: p.actualSize === true,
           slideSize: p.slideSize === undefined ? "16:9" : p.slideSize === "4:3" || p.slideSize === "16:9" ? p.slideSize : fail('slideSize must be "16:9" or "4:3"'),
+          title: typeof p.title === "string" && p.title.trim() ? p.title : host.tabs().find((t) => t.id === tabId)?.title,
         };
         if (format === "pdf" && opts.actualSize && opts.pageSize === "fit") throw new Error("actualSize needs pageSize a4 or letter");
         if (scope === "frames" && !isPagedFormat(format)) {
@@ -609,7 +610,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           throw new Error(scope === "selection" && !ids ? "nothing to export: nothing is selected" : "nothing to export: the drawing is empty");
         }
         const out = await renderExport(api, opts, typeof p.maxSize === "number" ? p.maxSize : undefined, ids);
-        return { data: out.data, pages: out.pages, warnings: out.warnings };
+        return { data: out.data, pages: out.pages, warnings: out.warnings, ...(out.image !== undefined ? { image: out.image } : {}) };
       }
 
       case "get_inventory": {

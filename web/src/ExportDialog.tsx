@@ -29,6 +29,7 @@ export const FORMAT_LABEL: Record<ExportFormat, string> = {
   mermaid: "Mermaid",
   csv: "CSV",
   markdown: "Markdown",
+  doc: "Document",
   excalidrawlib: "Excalidraw library",
 };
 
@@ -72,7 +73,9 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
 
   const selectionAvailable = hasSelection(api);
   const frameId = opts.frameId ?? frames[0]?.id;
-  const isText = TEXT_FORMATS.includes(opts.format);
+  // Document (item 16): Markdown + the SVG it links; previewed as its text.
+  const isDoc = opts.format === "doc";
+  const isText = TEXT_FORMATS.includes(opts.format) || isDoc;
   const paged = isPagedFormat(opts.format);
   // draw.io is a diagram file, not a picture: no padding/background/dark mode.
   const isPicture = !isText && opts.format !== "drawio";
@@ -98,7 +101,7 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
     }
     // A batch previews its first frame.
     const previewOpts: ExportOptions =
-      opts.scope === "frames" ? { ...opts, scope: "frame", frameId: frames[0]?.id } : { ...opts, frameId };
+      opts.scope === "frames" ? { ...opts, scope: "frame", frameId: frames[0]?.id, title } : { ...opts, frameId, title };
     renderExport(api, previewOpts, 480)
       .then(({ data, mime }) => {
         if (cancelled) return;
@@ -142,7 +145,7 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
     setBusy(true);
     setError(null);
     try {
-      const run = { ...opts, frameId };
+      const run = { ...opts, frameId, title };
       if (opts.scope === "frames" && !paged) {
         const files = await renderFrameExports(api, run);
         const saved = await window.mydraw.exportFiles({ files });
@@ -153,6 +156,14 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
         return;
       }
       const out = await renderExport(api, run);
+      if (out.image !== undefined) {
+        const saved = await window.mydraw.saveDoc({ drawingPath: null, defaultName: title, markdown: String(out.data), svg: out.image });
+        if (saved) {
+          onDone(`Exported ${saved.md} and ${saved.svg.replace(/^.*[\\/]/, "")}`);
+          onClose();
+        }
+        return;
+      }
       const name = opts.scope === "frame" ? `${title} - ${frames.find((f) => f.id === frameId)?.name ?? "frame"}` : title;
       const saved = await window.mydraw.exportFile({ defaultName: name, extension: out.extension, data: out.data });
       if (saved) {
@@ -206,7 +217,7 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
               <button className={opts.scope === "frame" ? "on" : ""} disabled={!frames.length} onClick={() => set("scope", "frame")}>
                 One frame
               </button>
-              <button className={opts.scope === "frames" ? "on" : ""} disabled={!frames.length} onClick={() => set("scope", "frames")}>
+              <button className={opts.scope === "frames" ? "on" : ""} disabled={!frames.length || isDoc} onClick={() => set("scope", "frames")}>
                 Every frame
               </button>
             </div>
@@ -282,6 +293,13 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
                 </div>
                 <small>Each slide is a picture of {opts.scope === "frames" ? "one frame" : "the drawing"}.</small>
               </>
+            )}
+
+            {isDoc && (
+              <small className="md-export-doc-note">
+                A Markdown document that explains the diagram (zones, nodes, connections, steps) and links an SVG picture saved beside it. For overview, single points of failure and open
+                questions written by Claude, use Document in the Ask Claude box.
+              </small>
             )}
 
             {opts.format === "drawio" && <small>Shapes, text, arrows, zones (as containers) and icons (as images) become editable draw.io cells. Approximate: hand-drawn styles map to draw.io's sketch style.</small>}

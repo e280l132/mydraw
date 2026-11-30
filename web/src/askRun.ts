@@ -50,9 +50,11 @@ export interface AskState {
   thread: AskTurn[];
   /** The current turn asked for an outline only (plan first). */
   plan: boolean;
+  /** The ids the run was about (empty = whole drawing): a document covers the same part. */
+  selection: string[];
 }
 
-const IDLE: AskState = { status: "idle", runId: null, mode: null, asked: "", steps: [], note: "", result: "", noClaude: false, mcpFailed: false, tools: 0, drawingId: null, thread: [], plan: false };
+const IDLE: AskState = { status: "idle", runId: null, mode: null, asked: "", steps: [], note: "", result: "", noClaude: false, mcpFailed: false, tools: 0, drawingId: null, thread: [], plan: false, selection: [] };
 
 let state: AskState = IDLE;
 const listeners = new Set<() => void>();
@@ -154,6 +156,8 @@ export function followUpSession(drawingId: string): string | undefined {
   return state.status === "done" || state.status === "failed" || state.status === "cancelled" ? state.sessionId : undefined;
 }
 
+const MODE_LABEL: Record<Exclude<AskRequest["mode"], "ask">, string> = { tidy: "Tidy", polish: "Polish", document: "Document" };
+
 /** Starts a run (one at a time). With `req.resume` the earlier turn stays in the thread. */
 export async function startAsk(req: AskRequest): Promise<void> {
   subscribe();
@@ -167,8 +171,9 @@ export async function startAsk(req: AskRequest): Promise<void> {
     drawingId: req.drawing.id,
     thread,
     plan: !!req.plan,
+    selection: req.selection,
     ...(req.resume ? { sessionId: req.resume } : {}),
-    asked: req.mode === "ask" ? req.prompt : `${req.mode === "tidy" ? "Tidy" : "Polish"}${req.selection.length ? " the selection" : ""}${req.prompt ? `: ${req.prompt}` : ""}`,
+    asked: req.mode === "ask" ? req.prompt : `${MODE_LABEL[req.mode]}${req.selection.length ? " the selection" : ""}${req.prompt ? `: ${req.prompt}` : ""}`,
   });
   try {
     const runId = await window.mydraw.askStart(req);

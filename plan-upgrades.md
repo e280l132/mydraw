@@ -26,8 +26,9 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 14 Diagram-as-code pane | ✅ done 2026-11-29 | YAML / Mermaid pane in CodeMirror 6, D2 + Structurizr import; smoke "Diagram as code" |
 | **Section B** | ✅ **complete** | items 8-14 |
 | 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; CLAUDE.md "Show what Claude is changing"; smoke in the Ask Claude step. Follow-up: added/changed/deleted colours, arrow traces, area outline, tab dot + replay, Follow waits for pauses and the user, user edits not credited, step matching by tool→method, Ask box Follow switch + palette, earlier turns keep step links |
-| 16 Explain / document this diagram | next | |
-| 17-32 | not started | |
+| 16 Explain / document this diagram | ✅ done 2026-11-30 | export format `doc` (.md + .svg; template, no Claude) in the dialog, MCP and CLI; Ask mode `document` (read-only: read tools only, MCP server started with MYDRAW_READ_ONLY refuses the rest and lint fixes), Save document… beside the drawing; MCP prompt document_diagram; CLAUDE.md "Document this diagram"; smoke "Document this diagram" |
+| 17 Image to diagram | next | |
+| 18-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -63,7 +64,7 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | 14 | Diagram-as-code pane | Eraser.io, D2, Structurizr | stored spec (exists), 1 (pins), 13 (rebuild keeping positions) |
 | **C. Claude features** ||||
 | 15 ✅ | Show what Claude is changing | tldraw agent | — |
-| 16 | Explain / document this diagram | Eraser | — (29 flows enrich it) |
+| 16 ✅ | Explain / document this diagram | Eraser | — (29 flows enrich it) |
 | 17 | Image to diagram | Miro, Eraser | Ask image input |
 | 18 | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
 | **D. Reuse and structure** ||||
@@ -241,7 +242,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **Build**: executor `commit()` already knows changed/added ids: emit them on an in-renderer event bus → `web/src/AgentActivity.tsx` overlay (scene → screen rects like QuickConnect's outline, fades in 1.5 s). Ask steps (`web/src/askRun.ts`) keep the ids of each tool result (executor results carry ids; `parseStreamLine` sees tool results). Settings `askClaude.showActivity`, `askClaude.follow`.
 **Smoke**: MCP `add_elements` → `.md-agent-flash` for those ids; Ask step click selects them.
 
-## 16. Explain / document this diagram  (Eraser)
+## 16. Explain / document this diagram  (Eraser)  ✅ done 2026-11-30
 **What**: "Document this diagram" writes Markdown: overview, each zone and node's role, data flows (arrows, steps, flows from item 29), dependencies, single points of failure, open questions, plus the image and the inventory table. Saved as `<drawing>.md` beside the drawing after a Save click.
 **Build**: without Claude: `shared/docExport.ts` (pure) template doc (title, image link, zones, inventory, arrows list) as export format `doc` (`.md` + `.svg`). With Claude: Ask mode `document` + `DOCUMENT_RECIPE` (`shared/recipes.ts`; read-only tools: get_scene, get_inventory, screenshot, lint) whose answer fills the prose; the app writes the file (Ask runs never write files). MCP prompt `document_diagram`.
 **Smoke**: doc export writes `.md` + `.svg`; fake claude document run fills the text.

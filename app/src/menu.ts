@@ -185,6 +185,8 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Ask Claude…", ...shown("Alt+CmdOrCtrl+J"), click: cmd({ type: "askClaude" }) },
         { label: "Tidy with Claude", click: cmd({ type: "tidyWithClaude" }) },
         { label: "Polish with Claude", click: cmd({ type: "polishWithClaude" }) },
+        { label: "Document This Diagram…", click: cmd({ type: "documentDiagram" }) },
+        { label: "Export as Document (No Claude)", click: cmd({ type: "exportDoc" }) },
         { label: "Snap Selection to Grid", click: cmd({ type: "snapToGrid" }) },
         { type: "separator" },
         { label: "Save Selection as Stencil…", click: cmd({ type: "saveStencil" }) },

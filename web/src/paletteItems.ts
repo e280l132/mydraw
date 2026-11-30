@@ -114,6 +114,8 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Edit", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
   cmd("Edit", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
   cmd("Edit", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });
+  cmd("Diagram", "Document this diagram… (Claude explains it: flows, dependencies, single points of failure)", { type: "documentDiagram" }, { keywords: "ai claude document explain describe docs markdown readme write up spof single point failure dependencies flows read only" });
+  cmd("Export", "Export as document (no Claude)", { type: "exportDoc" }, { keywords: "document markdown md doc readme template inventory svg explain" });
   cmd("Edit", "Polish with Claude (colours by role, fills, strokes, shadows, arrow kinds)", { type: "polishWithClaude" }, { keywords: "ai claude polish restyle pretty beautify design colors colours shadow style look nicer agent selection" });
   cmd("Edit", "Snap selection to grid", { type: "snapToGrid" }, { keywords: "align layout line up round position" });
   add("Edit", "Link selection to a drawing…", c.linkSelection, { keywords: "hyperlink drill down open diagram" });

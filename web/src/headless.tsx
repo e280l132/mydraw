@@ -28,6 +28,8 @@ export interface HeadlessJob {
   pageSize?: PdfPageSize;
   actualSize: boolean;
   slideSize?: SlideSize;
+  /** Document title (format doc): the input file's name. */
+  title?: string;
 }
 
 export interface HeadlessFile {
@@ -111,13 +113,14 @@ async function run(api: ExcalidrawImperativeAPI, job: HeadlessJob): Promise<Head
     pageSize: job.pageSize ?? "fit",
     actualSize: job.actualSize,
     slideSize: job.slideSize ?? "16:9",
+    title: job.title,
   };
   if (job.scope === "frames" && !isPagedFormat(opts.format)) {
     const files = await renderFrameExports(api, opts);
     return { files: files.map((f) => out(f.name, f.extension, f.data)), warnings };
   }
   const r = await renderExport(api, opts);
-  return { files: [out(null, r.extension, r.data)], warnings: [...warnings, ...(r.warnings ?? [])], pages: r.pages };
+  return { files: [out(null, r.extension, r.data), ...(r.image !== undefined ? [out(null, "svg", r.image)] : [])], warnings: [...warnings, ...(r.warnings ?? [])], pages: r.pages };
 }
 
 export function Headless() {

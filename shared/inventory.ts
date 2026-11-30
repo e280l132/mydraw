@@ -52,7 +52,7 @@ export function toCsv(rows: readonly InventoryRow[]): string {
 }
 
 function mdCell(v: string): string {
-  return v.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/</g, "&lt;").replace(/\r?\n/g, "<br>");
+  return v.replace(/\\/g, "\\\\").replace(/([|`*_[\]])/g, "\\$1").replace(/</g, "&lt;").replace(/\r?\n/g, "<br>");
 }
 
 export function toMarkdownTable(rows: readonly InventoryRow[]): string {

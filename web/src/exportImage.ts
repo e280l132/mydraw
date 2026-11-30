@@ -10,6 +10,7 @@ import { buildPdfHtml, fitOnSlide, planPdfPages, SLIDE_SIZES, svgSize, type PdfP
 import { byPosition } from "../../shared/pageOrder";
 import { inventoryRows, toCsv, toMarkdownTable } from "../../shared/inventory";
 import { toMermaid } from "../../shared/mermaidWriter";
+import { docFromScene, type DocProse } from "../../shared/docExport";
 import { extractGraph, type SceneEl } from "../../shared/sceneGraph";
 import type { ExportExtension } from "../../shared/types";
 import { resolveColor } from "../../shared/palettes";
@@ -19,8 +20,8 @@ import { maxShadowExtent } from "../../shared/shadow";
 const shadowPadding = (elements: readonly unknown[], padding: number) =>
   Math.max(padding, maxShadowExtent(elements as { customData?: Record<string, unknown> | null }[]));
 
-export type ExportFormat = "png" | "jpg" | "webp" | "svg" | "html" | "pdf" | "pptx" | "drawio" | "mermaid" | "csv" | "markdown" | "excalidrawlib";
-export const EXPORT_FORMATS: readonly ExportFormat[] = ["png", "jpg", "webp", "svg", "html", "pdf", "pptx", "drawio", "mermaid", "csv", "markdown", "excalidrawlib"];
+export type ExportFormat = "png" | "jpg" | "webp" | "svg" | "html" | "pdf" | "pptx" | "drawio" | "mermaid" | "csv" | "markdown" | "doc" | "excalidrawlib";
+export const EXPORT_FORMATS: readonly ExportFormat[] = ["png", "jpg", "webp", "svg", "html", "pdf", "pptx", "drawio", "mermaid", "csv", "markdown", "doc", "excalidrawlib"];
 /** Formats that are text built from the diagram's structure, not a picture. */
 export const TEXT_FORMATS: readonly ExportFormat[] = ["mermaid", "csv", "markdown", "excalidrawlib"];
 
@@ -36,6 +37,8 @@ export const FORMAT_EXTENSION: Record<ExportFormat, ExportExtension> = {
   mermaid: "mmd",
   csv: "csv",
   markdown: "md",
+  // "Document this diagram" (item 16): <stem>.md + <stem>.svg. Pick it explicitly: .md alone means markdown.
+  doc: "md",
   excalidrawlib: "excalidrawlib",
 };
 
@@ -61,6 +64,8 @@ export interface ExportOptions {
   actualSize: boolean;
   /** PPTX slide size. */
   slideSize: SlideSize;
+  /** Document title (format doc): the drawing's title; a frame's name wins for scope frame. */
+  title?: string;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
@@ -151,6 +156,8 @@ export interface RenderedExport {
   pages?: number;
   /** What a lossy format (draw.io) could not represent. */
   warnings?: string[];
+  /** Format doc: the SVG picture the Markdown links (written beside it as <stem>.svg). */
+  image?: string;
 }
 
 const MIME: Record<ExportExtension, string> = {
@@ -218,6 +225,7 @@ export async function renderExport(
   previewMaxSize?: number,
   ids?: ReadonlySet<string>,
 ): Promise<RenderedExport> {
+  if (opts.format === "doc" && opts.scope === "frames") throw new Error("a document covers one picture: use scope all, selection or frame");
   const all = visibleElements(api.getSceneElements() as Live[]);
   if (isPagedFormat(opts.format) || opts.scope === "frames") {
     const pages = exportPages(api, opts, ids);
@@ -370,6 +378,10 @@ async function renderElements(
   if (TEXT_FORMATS.includes(opts.format)) {
     return { data: renderTextExport(opts.format, elements), extension, mime: MIME[extension] };
   }
+  if (opts.format === "doc") {
+    const title = (exportingFrame as { name?: string } | null)?.name || opts.title || "Diagram";
+    return renderDoc(api, opts, elements, exportingFrame, title, undefined, preview);
+  }
   const isJpg = opts.format === "jpg";
   const appState = exportAppState(api, opts, preview);
   const files = api.getFiles();
@@ -410,12 +422,34 @@ async function renderElements(
   return { data: await blob.arrayBuffer(), extension: out, mime: MIME[out] };
 }
 
+/**
+ * "Document this diagram" (item 16): Markdown (shared/docExport.ts; Claude's prose when given) plus
+ * the SVG it links. The link holds DOC_IMAGE_TOKEN until main / the CLI knows the file names
+ * (linkDocImage). A preview is the Markdown alone.
+ */
+export async function renderDoc(
+  api: ExcalidrawImperativeAPI,
+  opts: ExportOptions,
+  elements: Live[],
+  exportingFrame: ExcalidrawFrameLikeElement | null,
+  title: string,
+  prose?: DocProse,
+  preview = false,
+): Promise<RenderedExport> {
+  const markdown = docFromScene(elements as unknown as SceneEl[], title, prose);
+  if (preview) return { data: markdown, extension: "md", mime: MIME.md };
+  const appState = exportAppState(api, { ...opts, format: "svg", embedScene: false }, false);
+  const svg = await exportToSvg({ elements, appState, files: api.getFiles(), exportPadding: shadowPadding(elements, opts.padding), exportingFrame });
+  return { data: markdown, extension: "md", mime: MIME.md, image: `<?xml version="1.0" encoding="UTF-8"?>\n${svg.outerHTML}` };
+}
+
 /** One export per frame, named by the frame. Frames without content are skipped. */
 export async function renderFrameExports(
   api: ExcalidrawImperativeAPI,
   opts: ExportOptions,
 ): Promise<{ name: string; extension: ExportExtension; data: ArrayBuffer | string }[]> {
   if (isPagedFormat(opts.format)) throw new Error(`${opts.format} puts every frame in one file: use renderExport`);
+  if (opts.format === "doc") throw new Error("a document covers one picture: use scope all, selection or frame");
   const all = visibleElements(api.getSceneElements() as Live[]);
   const out: { name: string; extension: ExportExtension; data: ArrayBuffer | string }[] = [];
   for (const f of shownFrames(api, all)) {

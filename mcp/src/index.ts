@@ -14,10 +14,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
-import { AGENT_EXPORT_FORMATS, CONTROL_FILE, type ControlInfo, type RpcResponse } from "../../shared/agent";
+import { AGENT_EXPORT_FORMATS, CONTROL_FILE, readOnlyRefusal, type ControlInfo, type RpcResponse } from "../../shared/agent";
 import { APP_VERSION } from "../../shared/appVersion";
 import { buildId } from "../../shared/buildId";
-import { POLISH_RECIPE, TIDY_RECIPE } from "../../shared/recipes";
+import { DOCUMENT_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "../../shared/recipes";
 import { CONVENTION_DOMAINS, conventionText, matchConventions } from "../../shared/conventions";
 
 const VERSION = APP_VERSION;
@@ -218,6 +218,7 @@ const server = new McpServer(
       "Copy a look from one element to others with copy_look {from, to, parts}: the fill (with its gradient or pattern) by default; add stroke, effects (shadow, opacity) or text (font, size, colour, outline of text or labels).",
       "Fonts: list_fonts, then fontFamily by name (\"Inter Bold\", \"Caveat\") on text, labels, update_elements and style presets. Node data (ip, hostname, vlan, role, owner, url, notes): set_properties / build_diagram `data`; review with get_inventory. A label may hold `%key%` placeholders (\"web-1\\n%ip%\", or build_diagram labelTemplate \"{label}\\n%ip%\"): the canvas shows the property value and updates when it changes (get_scene labelTemplate).",
       "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
+      "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
   },
@@ -272,6 +273,9 @@ function tool(
 ): void {
   server.registerTool(name, { description, inputSchema: shape, annotations }, (async (args: Args) => {
     try {
+      // A read-only Ask run ("Document this diagram", item 16) may only read the drawing.
+      const refused = READ_ONLY ? readOnlyRefusal(name, args ?? {}) : null;
+      if (refused) throw new Error(refused);
       const out = await run(args);
       const result = out && typeof out === "object" && "content" in (out as object) ? (out as ReturnType<typeof ok>) : ok(out);
       // A warning about stale code: once per kind of problem, and always by list_drawings.
@@ -286,6 +290,8 @@ function tool(
 }
 
 const call = (method: string) => (args: Args) => rpc(method, args);
+/** Set by the app for document runs (shared/askClaude.ts mcpConfigFor): only read tools work. */
+const READ_ONLY = process.env.MYDRAW_READ_ONLY === "1";
 
 // conventions (answered here: no app needed)
 tool(
@@ -326,6 +332,7 @@ tool(
     "Pictures: png, jpg, webp (transparent with background:false), svg, html (one self-contained file: embedded SVG, pan/zoom, clickable links).",
     "Documents: pdf (vector; pageSize fit = page is the drawing's size (default), a4 or letter = scaled to fit the sheet, or actualSize:true = 100% over several sheets), pptx (one picture per slide; slideSize 16:9 or 4:3), drawio (draw.io/diagrams.net file: editable shapes, text, edges, zones as containers, icons as embedded images; approximate, `warnings` lists what was skipped).",
     "Text from the diagram structure: mermaid (flowchart .mmd; zones become subgraphs; re-readable by mermaid_to_scene), csv and markdown (inventory: one row per node with name, kind, type, zone, ip, hostname, notes from customData).",
+    "doc (give format: \"doc\" explicitly; a .md path alone means markdown) writes a document that explains the diagram: title, picture, overview counts, zones with their nodes, the inventory table, connections grouped by kind with step numbers, the steps list; as <path>.md plus the <path>.svg it links (result: path and image). Not with scope frames.",
     "excalidrawlib is an Excalidraw library file (the drawing or selection as one item, to share with Excalidraw users; images/icons are left out and reported in `warnings`). excalidraw writes the whole drawing.",
     "Content: scope all (default), selection, frame (+ `frame` name or id) or frames (every frame: pdf/pptx/drawio write ONE file with a page/slide per frame; other formats take a folder as `path`, one file per frame named after it, `format` required). Optional ids export only those elements (with their groups and labels).",
   ].join(" "),
@@ -1105,6 +1112,22 @@ server.registerPrompt(
   },
   ({ drawing: d, focus }) => ({
     messages: [{ role: "user" as const, content: { type: "text" as const, text: POLISH_RECIPE(d ? `"${d}"` : "(the active one)", focus ? `, with the focus on: ${focus}` : "") } }],
+  }),
+);
+
+server.registerPrompt(
+  "document_diagram",
+  {
+    title: "Document a diagram",
+    description:
+      "Claude reads the drawing (scene, inventory, spec, screenshot, lint) without changing it and writes Markdown: overview, zones, nodes' roles, data flows, dependencies, single points of failure, open questions. Export format doc (or the app's Document button) adds the picture and the inventory table.",
+    argsSchema: {
+      drawing: z.string().optional().describe("Tab id, file path or title (default: the active drawing)"),
+      focus: z.string().optional().describe("What matters most, e.g. 'the payment flow' or 'for the on-call runbook'"),
+    },
+  },
+  ({ drawing: d, focus }) => ({
+    messages: [{ role: "user" as const, content: { type: "text" as const, text: DOCUMENT_RECIPE(d ? `"${d}"` : "(the active one)", focus ? `, with the focus on: ${focus}` : "") } }],
   }),
 );
 

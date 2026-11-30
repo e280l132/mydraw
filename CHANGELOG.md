@@ -7,6 +7,7 @@ under "What's new" when it offers the update.
 ## 0.4
 
 - See what Claude is changing: what Claude adds (green), changes (purple) or removes (red) flashes on the canvas, from the Ask box or any Claude Code session; arrows glow along their path, big changes get one outline with a count, and a dot marks other tabs Claude changed. Click a step in the Ask box to select what it changed. "Follow changes" (Ask box, Preferences) keeps them in view without moving the view while you drag or type. Preferences → "Highlight changes for": 1.5 s, 4 s (default), 10 s or until you click (Esc also clears)
+- Document this diagram: the Ask Claude box's Document button (also Diagram menu, command palette) has Claude read the drawing, without changing anything, and explain it: overview, zones, what each part does, data flows, dependencies, single points of failure and open questions. Save document… writes it as Markdown beside the drawing with the picture (SVG) and the inventory table. Without Claude: Export → Document, "Export as document (no Claude)", `mydraw export x.excalidraw --format doc`, or MCP `export {format: "doc"}`
 
 ## 0.3
 
