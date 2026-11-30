@@ -120,6 +120,9 @@ export interface DiagramEdge {
   /** Arrowhead at the end / start (Excalidraw's: triangle, dot, diamond, crowfoot_many, ..., or none). */
   head?: Arrowhead;
   tail?: Arrowhead;
+  /** Small labels beside the arrow's start / end (ports, interfaces, cardinality): item 25. */
+  fromLabel?: string;
+  toLabel?: string;
 }
 
 export interface DiagramView {
@@ -410,6 +413,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       weight: oneOf(e.weight, EDGE_WEIGHTS, `edge ${id} weight`),
       head: oneOf(e.head, ARROWHEADS, `edge ${id} head`),
       tail: oneOf(e.tail, ARROWHEADS, `edge ${id} tail`),
+      fromLabel: str(e.fromLabel ?? e.startLabel, `edge ${id} fromLabel`),
+      toLabel: str(e.toLabel ?? e.endLabel, `edge ${id} toLabel`),
     };
   });
   const grid = gridOf(r.grid, zones, claim);

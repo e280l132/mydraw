@@ -8,6 +8,7 @@
 // - arrow/line -> edge (source/target when bound, waypoints, arrowheads, dashed, elbow/curved)
 // - user customData (keys not starting with "mydraw") and links -> <object> attributes
 // - freedraw, embeds and iframes are skipped (reported in `warnings`)
+import { endLabelRef, endLabelsOf } from "./endLabels";
 import { userData, type SceneEl } from "./sceneGraph";
 import { escapeXml } from "./xml";
 import { shadowKind, shadowOf } from "./shadow";
@@ -202,6 +203,8 @@ interface Cell {
   placeholders?: boolean;
   source?: string;
   target?: string;
+  /** Extra mxCell attributes, written as is (e.g. connectable="0" on edge labels). */
+  attrs?: string;
 }
 
 // Cells keep their element ids, except that the two root cells own "0" and "1": internally the
@@ -219,7 +222,7 @@ const withCellIds = (c: Cell): Cell => ({
 });
 
 function cellXml(c: Cell): string {
-  const kindAttr = c.kind === "vertex" ? 'vertex="1"' : 'edge="1"';
+  const kindAttr = (c.kind === "vertex" ? 'vertex="1"' : 'edge="1"') + (c.attrs ? ` ${c.attrs}` : "");
   const ends = `${c.source ? ` source="${escapeXml(c.source)}"` : ""}${c.target ? ` target="${escapeXml(c.target)}"` : ""}`;
   const propNames = Object.keys(c.props);
   if (!propNames.length && !c.placeholders) {
@@ -274,6 +277,9 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
   for (const el of live) {
     if (el.type === "text" && el.containerId && byId.has(el.containerId)) consumed.add(el.id);
     if (el.type === "text" && typeof el.customData?.mydrawZoneTitle === "string" && byId.has(el.customData.mydrawZoneTitle)) consumed.add(el.id);
+    // Arrow end labels (item 25) are written as edge label children at x = -1 / 1 (below).
+    const endOf = endLabelRef(el);
+    if (el.type === "text" && endOf && byId.has(endOf.arrow)) consumed.add(el.id);
   }
 
   const isZone = (el: DrawioEl) => !!el.customData?.mydrawZone;
@@ -538,6 +544,25 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
         ...common(el),
       }),
     });
+    // Labels at the ends (item 25): draw.io edge labels at x = -1 (source) / 1 (target), offset from that end.
+    const ends = endLabelsOf(el.id, live);
+    for (const [end, at, x] of [["start", first, -1], ["end", last, 1]] as const) {
+      const ref = ends[end];
+      const t = ref ? byId.get(ref.id) : undefined;
+      if (!t) continue;
+      const ox = r2((t.x ?? 0) + (t.width ?? 0) / 2 - at.x);
+      const oy = r2((t.y ?? 0) + (t.height ?? 0) / 2 - at.y);
+      cells.push({
+        id: t.id,
+        parent: el.id,
+        value: htmlLabel(t.text ?? ""),
+        kind: "vertex",
+        attrs: 'connectable="0"',
+        props: {},
+        geometry: `<mxGeometry x="${x}" relative="1" as="geometry"><mxPoint x="${ox}" y="${oy}" as="offset"/></mxGeometry>`,
+        style: styleString({ edgeLabel: null, html: 1, align: "center", verticalAlign: "middle", resizable: 0, points: "[]", labelBackgroundColor: "none", ...fontOf(t), mydrawEndLabel: end }),
+      });
+    }
   }
 
   for (const [what, n] of Object.entries(skipped)) warnings.add(`skipped ${n} ${what}`);

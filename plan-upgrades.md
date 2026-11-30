@@ -30,7 +30,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 17 Image to diagram | postponed | built after 28 and 25 (user decision 2026-11-30) |
 | 18 Sketch cleanup | postponed | with 17 |
 | 28 Path tracing | ✅ done 2026-11-30 | shared/trace.ts, pipeline `opacity` stage "trace" (only while a trace is shown), HUD, right-click / ⇧⌥⌘T / palette, MCP trace + clear_trace (read-only), export `trace`; CLAUDE.md "Path tracing"; smoke "Path tracing". Save as flow waits for 29 |
-| 19-27, 29-32 | not started | |
+| 25 Labels at both arrow ends | ✅ done 2026-11-30 | shared/endLabels.ts, free texts with mydrawEndLabelOf kept beside their arrow (commit fixer + followBadges); Properties Start / Middle / End fields (no double-click catching: a double-click on an end label edits it); MCP startLabel / endLabel, build_diagram fromLabel / toLabel, CSV from_port / to_port, draw.io edge labels at x = -1 / 1; CLAUDE.md "Labels at arrow ends"; smoke "Arrow end labels" |
+| 19-24, 26, 27, 29-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -67,8 +68,8 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | **C. Claude features** ||||
 | 15 ✅ | Show what Claude is changing | tldraw agent | — |
 | 16 ✅ | Explain / document this diagram | Eraser | — (29 flows enrich it) |
-| 17 | Image to diagram | Miro, Eraser | Ask image input |
-| 18 | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
+| 17 (postponed) | Image to diagram | Miro, Eraser | Ask image input |
+| 18 (postponed) | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
 | **D. Reuse and structure** ||||
 | 19 | Components (linked instances) | Figma, Visio masters | — |
 | 20 | Table element | draw.io, Lucidchart, Visio | — (9 for placeholders in cells, 12 to fill from data) |
@@ -77,11 +78,11 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | 23 | Collapsible zones | draw.io #8 | 8 |
 | 24 | Swimlanes | Lucid #5 | zones (23 for folding lanes) |
 | **E. Arrows and motion** ||||
-| 25 | Labels at both arrow ends | Visio | — |
+| 25 ✅ | Labels at both arrow ends | Visio | — |
 | 26 | Line jumps at crossings | draw.io #2 | — |
 | 27 | Flow animation + SVG presentation slides | draw.io #9 | 8 |
 | **F. Stories, change planning and interaction** ||||
-| 28 | Path tracing (upstream / downstream / between two nodes) | IcePanel, Ilograph, own | 8 (adds the `opacity` stage) |
+| 28 ✅ | Path tracing (upstream / downstream / between two nodes) | IcePanel, Ilograph, own | 8 (adds the `opacity` stage) |
 | 29 | Flows / story playback | IcePanel | 8, 27, 28 (dimming stage; trace → flow) |
 | 30 | Sequence view from a flow | Ilograph | 29 |
 | 31 | Drafts / future state | IcePanel | 3 |
@@ -324,7 +325,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 
 # E. Arrows and motion
 
-## 25. Labels at both arrow ends  (Visio network diagrams)
+## 25. Labels at both arrow ends  (Visio network diagrams)  ✅ done 2026-11-30 (details in CLAUDE.md "Labels at arrow ends"; edited in the Properties section, a double-click on an end label edits it, near-end double-clicks are not caught)
 **What**: besides the middle label, an arrow can have a start and an end label (`eth0`, `port 12`, `1..*`) placed near each end, to one side, following the arrow when it or its shapes move. Edit by double-clicking near an end or in the Properties section (Start / Middle / End label).
 **Model** (`shared/endLabels.ts`, pure, tests): `endLabelPoint(points, end, along 14, aside 10, side)` (side away from the attached shape and clear of the other end label).
 **Store**: real free text elements (exports, search and other apps see them) with `customData.mydrawEndLabelOf = {arrow, end}`; kept in place like step badges: a fixer in executor `commit()` (next to `badgeFixes`, `shared/stepBadges.ts`) and on user edits (next to `followBadges`, `web/src/zoneFollow.ts`); deleted with the arrow. Lint / quality count them for collisions.

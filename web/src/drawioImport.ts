@@ -231,6 +231,9 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
       customData: Object.keys(e.data).length ? { ...e.data } : undefined,
       shadow: e.shadow ? "drop" : undefined,
       ...(e.label ? { label: { text: e.label, fontSize: e.fontSize ?? 12, fontFamily: font } } : {}),
+      // Labels at the ends (item 25): edge labels the file has near its source / target.
+      startLabel: e.startLabel,
+      endLabel: e.endLabel,
     };
     if (e.from && e.to && bindable.has(e.from) && bindable.has(e.to) && e.from !== e.to) {
       skeletons.push({ ...style, type: e.line ? "line" : "arrow", from: ids(e.from), to: ids(e.to), routing: e.routing === "curved" && e.line ? "straight" : e.routing });
@@ -259,7 +262,7 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
   const templates = new Map(page.shapes.filter((s) => s.labelTemplate).map((s) => [ids(s.id), s]));
   const placed = all.map((el) => {
     const owner = (el as El & { containerId?: string | null }).containerId ?? el.id;
-    const base = owner.replace(/\.(img|title)$/, ""); // icon image / zone title -> its node / zone
+    const base = owner.replace(/\.(img|title|start|end)$/, ""); // icon image / zone title / end label -> its node / zone / arrow
     const f = frameOf.get(base);
     let out = f ? newElementWith(el, { frameId: f }) : el;
     const tpl = el.type === "text" ? templates.get(base) : undefined;

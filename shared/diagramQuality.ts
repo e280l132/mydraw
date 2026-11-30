@@ -26,6 +26,8 @@ export interface QRoute {
   points: Point[];
   /** Label size; `center` is where it will be drawn (default: the route's label point). */
   label?: { width: number; height: number; center?: Point };
+  /** Labels at the arrow's ends (item 25, shared/endLabels.ts): boxes as drawn. */
+  endLabels?: readonly Box[];
 }
 
 export interface QualityInput {
@@ -313,10 +315,42 @@ export function measureQuality(input: QualityInput): QualityReport {
         found = true;
         break;
       }
+      if (routes[j].endLabels?.some((b) => boxesOverlap(box, b))) {
+        hit(routes[j].id, `overlaps an end label of "${routes[j].id}"`);
+        found = true;
+        break;
+      }
       if (full[j].some((s) => segmentHitsBox(s.a, s.b, box))) {
         hit(routes[j].id, `sits under arrow "${routes[j].id}"`);
         found = true;
         break;
+      }
+    }
+  }
+
+  // End labels (item 25) under nodes, other labels or other arrows (their own arrow and end nodes are where they belong).
+  for (let i = 0; i < routes.length; i++) {
+    for (const rect of routes[i].endLabels ?? []) {
+      const box = inflate(rect, LABEL_MARGIN);
+      const hit = (other: string, what: string) => {
+        labelCollision++;
+        issues.push({ kind: "label-collision", edge: routes[i].id, other, message: `end label of "${routes[i].id}" ${what}` });
+      };
+      const node = [...input.nodes].find(([, n]) => boxesOverlap(box, n));
+      if (node) {
+        hit(node[0], `overlaps node "${node[0]}"`);
+        continue;
+      }
+      for (let j = 0; j < routes.length; j++) {
+        if (j === i) continue;
+        if ((labels[j] && boxesOverlap(box, labels[j]!)) || routes[j].endLabels?.some((b) => boxesOverlap(box, b))) {
+          hit(routes[j].id, `overlaps a label of "${routes[j].id}"`);
+          break;
+        }
+        if (full[j].some((s) => segmentHitsBox(s.a, s.b, box))) {
+          hit(routes[j].id, `sits under arrow "${routes[j].id}"`);
+          break;
+        }
       }
     }
   }

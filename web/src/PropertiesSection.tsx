@@ -10,7 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { applyProperties, PROPERTY_FIELDS, readProperties, type PropertyKey } from "../../shared/properties";
-import type { El } from "./agent/sceneOps";
+import { applyUpdates, typedText, type El } from "./agent/sceneOps";
+import { endLabelsOf } from "../../shared/endLabels";
 import { commitElements, linkOwners } from "./uiActions";
 import { pinStateOf, pinUnits, setPinnedUnits } from "./pinOps";
 import { PinIcon } from "./PinMarks";
@@ -59,7 +60,12 @@ export function PropertiesSection({ api, tick }: Props) {
       return !c;
     });
 
-  if (!api || !target) return null;
+  if (!api) return null;
+  if (!target) {
+    // One arrow or line selected: its start / middle / end labels (item 25).
+    const arrow = selectedArrow(api);
+    return arrow ? <ArrowLabels key={arrow.id} api={api} arrow={arrow} tick={tick} /> : null;
+  }
   const setCount = PROPERTY_FIELDS.filter((f) => stored[f.key]).length;
   // Label placeholders (shared/placeholders.ts): which properties the label shows.
   const labelEl = (api.getSceneElements() as El[]).find((e) => e.type === "text" && (e as El & { containerId?: string | null }).containerId === target.id);
@@ -200,5 +206,77 @@ function BadgeRow({ api, target }: { api: ExcalidrawImperativeAPI; target: El })
         +
       </button>
     </div>
+  );
+}
+
+/** The one selected arrow or line (its own label may be selected with it), else null. */
+export function selectedArrow(api: ExcalidrawImperativeAPI): El | null {
+  const sel = api.getAppState().selectedElementIds;
+  const els = (api.getSceneElements() as El[]).filter((e) => sel[e.id] && !e.isDeleted);
+  const main = els.filter((e) => !(e.type === "text" && (e as El & { containerId?: string | null }).containerId && sel[(e as El & { containerId: string }).containerId]));
+  return main.length === 1 && (main[0].type === "arrow" || main[0].type === "line") ? main[0] : null;
+}
+
+type ArrowLabelKey = "startLabel" | "label" | "endLabel";
+const ARROW_LABEL_FIELDS: { key: ArrowLabelKey; label: string; hint: string }[] = [
+  { key: "startLabel", label: "Start label", hint: "Beside the start, e.g. eth0" },
+  { key: "label", label: "Middle label", hint: "On the arrow" },
+  { key: "endLabel", label: "End label", hint: "Beside the end, e.g. port 12" },
+];
+
+/** Start / Middle / End label fields for one selected arrow (labels at both ends, item 25). */
+function ArrowLabels({ api, arrow, tick }: { api: ExcalidrawImperativeAPI; arrow: El; tick: number }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stored = useMemo(() => {
+    const els = api.getSceneElements() as El[];
+    const ends = endLabelsOf(arrow.id, els as never);
+    const mid = els.find((e) => e.type === "text" && (e as El & { containerId?: string | null }).containerId === arrow.id);
+    return { startLabel: ends.start?.text ?? "", label: mid ? typedText(mid as never) : "", endLabel: ends.end?.text ?? "" } as Record<ArrowLabelKey, string>;
+  }, [api, arrow.id, tick]);
+  const [draft, setDraft] = useState(stored);
+  useEffect(() => setDraft(stored), [stored]);
+  const cancelled = useRef(false);
+  const commit = (key: ArrowLabelKey) => {
+    if (cancelled.current) {
+      cancelled.current = false;
+      return;
+    }
+    const text = draft[key].trim();
+    if (text === stored[key]) return;
+    const r = applyUpdates([{ id: arrow.id, [key]: text || null }], api.getSceneElementsIncludingDeleted() as El[], api.getAppState());
+    commitElements(api, r.changed, r.added);
+  };
+  return (
+    <fieldset className="md-style md-props md-arrow-labels" data-md-section="properties" onMouseDown={(e) => e.stopPropagation()}>
+      <legend>
+        <span className="md-legend-text">Arrow labels</span>
+      </legend>
+      {ARROW_LABEL_FIELDS.map((f) => (
+        <input
+          key={f.key}
+          type="text"
+          spellCheck={false}
+          className="md-props-input md-arrow-label"
+          data-arrow-label={f.key === "startLabel" ? "start" : f.key === "endLabel" ? "end" : "middle"}
+          aria-label={f.label}
+          placeholder={f.label}
+          title={f.hint}
+          value={draft[f.key]}
+          onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+          onBlur={() => commit(f.key)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              (e.target as HTMLElement).blur();
+            } else if (e.key === "Escape") {
+              cancelled.current = true;
+              setDraft((d) => ({ ...d, [f.key]: stored[f.key] }));
+              (e.target as HTMLElement).blur();
+            }
+          }}
+        />
+      ))}
+    </fieldset>
   );
 }

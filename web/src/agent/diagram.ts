@@ -7,6 +7,7 @@ import { DASH_KEY, dashPatch, isDashId, type StrokeStyleName } from "../../../sh
 import { canGradient, gradientPatch } from "../../../shared/gradient";
 import { patternOf, takesPattern, withPattern } from "../../../shared/fillPattern";
 import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
+import { END_LABEL_KEY, endLabelRef } from "../../../shared/endLabels";
 import type { ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFileData, BinaryFiles, DataURL } from "@excalidraw/excalidraw/types";
 import { zoneColors, zoneDepths, type DiagramEdge, type DiagramNode, type DiagramSpec } from "../../../shared/diagram";
@@ -57,6 +58,7 @@ import {
   type El,
   type ElMap,
   rerouteAround,
+  setEndLabel,
 } from "./sceneOps";
 
 type Loose = Record<string, unknown>;
@@ -813,6 +815,22 @@ export async function buildDiagram(
     const pts = arrow.points.map(([px, py]) => ({ x: arrow.x + px, y: arrow.y + py }));
     added.push(...stepBadge(e.step, pointAlong(pts, BADGE_OFFSET), arrow.strokeColor, fonts.edge, { mydrawStepOf: e.id! }));
   }
+  // Labels at the arrow ends (item 25): ports, interfaces, cardinality.
+  if (edges.some((e) => e.fromLabel || e.toLabel)) {
+    const map = new Map(added.map((el) => [el.id, el]));
+    for (const e of edges) {
+      const arrow = map.get(e.id!);
+      if (!arrow) continue;
+      for (const [end, text] of [["start", e.fromLabel], ["end", e.toLabel]] as const) {
+        if (!text) continue;
+        const r = setEndLabel(arrow, end, text, map, st, { fontFamily: fonts.edge, fontSize: Math.max(11, look.edgeLabel.size - 2) });
+        for (const el of r.added) {
+          added.push(el);
+          map.set(el.id, el);
+        }
+      }
+    }
+  }
 
   let legend: El[] = [];
   if (spec.legend) {
@@ -947,6 +965,8 @@ function framedViews(built: readonly El[], spec: DiagramSpec, edges: readonly Di
     if (container && (nodeIds.has(container) || edgeIds.has(container))) return container;
     const stepOf = el.customData?.mydrawStepOf;
     if (typeof stepOf === "string") return stepOf;
+    const endOf = endLabelRef(el);
+    if (endOf) return endOf.arrow;
     if (el.customData?.mydrawSteps || el.customData?.mydrawLegend) return undefined;
     for (const g of el.groupIds) if (nodeOfGroup.has(g)) return nodeOfGroup.get(g);
     return undefined;
@@ -970,7 +990,12 @@ function framedViews(built: readonly El[], spec: DiagramSpec, edges: readonly Di
       const orig = built[k];
       const owner = ownerOf(orig);
       const faded = owner !== undefined && !(edgeIds.has(owner) ? keptEdges.has(owner) : keptNodes.has(owner));
-      const data = el.customData ? Object.fromEntries(Object.entries(el.customData).map(([key, val]) => [key, typeof val === "string" && idMap.has(val) ? idMap.get(val) : val])) : el.customData;
+      const remap = (val: unknown) => (typeof val === "string" && idMap.has(val) ? idMap.get(val) : val);
+      const data = el.customData
+        ? Object.fromEntries(
+            Object.entries(el.customData).map(([key, val]) => [key, key === END_LABEL_KEY && val && typeof val === "object" ? { ...(val as Loose), arrow: remap((val as Loose).arrow) } : remap(val)]),
+          )
+        : el.customData;
       return { ...el, y: el.y + dy, customData: data, ...(faded ? { opacity: Math.min(el.opacity, 18) } : {}) } as El;
     });
     elements.push(...frame(v.name, dy, moved));

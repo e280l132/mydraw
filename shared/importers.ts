@@ -76,6 +76,9 @@ const COLUMN_ALIASES: Record<string, string[]> = {
   from: ["from", "source", "src"],
   to: ["to", "target", "dst", "destination"],
   edgeLabel: ["label", "description", "protocol"],
+  // Labels at the arrow's ends (item 25): ports, interfaces.
+  fromPort: ["from_port", "from port", "source_port", "source port", "src_port", "sport", "from_interface", "src_interface"],
+  toPort: ["to_port", "to port", "target_port", "target port", "dst_port", "dport", "to_interface", "dst_interface"],
 };
 
 function columnIndex(header: string[], names: string[]): number {
@@ -118,7 +121,8 @@ function zoneChain(path: string, zones: Map<string, Record<string, unknown>>): s
  * - host list: a `name` column (also device/host/...), optional `type`/`icon` (stencil search text),
  *   `kind`, `zone` ("Prod / DMZ" nests), `connects_to` (names separated by ; or |) and any other
  *   columns as properties (ip, hostname, vlan, role, owner, url, notes, ...);
- * - edge list: `from` and `to` columns (and an optional `label`), nodes are created from the names.
+ * - edge list: `from` and `to` columns (and an optional `label`, `from_port` / `to_port` = labels at
+ *   the arrow's ends), nodes are created from the names.
  */
 export function csvToSpec(text: string): ImportResult {
   const warnings: string[] = [];
@@ -141,12 +145,18 @@ export function csvToSpec(text: string): ImportResult {
 
   if (nameCol < 0 && fromCol >= 0 && toCol >= 0 && fromCol !== toCol) {
     const labelCol = columnIndex(header, COLUMN_ALIASES.edgeLabel);
+    const fromPortCol = columnIndex(header, COLUMN_ALIASES.fromPort);
+    const toPortCol = columnIndex(header, COLUMN_ALIASES.toPort);
     const ensure = (name: string) => reg.find(name) ?? reg.add(name);
     for (const r of rows) {
       const a = cell(r, fromCol);
       const b = cell(r, toCol);
       if (!a || !b) continue;
-      edges.add(ensure(a), ensure(b), cell(r, labelCol) ? { label: cell(r, labelCol) } : {});
+      edges.add(ensure(a), ensure(b), {
+        ...(cell(r, labelCol) ? { label: cell(r, labelCol) } : {}),
+        ...(cell(r, fromPortCol) ? { fromLabel: cell(r, fromPortCol) } : {}),
+        ...(cell(r, toPortCol) ? { toLabel: cell(r, toPortCol) } : {}),
+      });
     }
     if (!reg.nodes.length) throw new Error("no connections found: every row needs a from and a to");
     return { spec: { nodes: reg.nodes, edges: edges.edges }, warnings };

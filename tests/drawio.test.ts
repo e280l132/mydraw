@@ -312,3 +312,35 @@ describe("drawio label placeholders", () => {
     expect(s).toMatchObject({ label: "web\n10.0.0.5", labelTemplate: "web\n%ip%" });
   });
 });
+
+describe("drawio arrow end labels (item 25)", () => {
+  it("writes end labels as edge labels at x = -1 / 1 and reads them back", async () => {
+    const els: DrawioEl[] = [
+      { id: "a", type: "rectangle", x: 0, y: 0, width: 100, height: 60, boundElements: [{ id: "a-t", type: "text" }] } as DrawioEl,
+      { id: "a-t", type: "text", text: "core", containerId: "a" } as DrawioEl,
+      { id: "b", type: "rectangle", x: 300, y: 0, width: 100, height: 60, boundElements: [{ id: "b-t", type: "text" }] } as DrawioEl,
+      { id: "b-t", type: "text", text: "edge", containerId: "b" } as DrawioEl,
+      { id: "e", type: "arrow", x: 100, y: 30, points: [[0, 0], [200, 0]], startBinding: { elementId: "a" }, endBinding: { elementId: "b" }, endArrowhead: "arrow", boundElements: [{ id: "e-t", type: "text" }] } as DrawioEl,
+      { id: "e-t", type: "text", text: "10G", containerId: "e" } as DrawioEl,
+      { id: "e.start", type: "text", x: 114, y: 4, width: 30, height: 16, text: "eth0", customData: { mydrawEndLabelOf: { arrow: "e", end: "start" } } } as DrawioEl,
+      { id: "e.end", type: "text", x: 250, y: 4, width: 36, height: 16, text: "ge-0/1", customData: { mydrawEndLabelOf: { arrow: "e", end: "end" } } } as DrawioEl,
+    ];
+    const { xml } = toDrawio([{ name: "P", elements: els }], {});
+    expect(xml).toMatch(/<mxCell id="e\.start" value="eth0" style="edgeLabel;[^"]*" vertex="1" connectable="0" parent="e"><mxGeometry x="-1" relative="1" as="geometry"><mxPoint x="29" y="-18" as="offset"\/>/);
+    expect(xml).toMatch(/id="e\.end" value="ge-0\/1"[^>]*parent="e"><mxGeometry x="1" /);
+    const edge = (await readDrawio(xml)).pages[0].edges[0];
+    expect(edge).toMatchObject({ label: "10G", startLabel: "eth0", endLabel: "ge-0/1" });
+  });
+
+  it("reads draw.io's own labels near the ends", async () => {
+    const xml = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="a" vertex="1" parent="1" value="A"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>
+      <mxCell id="b" vertex="1" parent="1" value="B"><mxGeometry x="200" y="0" width="80" height="40" as="geometry"/></mxCell>
+      <mxCell id="e" edge="1" parent="1" source="a" target="b" value=""><mxGeometry relative="1" as="geometry"/></mxCell>
+      <mxCell id="l1" value="1" style="edgeLabel;html=1;" vertex="1" connectable="0" parent="e"><mxGeometry x="-0.8" relative="1" as="geometry"/></mxCell>
+      <mxCell id="l2" value="mid" style="edgeLabel;html=1;" vertex="1" connectable="0" parent="e"><mxGeometry x="0.1" relative="1" as="geometry"/></mxCell>
+      <mxCell id="l3" value="*" style="edgeLabel;html=1;" vertex="1" connectable="0" parent="e"><mxGeometry x="0.9" relative="1" as="geometry"/></mxCell>
+    </root></mxGraphModel>`;
+    expect((await readDrawio(xml)).pages[0].edges[0]).toMatchObject({ label: "mid", startLabel: "1", endLabel: "*" });
+  });
+});

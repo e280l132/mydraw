@@ -169,3 +169,19 @@ describe("importFormatForPath", () => {
     expect(importFormatForPath("a.txt")).toBeNull();
   });
 });
+
+describe("arrow end labels (item 25)", () => {
+  it("reads from_port / to_port columns of an edge list as end labels", () => {
+    const { spec } = csvToSpec("from,to,label,from_port,to_port\ncore,edge,10G,eth0,ge-0/0/1\nedge,fw,,,port 3\n");
+    const s = normalizeSpec(spec);
+    expect(s.edges!.map((e) => [e.from, e.to, e.label, e.fromLabel, e.toLabel])).toEqual([
+      ["core", "edge", "10G", "eth0", "ge-0/0/1"],
+      ["edge", "fw", undefined, undefined, "port 3"],
+    ]);
+  });
+
+  it("build_diagram edges take fromLabel / toLabel (startLabel / endLabel too)", () => {
+    const s = normalizeSpec({ nodes: [{ id: "a" }, { id: "b" }], edges: [{ from: "a", to: "b", startLabel: "1", endLabel: "1..*" }] });
+    expect([s.edges![0].fromLabel, s.edges![0].toLabel]).toEqual(["1", "1..*"]);
+  });
+});

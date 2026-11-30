@@ -2,6 +2,7 @@
 // labels in the way, crowded nodes, very long arrows). Pure: reads loose element JSON, uses the same
 // measurements as the layout search (shared/diagramQuality.ts) and the label placement of
 // shared/edgeTidy.ts. Called by shared/lint.ts; tests/lint.test.ts.
+import { endLabelRef } from "./endLabels";
 import { measureQuality, segLength, segmentsOf, type QNode, type QRoute, type QZone, type QualityInput } from "./diagramQuality";
 import { placeLabels } from "./edgeTidy";
 
@@ -70,6 +71,12 @@ export function qualityInputOf(elements: readonly QEl[]): QualityInput & { arrow
     }
   }
 
+  // Labels at arrow ends (item 25) belong to their arrow.
+  const endLabels = new Map<string, { x: number; y: number; width: number; height: number }[]>();
+  for (const e of live) {
+    const r = endLabelRef(e);
+    if (r && e.type === "text") endLabels.set(r.arrow, [...(endLabels.get(r.arrow) ?? []), box(e)]);
+  }
   const arrows = new Map<string, QEl>();
   const routes: QRoute[] = [];
   for (const a of live) {
@@ -82,6 +89,7 @@ export function qualityInputOf(elements: readonly QEl[]): QualityInput & { arrow
       to: a.endBinding?.elementId ?? "",
       points: a.points.map(([px, py]) => ({ x: (a.x ?? 0) + px, y: (a.y ?? 0) + py })),
       label: t ? { width: t.width ?? 0, height: t.height ?? 0, center: { x: (t.x ?? 0) + (t.width ?? 0) / 2, y: (t.y ?? 0) + (t.height ?? 0) / 2 } } : undefined,
+      ...(endLabels.has(a.id) ? { endLabels: endLabels.get(a.id) } : {}),
     });
     arrows.set(a.id, a);
   }

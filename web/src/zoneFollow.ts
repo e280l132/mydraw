@@ -3,6 +3,7 @@
 // are left alone here.
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import { badgeFixes } from "../../shared/stepBadges";
+import { endLabelFixes, endLabelRef } from "../../shared/endLabels";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { applyUpdates, isZone, withGroupsAndLabels } from "./agent/sceneOps";
@@ -57,7 +58,7 @@ export function followZones(
     }
   }
   if (!moves.length) {
-    followBadges(api, live);
+    followBadges(api, live, appState);
     return now;
   }
   const r = applyUpdates(moves, live, appState);
@@ -69,12 +70,16 @@ export function followZones(
 }
 
 /**
- * Numbered step badges stay on their arrows when the user drags a shape (Excalidraw re-routes the
- * bound arrow; the badge is a separate element). EVENTUALLY: part of the drag's undo step.
+ * Numbered step badges and end labels (item 25) stay on / beside their arrows when the user drags a
+ * shape (Excalidraw re-routes the bound arrow; they are separate elements); end labels of a deleted
+ * arrow go too. The text being edited is left alone. EVENTUALLY: part of the drag's undo step.
  */
-function followBadges(api: ExcalidrawImperativeAPI, live: readonly ExcalidrawElement[]): void {
-  if (!live.some((e) => e.customData?.mydrawStepOf)) return;
-  const fixes = badgeFixes(live as never);
+function followBadges(api: ExcalidrawImperativeAPI, live: readonly ExcalidrawElement[], appState: AppState): void {
+  const badges = live.some((e) => e.customData?.mydrawStepOf);
+  const ends = live.some((e) => endLabelRef(e));
+  if (!badges && !ends) return;
+  const editing = appState.editingTextElement?.id;
+  const fixes = new Map([...(badges ? badgeFixes(live as never) : []), ...(ends ? endLabelFixes(live as never, undefined, editing ? new Set([editing]) : undefined) : [])]);
   if (!fixes.size) return;
   const all = api.getSceneElementsIncludingDeleted().map((e) => (fixes.has(e.id) ? newElementWith(e, fixes.get(e.id)! as never) : e));
   api.updateScene({ elements: all, captureUpdate: CaptureUpdateAction.EVENTUALLY });

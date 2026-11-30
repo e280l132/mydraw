@@ -65,6 +65,7 @@ import { autoLayout, tidyDrawing, buildDiagram, buildLegend, diagramsIn, loadIco
 import { trueColorFile } from "../library/trueColor";
 import { parseDrawing, prepareSerialize, serializeScene } from "../scene";
 import { describeSnapshotTime } from "../../../shared/snapshots";
+import { endLabelFixes } from "../../../shared/endLabels";
 import { computeTrace, endTrace, getTrace, startTrace, traceSummary, withTraceInExport, type TraceRequest } from "../traceOps";
 import { diffSummary } from "../../../shared/sceneDiff";
 import { currentVersion, diffVersions, elementName, type Version } from "../historyRender";
@@ -154,9 +155,10 @@ function commit(api: ExcalidrawImperativeAPI, changed: readonly El[], added: rea
 
 /** Numbered step badges follow the arrows this change touched (shared/stepBadges.ts). */
 function keepBadgesOnArrows(elements: El[], touched: readonly El[]): El[] {
-  const arrowIds = new Set(touched.filter((e) => e.type === "arrow").map((e) => e.id));
+  const arrowIds = new Set(touched.filter((e) => e.type === "arrow" || e.type === "line").map((e) => e.id));
   if (!arrowIds.size) return elements;
-  const fixes = badgeFixes(elements as never, arrowIds);
+  // Step badges and end labels (item 25, shared/endLabels.ts) are separate elements that sit on / beside their arrow.
+  const fixes = new Map([...badgeFixes(elements as never, arrowIds), ...endLabelFixes(elements as never, arrowIds)]);
   if (!fixes.size) return elements;
   return elements.map((e) => (fixes.has(e.id) ? newElementWith(e, fixes.get(e.id)! as never) : e));
 }
@@ -733,6 +735,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         };
         if (typeof p.id === "string") sk.id = p.id;
         if (typeof p.label === "string" && p.label) sk.label = p.label;
+        if (typeof p.startLabel === "string" && p.startLabel) sk.startLabel = p.startLabel;
+        if (typeof p.endLabel === "string" && p.endLabel) sk.endLabel = p.endLabel;
         if (p.routing !== undefined) sk.routing = p.routing;
         if (sk.type === "arrow") {
           if (p.startArrowhead !== undefined) sk.startArrowhead = p.startArrowhead;

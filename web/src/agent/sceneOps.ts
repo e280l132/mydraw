@@ -21,6 +21,7 @@ import { normalizeOutline, outlineOf, withOutline, type TextOutline } from "../.
 import { canShadow, describeShadow, resolveShadowInput, shadowOf, withShadow, type Shadow } from "../../../shared/shadow";
 import { curvedPoints, ELBOW_GAP, elbowRoute, fixedPointFor, isOrthogonal, type Routing, type Side } from "../../../shared/routing";
 import { fixedSegmentsFor, nearestSide, portPoint, routeAround } from "../../../shared/avoidRoute";
+import { END_LABEL_FONT_SIZE, END_LABEL_KEY, endLabelFixes, endLabelRef, endLabelsOf, type ArrowEnd } from "../../../shared/endLabels";
 
 /** An icon's style for get_scene: "original", a preset name ("pen", "marker", …) or the full settings. */
 function iconStyleName(el: El): string | IconSketch {
@@ -184,8 +185,15 @@ export function describe(el: El, map: ElMap): Loose {
   if (shadow) o.shadow = shadow;
   const labelShadow = label ? describeShadow(shadowOf(label)) : undefined;
   if (labelShadow) o.labelShadow = labelShadow;
+  if (isLinear(el)) {
+    const ends = endLabelsOf(el.id, [...map.values()] as never);
+    if (ends.start) o.startLabel = ends.start.text;
+    if (ends.end) o.endLabel = ends.end.text;
+  }
   if (el.type === "text") {
     o.text = e.text;
+    const endOf = endLabelRef(el);
+    if (endOf) o.endLabelOf = endOf;
     if (typeof el.customData?.mydrawTemplate === "string") o.template = el.customData.mydrawTemplate;
     o.fontSize = e.fontSize;
     if (e.containerId) o.containerId = e.containerId;
@@ -803,11 +811,19 @@ export function buildElements(input: unknown[], scene: readonly El[], st: AppSta
   const plain: Loose[] = [];
   const connectors: { sk: Loose; from: string; to: string }[] = [];
   const frameChildren: { frame: string; children: string[] }[] = [];
+  const endTexts: { id: string; start: unknown; end: unknown }[] = [];
 
   for (const raw of input) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("each element must be an object");
     const sk: Loose = { ...(raw as Loose) };
     if (typeof sk.type !== "string") throw new Error("each element needs a type");
+    if (sk.startLabel !== undefined || sk.endLabel !== undefined) {
+      // Labels at the arrow's ends (item 25): free texts made after the arrow (below).
+      if (!LINEAR.has(sk.type)) throw new Error(`${sk.type}: startLabel / endLabel apply to arrows and lines`);
+      endTexts.push({ id: "", start: sk.startLabel, end: sk.endLabel });
+      delete sk.startLabel;
+      delete sk.endLabel;
+    }
     if (sk.id !== undefined) {
       if (typeof sk.id !== "string" || !sk.id) throw new Error("id must be a non-empty string");
       if (taken.has(sk.id)) throw new Error(`id "${sk.id}" is already used in this drawing`);
@@ -816,6 +832,7 @@ export function buildElements(input: unknown[], scene: readonly El[], st: AppSta
     }
     taken.add(sk.id as string);
     ids.push(sk.id as string);
+    if (endTexts.length && endTexts[endTexts.length - 1].id === "") endTexts[endTexts.length - 1].id = sk.id as string;
 
     if (LINEAR.has(sk.type)) {
       const from = bindRef(sk.from) ?? bindRef(sk.start);
@@ -879,7 +896,47 @@ export function buildElements(input: unknown[], scene: readonly El[], st: AppSta
     replace(addBound(current(b.id)!, { id: sk.id as string, type: "arrow" }));
   }
 
+  for (const t of endTexts) {
+    const arrow = current(t.id);
+    if (!arrow) continue;
+    for (const [end, text] of [["start", t.start], ["end", t.end]] as const) {
+      if (text === undefined || text === null || text === "") continue;
+      const r = setEndLabel(arrow, end, String(text), map, st);
+      for (const e of r.added) {
+        added.push(e);
+        map.set(e.id, e);
+      }
+    }
+  }
+
   return { added, changed: [...changed.values()], ids };
+}
+
+/**
+ * Set, change or remove (null / "") the label at one end of an arrow (item 25): a free text with
+ * customData.mydrawEndLabelOf = {arrow, end}, placed beside the end (shared/endLabels.ts). New texts
+ * take the arrow's label font (else the drawing's) at END_LABEL_FONT_SIZE and the arrow's colour.
+ */
+export function setEndLabel(arrow: El, end: ArrowEnd, text: string | null, map: ElMap, st: AppState, font?: { fontFamily?: number; fontSize?: number }): { changed: El[]; added: El[] } {
+  const existing = [...map.values()].find((e) => !e.isDeleted && endLabelRef(e)?.arrow === arrow.id && endLabelRef(e)?.end === end);
+  if (!text) return existing ? { changed: [newElementWith(existing, { isDeleted: true })], added: [] } : { changed: [], added: [] };
+  let label: El;
+  if (existing) {
+    label = remeasureText(existing, { text });
+  } else {
+    const mid = boundTextOf(arrow, map) as (El & Loose) | undefined;
+    const id = map.has(`${arrow.id}.${end}`) ? randomId() : `${arrow.id}.${end}`;
+    const [made] = convertToExcalidrawElements(
+      [{ type: "text", id, x: arrow.x, y: arrow.y, text, fontSize: font?.fontSize ?? END_LABEL_FONT_SIZE, fontFamily: (font?.fontFamily ?? mid?.fontFamily ?? st.currentItemFontFamily) as never, strokeColor: arrow.strokeColor } as never],
+      { regenerateIds: false },
+    );
+    label = { ...made, frameId: arrow.frameId, customData: { [END_LABEL_KEY]: { arrow: arrow.id, end } } } as El;
+  }
+  // Place it now (the commit's fixer keeps it there afterwards).
+  const local = [...map.values()].filter((e) => e.id !== label.id);
+  const at = endLabelFixes([...local, label] as never, new Set([arrow.id])).get(label.id);
+  if (at && !("isDeleted" in at)) label = { ...label, x: at.x, y: at.y } as El;
+  return existing ? { changed: [label], added: [] } : { changed: [], added: [label] };
 }
 
 export function parseRouting(v: unknown, fallback: Routing): Routing {
@@ -970,7 +1027,7 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     ids.push(id);
     const patch: Loose = {};
     for (const [k, v] of Object.entries(u)) {
-      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned" || k === "badges") continue;
+      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned" || k === "badges" || k === "startLabel" || k === "endLabel") continue;
       if (!UPDATABLE.has(k)) throw new Error(`"${k}" can't be updated here (use raw_update for other fields)`);
       patch[k] =
         (k === "strokeColor" || k === "backgroundColor") && typeof v === "string"
@@ -1115,6 +1172,19 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
       const container = map.get(containerId);
       if (container) applyLabel(container, String(patch.text));
     }
+    if (u.startLabel !== undefined || u.endLabel !== undefined) {
+      if (!isLinear(el)) throw new Error(`"${id}" is a ${el.type}; startLabel / endLabel apply to arrows and lines`);
+      for (const [end, v] of [["start", u.startLabel], ["end", u.endLabel]] as const) {
+        if (v === undefined) continue;
+        if (v !== null && typeof v !== "string") throw new Error(`"${id}": ${end}Label must be text (or null to remove it)`);
+        const r = setEndLabel(el, end, v, map, st);
+        for (const c of r.changed) set(c);
+        for (const a of r.added) {
+          added.push(a);
+          map.set(a.id, a);
+        }
+      }
+    }
     if (u.label !== undefined && !isZone(el)) applyLabel(el, u.label === null ? null : String(u.label));
     else if (geometryChanged.has(id) && !isLinear(el) && boundTextOf(el, map)) {
       applyLabel(el, typedText(boundTextOf(el, map) as El & Loose));
@@ -1153,6 +1223,8 @@ export function deleteElements(ids: readonly string[], scene: readonly El[]): El
     doomed.add(id);
     const text = boundTextOf(el, map);
     if (text) doomed.add(text.id);
+    // End labels (item 25) go with their arrow.
+    if (isLinear(el)) for (const m of map.values()) if (endLabelRef(m)?.arrow === id) doomed.add(m.id);
     // An icon node goes as a whole (container, image, caption); a zone takes its title along.
     const node = iconNodeOf(el, map);
     if (node) {

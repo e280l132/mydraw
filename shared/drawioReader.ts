@@ -81,6 +81,9 @@ export interface ImportEdge {
   /** Absolute points: start, waypoints, end (ends only when known from the file). */
   points: Pt[];
   label: string;
+  /** Edge labels near the source / target (draw.io x <= -0.5 / >= 0.5): labels at the arrow's ends (item 25). */
+  startLabel?: string;
+  endLabel?: string;
   stroke?: string;
   strokeWidth?: number;
   fontSize?: number;
@@ -320,13 +323,19 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
 
   const shapes: ImportShape[] = [];
   const edgeLabels = new Map<string, string[]>();
+  const endLabels = new Map<string, { start?: string; end?: string }>();
   for (const c of cells) {
     if (!c.vertex || !c.visible) continue;
     const kind = kinds.get(c.id)!;
     if (kind === "group") continue;
     if (kind === "edgeLabel") {
       const t = labelText(c);
-      if (t) edgeLabels.set(c.parent!, [...(edgeLabels.get(c.parent!) ?? []), t]);
+      // x = position along the edge, -1 (source) .. 1 (target): near an end = that end's label.
+      const at = num(c.geo?.attrs.x) ?? 0;
+      const end = at <= -0.5 ? "start" : at >= 0.5 ? "end" : null;
+      const slot = endLabels.get(c.parent!) ?? {};
+      if (t && end && !slot[end]) endLabels.set(c.parent!, { ...slot, [end]: t });
+      else if (t) edgeLabels.set(c.parent!, [...(edgeLabels.get(c.parent!) ?? []), t]);
       continue;
     }
     if (!c.geo) {
@@ -421,6 +430,8 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
       to: from && to ? to : undefined,
       points: [p0, ...way, p1].filter((p): p is Pt => !!p),
       label,
+      ...(endLabels.get(c.id)?.start ? { startLabel: endLabels.get(c.id)!.start } : {}),
+      ...(endLabels.get(c.id)?.end ? { endLabel: endLabels.get(c.id)!.end } : {}),
       stroke: color(s.strokeColor),
       strokeWidth: num(s.strokeWidth),
       fontSize: num(s.fontSize),

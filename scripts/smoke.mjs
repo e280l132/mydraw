@@ -4670,6 +4670,82 @@ await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 1, "
 assert.deepEqual(await call("clear_trace", {}), { cleared: true }, "clear_trace ends it");
 await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 0, "...and the HUD goes");
 
+step("Arrow end labels (item 25): startLabel / endLabel beside the ends, follow a node moved by the agent and by hand, SVG export, draw.io round trip, Properties fields, null removes, deleted with the arrow; build_diagram fromLabel / toLabel; CSV from_port / to_port");
+await call("new_drawing", { title: "End labels" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "elA", x: 300, y: 400, width: 160, height: 80, label: "core" },
+    { type: "rectangle", id: "elB", x: 800, y: 400, width: 160, height: 80, label: "edge" },
+    { type: "arrow", id: "elE", from: "elA", to: "elB", label: "10G", startLabel: "eth0", endLabel: "ge-0/0/1" },
+  ],
+});
+await call("zoom_to_fit", {});
+const elScene = async () => (await call("get_scene")).elements;
+let els = await elScene();
+assert.equal(els.find((e) => e.id === "elE").startLabel, "eth0", "get_scene shows the start label on the arrow");
+assert.equal(els.find((e) => e.id === "elE").endLabel, "ge-0/0/1", "...and the end label");
+const elLabel = (list, end) => list.find((e) => e.endLabelOf?.arrow === "elE" && e.endLabelOf.end === end);
+assert.ok(elLabel(els, "start") && elLabel(els, "end"), "end labels are text elements with endLabelOf");
+// Where each end of the arrow is now, from the live scene.
+const elEnds = () => t((x) => { const a = x.api().getSceneElements().find((e) => e.id === "elE"); const p = a.points; return [{ x: a.x + p[0][0], y: a.y + p[0][1] }, { x: a.x + p[p.length - 1][0], y: a.y + p[p.length - 1][1] }]; });
+const elNear = async (list) => {
+  const [s, e] = await elEnds();
+  const c = (l) => ({ x: l.x + l.width / 2, y: l.y + l.height / 2 });
+  const ds = Math.hypot(c(elLabel(list, "start")).x - s.x, c(elLabel(list, "start")).y - s.y);
+  const de = Math.hypot(c(elLabel(list, "end")).x - e.x, c(elLabel(list, "end")).y - e.y);
+  return ds < 70 && de < 90;
+};
+assert.ok(await elNear(els), "each label sits beside its end");
+const elS = elLabel(els, "start");
+assert.ok(elS.y + elS.height <= 441, `the start label is beside the arrow, not on it (${elS.y}+${elS.height})`);
+// The agent moves a node: the arrow re-routes and the label follows.
+await call("move", { ids: ["elB"], dy: 200 });
+els = await elScene();
+assert.ok(await elNear(els), "end labels follow when the agent moves a node");
+// The user drags a node: same.
+const elAt = await screenOf(380, 440);
+await page.mouse.move(elAt.x, elAt.y);
+await page.mouse.down();
+await page.mouse.move(elAt.x, elAt.y - 120, { steps: 8 });
+await page.mouse.up();
+await waitFor(async () => { const a = await t((x) => x.api().getSceneElements().find((e) => e.id === "elA").y); return a < 380; }, "node A dragged up");
+await waitFor(async () => elNear(await elScene()), "end labels follow a hand drag");
+// SVG export contains them.
+const elSvg = path.join(work, "end-labels.svg");
+await call("export", { path: elSvg });
+const elSvgText = fs.readFileSync(elSvg, "utf8");
+assert.ok(elSvgText.includes("eth0") && elSvgText.includes("ge-0/0/1") && elSvgText.includes("10G"), "the SVG export has both end labels and the middle label");
+// draw.io round trip.
+const elDrawio = path.join(work, "end-labels.drawio");
+await call("export", { path: elDrawio });
+const elXml = fs.readFileSync(elDrawio, "utf8");
+assert.match(elXml, /value="eth0"[^>]*parent="elE"><mxGeometry x="-1"/, "draw.io: the start label is an edge label at x=-1");
+assert.match(elXml, /value="ge-0\/0\/1"[^>]*parent="elE"><mxGeometry x="1"/, "draw.io: the end label at x=1");
+await call("open_drawing", { path: elDrawio });
+const elBack = (await call("get_scene")).elements.find((e) => e.type === "arrow" && e.startLabel);
+assert.ok(elBack && elBack.startLabel === "eth0" && elBack.endLabel === "ge-0/0/1" && elBack.label === "10G", `draw.io round trip keeps the labels (${JSON.stringify(elBack && [elBack.startLabel, elBack.label, elBack.endLabel])})`);
+await call("activate_drawing", { drawing: "End labels" });
+// Properties: Start / Middle / End fields for a selected arrow.
+await call("select", { ids: ["elE"] });
+await waitFor(async () => (await page.locator(".md-arrow-label[data-arrow-label=start]").count()) === 1, "Properties shows the arrow label fields");
+assert.equal(await page.locator(".md-arrow-label[data-arrow-label=end]").inputValue(), "ge-0/0/1", "End label field shows the label");
+await page.locator(".md-arrow-label[data-arrow-label=start]").fill("eth1");
+await page.locator(".md-arrow-label[data-arrow-label=start]").press("Enter");
+await waitFor(async () => (await elScene()).find((e) => e.id === "elE").startLabel === "eth1", "the Start label field changes the label");
+// null removes; deleting the arrow takes the rest.
+await call("update_elements", { updates: [{ id: "elE", startLabel: null }] });
+els = await elScene();
+assert.ok(!els.find((e) => e.id === "elE").startLabel && !elLabel(els, "start"), "startLabel null removes it");
+await call("delete_elements", { ids: ["elE"] });
+assert.ok(!(await elScene()).some((e) => e.endLabelOf), "deleting the arrow deletes its end labels");
+// build_diagram fromLabel / toLabel; CSV from_port / to_port.
+await call("new_drawing", { title: "End labels built" });
+await call("build_diagram", { nodes: [{ id: "sw1", label: "switch 1" }, { id: "sw2", label: "switch 2" }], edges: [{ id: "trunk", from: "sw1", to: "sw2", label: "trunk", fromLabel: "Gi0/1", toLabel: "Gi0/24" }] });
+const elBuilt = (await elScene()).find((e) => e.id === "trunk");
+assert.ok(elBuilt.startLabel === "Gi0/1" && elBuilt.endLabel === "Gi0/24", "build_diagram fromLabel / toLabel");
+await call("import_diagram", { format: "csv", text: "from,to,from_port,to_port\nrouter,fw,eth0,port 3\n" });
+assert.ok((await elScene()).some((e) => e.type === "arrow" && e.startLabel === "eth0" && e.endLabel === "port 3"), "CSV from_port / to_port become end labels");
+
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });
 await call("add_elements", { elements: [{ type: "rectangle", id: "ph1", x: 300, y: 400, width: 180, height: 90, label: "web\n%ip%" }] });

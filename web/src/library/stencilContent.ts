@@ -226,6 +226,13 @@ export function cloneForInsert(elements: readonly ExcalidrawElement[]): Excalidr
       const b = e[key] as { elementId: string } | null | undefined;
       if (b) copy[key] = ids.has(b.elementId) ? { ...b, elementId: ids.get(b.elementId) } : null;
     }
+    // An arrow end label (item 25) follows its copied arrow; without the arrow it becomes plain text.
+    const endOf = (e.customData as Record<string, unknown> | null | undefined)?.mydrawEndLabelOf as { arrow?: string } | undefined;
+    if (endOf) {
+      const { mydrawEndLabelOf: _drop, ...rest } = e.customData as Record<string, unknown>;
+      void _drop;
+      copy.customData = endOf.arrow && ids.has(endOf.arrow) ? { ...rest, mydrawEndLabelOf: { ...endOf, arrow: ids.get(endOf.arrow) } } : rest;
+    }
     return copy as unknown as ExcalidrawElement;
   });
 }
