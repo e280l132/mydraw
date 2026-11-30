@@ -2114,6 +2114,44 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   await page.click(".md-ask-btn");
   await waitFor(async () => !(await page.$(".md-ask")), "the button closes the box");
 
+  // Show what Claude is changing (plan-upgrades item 15): MCP changes flash; Ask steps select what they changed.
+  await call("new_drawing", { title: "Activity test" });
+  await call("add_elements", { elements: [{ type: "rectangle", id: "act1", x: 0, y: 400, width: 120, height: 60, label: "one" }, { type: "ellipse", id: "act2", x: 300, y: 400, width: 80, height: 80 }] });
+  await page.waitForSelector('.md-agent-flashes[data-method="add_elements"]', { timeout: 3000 });
+  assert.deepEqual(await page.$eval('.md-agent-flashes[data-method="add_elements"]', (e) => e.dataset.ids.split(" ").sort()), ["act1", "act2"], "the touched ids flash, the label counted as its shape");
+  assert.equal(await page.locator('.md-agent-flashes[data-method="add_elements"] .md-agent-flash').count(), 2, "one outline per unit");
+  assert.equal(await page.$eval(".md-agent-flash", (e) => getComputedStyle(e).pointerEvents), "none", "the flash never takes clicks");
+  await waitFor(async () => !(await page.$(".md-agent-flash")), "the flash fades", 4000);
+  await call("get_scene", {});
+  await sleep(300);
+  assert.equal(await page.$(".md-agent-flash"), null, "reading the drawing doesn't flash");
+  // The user's own template / import (through the same executor) doesn't flash as Claude.
+  await page.evaluate(() => window.mydraw.importDiagram({ format: "mermaid", text: "flowchart LR\n  Q1[Quiet] --> Q2[Also]" }));
+  await sleep(300);
+  assert.equal(await page.$(".md-agent-flash"), null, "a user import is quiet");
+  // An Ask step links to what it changed.
+  await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
+  await page.keyboard.press(`${MOD}+Alt+KeyJ`);
+  await page.waitForSelector(".md-ask");
+  await page.fill(".md-ask-input", "add a box");
+  await page.keyboard.press(`${MOD}+Enter`);
+  await page.waitForSelector('.md-ask[data-ask-state="done"]', { timeout: 30000 });
+  await page.waitForSelector('.md-ask-steps li.has-ids[data-step-ids="askbox"]');
+  await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
+  await page.click('.md-ask-steps li.has-ids[data-step-ids="askbox"]');
+  await waitFor(async () => (await t((x) => x.appStateValue("selectedElementIds")))?.askbox, "an Ask step click selects what it changed");
+  await page.click(".md-ask-clear");
+  await page.click(".md-ask-btn");
+  await waitFor(async () => !(await page.$(".md-ask")), "box closes");
+  // Setting off: no flash.
+  await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { showActivity: false } }));
+  await waitFor(async () => (await getSettings()).askClaude.showActivity === false, "setting saved");
+  await call("update_elements", { updates: [{ id: "act2", backgroundColor: "#ffc9c9" }] });
+  await sleep(400);
+  assert.equal(await page.$(".md-agent-flash"), null, "showActivity off = no flash");
+  await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { showActivity: true } }));
+  await waitFor(async () => (await getSettings()).askClaude.showActivity === true, "setting back on");
+
   // build_diagram's default look (polished) colours nodes by role and adds soft shadows; professional stays plain.
   await call("new_drawing", { title: "Polished look" });
   await call("build_diagram", { nodes: [{ id: "pl_web", label: "web-1" }, { id: "pl_db", label: "Postgres", shape: "rectangle" }, { id: "pl_x", label: "Stripe API", role: "external" }], edges: [{ from: "pl_web", to: "pl_db" }, { from: "pl_web", to: "pl_x" }], legend: true });
@@ -3666,6 +3704,8 @@ step("Layout grid: painted inside Excalidraw's canvas behind shapes, Excalidraw'
 // Pixel on screen (after CSS filters), via a screenshot.
 /** Screen pixel at a scene point (after CSS filters); with r > 0, all pixels of the (2r+1)² square around it. */
 const screenPixel = async (sx, sy, r = 0) => {
+  // The "what Claude is changing" outline (item 15) tints what an MCP call just touched for 1.5 s.
+  await waitFor(async () => !(await page.$(".md-agent-flash")), "the agent flash to fade", 4000);
   const png = await page.screenshot();
   return page.evaluate(
     async ([b64, sx, sy, r]) => {

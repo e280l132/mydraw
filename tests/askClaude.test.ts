@@ -101,7 +101,7 @@ describe("parseStreamLine", () => {
     expect(parseStreamLine(line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: [{ type: "text", text: "no such id" }] }] } }), 2)).toEqual([
       { type: "toolError", runId: 2, id: "t1", message: "no such id" },
     ]);
-    expect(parseStreamLine(line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } }), 2)).toEqual([]);
+    expect(parseStreamLine(line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } }), 2)).toEqual([{ type: "toolDone", runId: 2, id: "t1" }]);
     expect(parseStreamLine(line({ type: "result", subtype: "success", is_error: false, result: "Lined up 3 servers.", total_cost_usd: 0.02, duration_ms: 12400 }), 3)).toEqual([
       { type: "done", runId: 3, ok: true, text: "Lined up 3 servers.", tools: 0, costUsd: 0.02, seconds: 12 },
     ]);
@@ -123,8 +123,12 @@ describe("helpers", () => {
     expect(stderrSummary("a\n\nb\nc\nd\n")).toBe("b c d");
   });
   it("settings: model validated and merged", () => {
-    expect(normalizeAskSettings({ model: "opus" })).toEqual({ model: "opus" });
-    expect(normalizeAskSettings({ model: "x" })).toEqual({ model: "sonnet" });
+    expect(normalizeAskSettings({ model: "opus" })).toEqual({ model: "opus", showActivity: true, follow: false });
+    expect(normalizeAskSettings({ model: "x" })).toEqual({ model: "sonnet", showActivity: true, follow: false });
+    expect(normalizeAskSettings({ showActivity: false, follow: true, model: "haiku" })).toEqual({ model: "haiku", showActivity: false, follow: true });
+    expect(normalizeAskSettings({ showActivity: "no" }).showActivity).toBe(true);
+    // A partial patch keeps the other fields.
+    expect(mergeSettings(mergeSettings(DEFAULT_SETTINGS, { askClaude: { follow: true } }), { askClaude: { model: "opus" } }).askClaude).toEqual({ model: "opus", showActivity: true, follow: true });
     expect(mergeSettings(DEFAULT_SETTINGS, { askClaude: { model: "haiku" } }).askClaude.model).toBe("haiku");
     expect(mergeSettings(DEFAULT_SETTINGS, { askClaude: 5 }).askClaude.model).toBe("sonnet");
     expect(DEFAULT_SETTINGS.askClaude.model).toBe("sonnet");

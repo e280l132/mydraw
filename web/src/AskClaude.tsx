@@ -8,6 +8,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { ASK_MODEL_LABELS, ASK_MODELS, type AskModel, type AskRequest } from "../../shared/askClaude";
 import { askBusy, cancelAsk, clearAsk, followUpSession, startAsk, useAskState } from "./askRun";
 import { selectedIds } from "./uiActions";
+import { revealElements } from "./AgentActivity";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
@@ -40,6 +41,8 @@ export function askRequest(
 
 export function AskClaude({ api, drawing, model, onModel, onSetup, onClose }: Props) {
   const s = useAskState();
+  // Step links select in the drawing the run worked on, only while it is the active one.
+  const onDrawing = !!drawing && s.drawingId === drawing.id;
   const [text, setText] = useState("");
   const [keep, setKeep] = useState(() => localStorage.getItem(KEEP_STORE) === "1");
   const [plan, setPlan] = useState(() => localStorage.getItem(PLAN_STORE) === "1");
@@ -171,9 +174,16 @@ export function AskClaude({ api, drawing, model, onModel, onSetup, onClose }: Pr
           {!!s.steps.length && (
             <ol className="md-ask-steps" ref={log}>
               {s.steps.map((step, i) => (
-                <li key={`${step.id}-${i}`} className={step.failed ? "failed" : ""} title={step.failed}>
+                <li
+                  key={`${step.id}-${i}`}
+                  className={[step.failed ? "failed" : "", step.ids?.length && onDrawing ? "has-ids" : ""].filter(Boolean).join(" ")}
+                  title={step.failed ?? (step.ids?.length && onDrawing ? "Show what this step changed" : undefined)}
+                  data-step-ids={step.ids?.join(" ")}
+                  onClick={step.ids?.length && onDrawing && api ? () => revealElements(api, step.ids!) : undefined}
+                >
                   {step.label}
                   {step.failed ? " (failed)" : ""}
+                  {!!step.ids?.length && <span className="md-ask-step-count">{step.ids.length}</span>}
                 </li>
               ))}
             </ol>

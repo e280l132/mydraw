@@ -22,7 +22,7 @@ import { CONTROL_FILE } from "../../shared/agent";
 import { APP_ORIGIN, registerSchemes, serveApp } from "./appProtocol";
 import { registerPdfIpc } from "./pdf";
 import { applySpellcheck, installEditMenu } from "./spellcheck";
-import { setupAgent } from "./agent";
+import { asUserAction, setupAgent } from "./agent";
 import { removeControlFile, startControlServer, writeControlFile } from "./control";
 import { LIBRARY_SCHEME, setupLibrary } from "./library-ipc";
 import { FONT_SCHEME, setupFonts } from "./fonts";
@@ -518,7 +518,7 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
   };
   ipcMain.handle("ui:apply-template", async (e, name: unknown) => {
     if (e.sender !== win?.webContents || typeof name !== "string") throw new Error("invalid request");
-    await handler("apply_template", { name, zoom: true });
+    await asUserAction(() => handler("apply_template", { name, zoom: true }));
   });
   // Text import (CSV / YAML / Mermaid): the dialog's paste box and file button.
   ipcMain.handle("ui:import-diagram", async (e, req: unknown): Promise<ImportSummary> => {
@@ -526,7 +526,7 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     if (!req || typeof req !== "object") throw new Error("invalid request");
     const { format, text } = req as { format?: unknown; text?: unknown };
     if (!["csv", "yaml", "mermaid", "d2", "structurizr"].includes(format as string) || typeof text !== "string") throw new Error("invalid request");
-    const r = (await handler("import_diagram", { format, text, zoom: true })) as { nodes?: unknown; edges?: unknown; warnings?: unknown };
+    const r = (await asUserAction(() => handler("import_diagram", { format, text, zoom: true }))) as { nodes?: unknown; edges?: unknown; warnings?: unknown };
     const count = (v: unknown) => (Array.isArray(v) ? v.length : typeof v === "number" ? v : undefined);
     return { nodes: count(r.nodes), edges: count(r.edges), warnings: Array.isArray(r.warnings) ? r.warnings.map(String) : [] };
   });
@@ -556,7 +556,7 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     }
     const allowed = ["source", "path", "text", "url", "token", "insecure", "context", "filters", "title", "replace", "refresh", "dropRemoved", "drawing", "liveStatus", "every", "dryRun"];
     const params = Object.fromEntries(Object.entries(r).filter(([k]) => allowed.includes(k)));
-    return handler("import_infra", { ...params, zoom: true });
+    return asUserAction(() => handler("import_infra", { ...params, zoom: true }));
   });
   // Diagram-as-code pane (item 14): code -> rebuild (set_diagram_code).
   ipcMain.handle("ui:set-diagram-code", async (e, req: unknown) => {
@@ -565,7 +565,7 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     const r = req as Record<string, unknown>;
     if (typeof r.code !== "string" || r.code.length > 2_000_000) throw new Error("invalid request");
     const allowed = ["code", "format", "diagram", "adopt", "drawing", "relayout"];
-    return handler("set_diagram_code", { ...Object.fromEntries(Object.entries(r).filter(([k]) => allowed.includes(k))), zoom: false });
+    return asUserAction(() => handler("set_diagram_code", { ...Object.fromEntries(Object.entries(r).filter(([k]) => allowed.includes(k))), zoom: false }));
   });
   // An imported source read again for live status (a data source with `infra`).
   ipcMain.handle("infra:status", async (e, infra: unknown) => {

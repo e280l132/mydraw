@@ -3,6 +3,8 @@
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
 import { specFromScene } from "../../../shared/specFromScene";
+import { touchedIds, versionsOf } from "../../../shared/agentActivity";
+import { emitActivity } from "../activityBus";
 import { specToMermaid, specToYaml } from "../../../shared/specWriter";
 import { normalizeRules } from "../../../shared/rules";
 import { matchCount } from "../rulesSync";
@@ -1628,6 +1630,30 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     if (list.length) api.addFiles(list);
   }
 
+  /**
+   * Snapshot of the target drawing's element versions before a command; the returned function
+   * reports what the command touched on the activity bus (web/src/activityBus.ts). Display only.
+   */
+  function watchActivity(p: Params): ((method: string) => void) | null {
+    let tabId: string;
+    try {
+      tabId = resolveTab(p.drawing);
+    } catch {
+      return null;
+    }
+    const api = host.api(tabId);
+    if (!api) return null;
+    const before = versionsOf(api.getSceneElementsIncludingDeleted());
+    return (method) => {
+      try {
+        const ids = touchedIds(before, api.getSceneElementsIncludingDeleted());
+        if (ids.length) emitActivity({ tabId, method, ids, at: Date.now() });
+      } catch (e) {
+        console.warn("[mydraw] agent activity", e);
+      }
+    };
+  }
+
   return (cmd: AgentCommand): void => {
     chain = chain.then(async () => {
       // The main process has already given up on expired commands: never run them late.
@@ -1640,7 +1666,11 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         const expired = new Promise<never>((_, reject) => {
           timer = window.setTimeout(() => reject(new Error(`${cmd.method} timed out`)), cmd.deadline - Date.now());
         });
-        reply({ id: cmd.id, ok: true, result: await Promise.race([exec(cmd.method, cmd.params ?? {}), expired]) });
+        const watch = cmd.quiet ? null : watchActivity(cmd.params ?? {});
+        const result = await Promise.race([exec(cmd.method, cmd.params ?? {}), expired]);
+        // Before the reply, so the Ask box sees the changes before the tool's result.
+        watch?.(cmd.method);
+        reply({ id: cmd.id, ok: true, result });
       } catch (e) {
         reply({ id: cmd.id, ok: false, error: e instanceof Error ? e.message : String(e) });
       } finally {

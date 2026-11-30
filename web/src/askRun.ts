@@ -2,11 +2,19 @@
 // log stays) when the panel is closed. Fed by `ask:event` from app/src/askClaude.ts.
 import { useSyncExternalStore } from "react";
 import type { AskEvent, AskRequest } from "../../shared/askClaude";
+import { methodOfTool, stepForActivity } from "../../shared/agentActivity";
+import { onActivity, type AgentActivity } from "./activityBus";
 
 export interface AskStep {
   id: string;
+  /** Claude's tool name (mcp__mydraw__add_elements). */
+  name: string;
   label: string;
   failed?: string;
+  /** The tool's result arrived. */
+  done?: boolean;
+  /** Elements this step changed (plan-upgrades item 15): a click in the box selects them. */
+  ids?: string[];
 }
 
 export interface AskState {
@@ -63,6 +71,23 @@ export function onAskFinished(cb: (s: AskState) => void): () => void {
   return () => doneListeners.delete(cb);
 }
 
+/** Changes made during the run that no step has claimed yet (see stepForActivity). */
+let early: AgentActivity[] = [];
+
+/** The executor's report of what a command changed: kept on the Ask step that ran it. */
+function onAgentActivity(a: AgentActivity) {
+  if (state.status !== "running" || a.tabId !== state.drawingId) return;
+  const i = stepForActivity(state.steps, a.method);
+  if (i < 0) {
+    early = [...early, a].slice(-20);
+    return;
+  }
+  const step = state.steps[i];
+  const ids = [...new Set([...(step.ids ?? []), ...a.ids])];
+  set({ ...state, steps: state.steps.map((s, j) => (j === i ? { ...s, ids } : s)) });
+}
+onActivity(onAgentActivity);
+
 let subscribed = false;
 function subscribe() {
   if (subscribed || !window.mydraw?.onAskEvent) return;
@@ -77,8 +102,16 @@ function handle(e: AskEvent) {
       return set({ ...state, runId: e.runId, status: "running" });
     case "init":
       return set({ ...state, ...(e.sessionId ? { sessionId: e.sessionId } : {}), ...(e.mcp !== "connected" ? { mcpFailed: true } : {}) });
-    case "tool":
-      return set({ ...state, steps: [...state.steps, { id: e.id, label: e.label }] });
+    case "tool": {
+      const step: AskStep = { id: e.id, name: e.name, label: e.label };
+      // Changes reported before the step itself (the stream line can come after the command ran).
+      const method = methodOfTool(e.name);
+      const i = method ? early.findIndex((a) => a.method === method) : -1;
+      if (i >= 0) step.ids = early.splice(i, 1)[0].ids;
+      return set({ ...state, steps: [...state.steps, step] });
+    }
+    case "toolDone":
+      return set({ ...state, steps: state.steps.map((s) => (s.id === e.id ? { ...s, done: true } : s)) });
     case "toolError":
       return set({ ...state, steps: state.steps.map((s) => (s.id === e.id ? { ...s, failed: e.message || "failed" } : s)) });
     case "text":
@@ -115,6 +148,7 @@ export async function startAsk(req: AskRequest): Promise<void> {
   subscribe();
   if (askBusy()) return;
   const thread = req.resume && state.asked ? [...state.thread, { asked: state.asked, result: state.result }].slice(-6) : [];
+  early = [];
   set({
     ...IDLE,
     status: "starting",

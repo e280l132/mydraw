@@ -13,11 +13,21 @@ export const ASK_MODEL_LABELS: Record<AskModel, string> = { sonnet: "Sonnet", op
 
 export interface AskSettings {
   model: AskModel;
+  /** Flash the elements Claude (Ask box or any MCP client) changes (plan-upgrades item 15). */
+  showActivity: boolean;
+  /** Scroll / zoom to each change as Claude makes it. */
+  follow: boolean;
 }
 
-export function normalizeAskSettings(raw: unknown, base: AskSettings = { model: DEFAULT_ASK_MODEL }): AskSettings {
-  const out = { ...base };
-  if (raw && typeof raw === "object" && ASK_MODELS.includes((raw as { model?: unknown }).model as AskModel)) out.model = (raw as { model: AskModel }).model;
+export const DEFAULT_ASK_SETTINGS: AskSettings = { model: DEFAULT_ASK_MODEL, showActivity: true, follow: false };
+
+export function normalizeAskSettings(raw: unknown, base: AskSettings = DEFAULT_ASK_SETTINGS): AskSettings {
+  const out = { ...DEFAULT_ASK_SETTINGS, ...base };
+  if (!raw || typeof raw !== "object") return out;
+  const r = raw as Record<string, unknown>;
+  if (ASK_MODELS.includes(r.model as AskModel)) out.model = r.model as AskModel;
+  if (typeof r.showActivity === "boolean") out.showActivity = r.showActivity;
+  if (typeof r.follow === "boolean") out.follow = r.follow;
   return out;
 }
 
@@ -172,6 +182,7 @@ export type AskEvent =
   | { type: "init"; runId: number; model: string; mcp: "connected" | "failed" | "missing"; sessionId?: string }
   | { type: "tool"; runId: number; id: string; name: string; label: string }
   | { type: "toolError"; runId: number; id: string; message: string }
+  | { type: "toolDone"; runId: number; id: string }
   | { type: "text"; runId: number; text: string }
   | { type: "done"; runId: number; ok: boolean; text: string; tools: number; costUsd?: number; seconds?: number; sessionId?: string }
   | { type: "error"; runId: number; message: string; noClaude?: boolean }
@@ -253,7 +264,9 @@ export function parseStreamLine(line: string, runId: number): AskEvent[] {
     }
   } else if (msg.type === "user" && isObj(msg.message) && Array.isArray(msg.message.content)) {
     for (const c of msg.message.content) {
-      if (isObj(c) && c.type === "tool_result" && c.is_error === true) out.push({ type: "toolError", runId, id: String(c.tool_use_id ?? ""), message: resultText(c.content).trim().slice(0, 300) });
+      if (!isObj(c) || c.type !== "tool_result") continue;
+      if (c.is_error === true) out.push({ type: "toolError", runId, id: String(c.tool_use_id ?? ""), message: resultText(c.content).trim().slice(0, 300) });
+      else out.push({ type: "toolDone", runId, id: String(c.tool_use_id ?? "") });
     }
   } else if (msg.type === "result") {
     const ok = msg.is_error !== true && (msg.subtype === undefined || msg.subtype === "success");

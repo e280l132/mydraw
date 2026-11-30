@@ -28,6 +28,8 @@ export interface AgentCommand {
   params: Record<string, unknown>;
   /** Epoch ms after which the main process no longer waits for the result. */
   deadline: number;
+  /** Started by the user's own click (template, import, code pane), not by an agent: no activity flash. */
+  quiet?: boolean;
 }
 
 export type AgentReply = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };

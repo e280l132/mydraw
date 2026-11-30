@@ -5,7 +5,7 @@ import { cloneQuickConnect, defaultQuickConnect, normalizeQuickConnect } from ".
 import { CAPTION_FONT_MODES, DEFAULT_HAND_FONT, DEFAULT_ICON_SKETCH, ICON_STYLE_SETTINGS, type CaptionFontMode, type IconStyleSetting, lookOfSetting, normalizeHandFont, normalizeIconSketch } from "./iconSketch";
 import type { DrawingStyle, Settings, ThemeSetting } from "./types";
 import { tagVersion } from "./version";
-import { DEFAULT_ASK_MODEL, normalizeAskSettings } from "./askClaude";
+import { DEFAULT_ASK_SETTINGS, normalizeAskSettings } from "./askClaude";
 
 export const MAX_RECENT = 10;
 
@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   captionHandFont: DEFAULT_HAND_FONT,
   updates: { check: true, lastCheck: 0, skipped: null },
   setupShown: false,
-  askClaude: { model: DEFAULT_ASK_MODEL },
+  askClaude: { ...DEFAULT_ASK_SETTINGS },
   spellcheck: { enabled: true, languages: [] },
   pageView: { ...DEFAULT_PAGE_VIEW },
   rulers: false,

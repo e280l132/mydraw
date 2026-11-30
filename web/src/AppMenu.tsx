@@ -340,8 +340,14 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
             label="Claude model"
             value={settings.askClaude.model}
             options={ASK_MODELS.map((m) => ({ value: m, label: ASK_MODEL_LABELS[m] }))}
-            onChange={(model) => onSettings({ askClaude: { model } })}
+            onChange={(model) => onSettings({ askClaude: { ...settings.askClaude, model } })}
           />
+          <CheckItem checked={settings.askClaude.showActivity} onToggle={() => onSettings({ askClaude: { ...settings.askClaude, showActivity: !settings.askClaude.showActivity } })}>
+            Show what Claude changes
+          </CheckItem>
+          <CheckItem checked={settings.askClaude.follow} onToggle={() => onSettings({ askClaude: { ...settings.askClaude, follow: !settings.askClaude.follow } })}>
+            Follow Claude's changes
+          </CheckItem>
           <MainMenu.Item onSelect={run({ type: "setup" })}>Command line & Claude Code…</MainMenu.Item>
           <CheckItem checked={settings.updates.check} onToggle={() => onSettings({ updates: { ...settings.updates, check: !settings.updates.check } })}>
             Check for updates automatically

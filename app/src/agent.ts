@@ -8,6 +8,7 @@ import { infraToSpec, mergeReimport, type InfraFilters, type InfraSource } from 
 import { fetchInfra, type InfraConnection } from "./infraSources";
 import { app, clipboard, ClipboardItem, ipcMain, type BrowserWindow } from "electron";
 import fs from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { AGENT_EXPORT_FORMATS, exportFormatForPath, isPagedFormat, type AgentCommand, type AgentReply } from "../../shared/agent";
 import { normalizeSpec, type DiagramSpec } from "../../shared/diagram";
@@ -51,6 +52,15 @@ function stencilSummary(i: LibraryItem) {
   return { id: i.id, name: i.name, collection: i.collection, groups: i.groups, tags: i.tags, kind: i.kind };
 }
 
+/**
+ * Calls made for the user's own clicks (template, import, code pane): their renderer commands are
+ * marked `quiet`, so the "what Claude is changing" flash (plan-upgrades item 15) is not shown.
+ */
+const userActions = new AsyncLocalStorage<true>();
+export function asUserAction<T>(fn: () => Promise<T>): Promise<T> {
+  return userActions.run(true, fn);
+}
+
 export function setupAgent(deps: AgentDeps): (method: string, params: Record<string, unknown>) => Promise<unknown> {
   let nextId = 1;
   const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: NodeJS.Timeout }>();
@@ -84,7 +94,7 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
         reject(new Error(`${method} timed out`));
       }, RENDERER_TIMEOUT);
       pending.set(id, { resolve, reject, timer });
-      win.webContents.send("agent:command", { id, method, params, deadline: Date.now() + RENDERER_TIMEOUT - 1000 } satisfies AgentCommand);
+      win.webContents.send("agent:command", { id, method, params, deadline: Date.now() + RENDERER_TIMEOUT - 1000, ...(userActions.getStore() ? { quiet: true } : {}) } satisfies AgentCommand);
     });
   }
 

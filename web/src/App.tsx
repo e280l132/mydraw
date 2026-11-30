@@ -49,6 +49,7 @@ import { keptNote } from "../../shared/pin";
 import { layoutAs, relayout, tidyLayout } from "./tidyLayout";
 import { selectionPinState, togglePinSelection } from "./pinOps";
 import { PinMarks } from "./PinMarks";
+import { AgentActivity } from "./AgentActivity";
 import { guideDataOf, paintGuides } from "./guidePaint";
 import { DEFAULT_PAGE_VIEW } from "../../shared/canvasGuides";
 import { Minimap } from "./Minimap";
@@ -2350,6 +2351,7 @@ export function App() {
         />
       )}
       {activeId && <PinMarks key={`pins-${activeId}`} getApi={getActiveApi} />}
+      {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} />}
       {activeId && settings?.rulers && <Rulers key={`rulers-${activeId}`} getApi={getActiveApi} onToast={showToast} />}
       {activeId && minimapOpen && <Minimap key={`map-${activeId}`} getApi={getActiveApi} onClose={toggleMinimap} />}
       {activeId && (
@@ -2422,7 +2424,7 @@ export function App() {
           api={activeApi}
           drawing={tabs.find((t) => t.id === activeId) ? { id: activeId, title: tabs.find((t) => t.id === activeId)!.title } : null}
           model={settings?.askClaude.model ?? "sonnet"}
-          onModel={(model) => onSettings({ askClaude: { model } })}
+          onModel={(model) => settings && onSettings({ askClaude: { ...settings.askClaude, model } })}
           onSetup={() => setSetupOpen(true)}
           onClose={() => {
             setAskOpen(false);

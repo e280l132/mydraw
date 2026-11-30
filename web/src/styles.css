@@ -5622,3 +5622,43 @@ input.md-is-range {
   border-radius: 6px;
   background: var(--color-surface-low, #f1f3f5);
 }
+
+/* Show what Claude is changing (plan-upgrades item 15): AgentActivity.tsx */
+.md-agent-flashes {
+  display: contents;
+}
+.md-agent-flash {
+  position: fixed;
+  z-index: 4;
+  pointer-events: none;
+  border: 2px solid var(--md-accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--md-accent) 10%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-accent) 22%, transparent);
+  animation-name: md-agent-flash;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+@keyframes md-agent-flash {
+  0% { opacity: 0; transform: scale(1.04); }
+  12% { opacity: 1; transform: scale(1); }
+  60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-agent-flash { animation-name: md-agent-flash-still; }
+  @keyframes md-agent-flash-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+}
+.md-ask-steps li.has-ids {
+  cursor: pointer;
+  border-radius: 4px;
+}
+.md-ask-steps li.has-ids:hover {
+  color: var(--md-accent);
+  text-decoration: underline;
+}
+.md-ask-step-count {
+  margin-left: 4px;
+  color: var(--md-muted);
+  font-size: 11px;
+}

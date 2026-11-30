@@ -25,10 +25,11 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 13 Infrastructure import | ✅ done 2026-11-29 | compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; re-import keeps positions; live status as a data source, preview counts before importing; new nodes placed in their zone by the layout (not a separate placement rule); smoke "Infrastructure import" |
 | 14 Diagram-as-code pane | ✅ done 2026-11-29 | YAML / Mermaid pane in CodeMirror 6, D2 + Structurizr import; smoke "Diagram as code" |
 | **Section B** | ✅ **complete** | items 8-14 |
-| 15 Show what Claude is changing | next | start of section C |
-| 16-32 | not started | |
+| 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; CLAUDE.md "Show what Claude is changing"; smoke in the Ask Claude step |
+| 16 Explain / document this diagram | next | |
+| 17-32 | not started | |
 
-Both shipped items are listed under `## 0.3` in CHANGELOG.md (unreleased). Not committed yet as of 2026-11-29.
+Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
 ## Rules for every item (from CLAUDE.md)
 - Pure logic in `shared/` with a vitest file in `tests/`; renderer glue in `web/src/`.
@@ -61,7 +62,7 @@ Both shipped items are listed under `## 0.3` in CHANGELOG.md (unreleased). Not c
 | 13 | Infrastructure import | Lucid #4 | 1 (pins), 12 (live status) |
 | 14 | Diagram-as-code pane | Eraser.io, D2, Structurizr | stored spec (exists), 1 (pins), 13 (rebuild keeping positions) |
 | **C. Claude features** ||||
-| 15 | Show what Claude is changing | tldraw agent | — |
+| 15 ✅ | Show what Claude is changing | tldraw agent | — |
 | 16 | Explain / document this diagram | Eraser | — (29 flows enrich it) |
 | 17 | Image to diagram | Miro, Eraser | Ask image input |
 | 18 | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
@@ -235,7 +236,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 
 # C. Claude features
 
-## 15. Show what Claude is changing  (tldraw agent)
+## 15. Show what Claude is changing  (tldraw agent)  ✅ done 2026-11-30 (details in CLAUDE.md "Show what Claude is changing")
 **What**: during Ask runs and any MCP command, the elements a command touches flash with an outline in Claude's colour; each step in the Ask box links to its elements (click = select + zoom); optional "Follow Claude" zooms to each change.
 **Build**: executor `commit()` already knows changed/added ids: emit them on an in-renderer event bus → `web/src/AgentActivity.tsx` overlay (scene → screen rects like QuickConnect's outline, fades in 1.5 s). Ask steps (`web/src/askRun.ts`) keep the ids of each tool result (executor results carry ids; `parseStreamLine` sees tool results). Settings `askClaude.showActivity`, `askClaude.follow`.
 **Smoke**: MCP `add_elements` → `.md-agent-flash` for those ids; Ask step click selects them.

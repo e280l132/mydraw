@@ -4,6 +4,10 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.4
+
+- See what Claude is changing: shapes Claude adds or edits (Ask box or any Claude Code session) flash with an outline; click a step in the Ask box to select what it changed. Preferences → "Follow Claude's changes" keeps them in view
+
 ## 0.3
 
 - Diagram as code (⌥⌘E): edit a diagram as YAML or a Mermaid flowchart beside the canvas; typing updates the drawing and keeps what you moved in place, canvas edits show in the code. Import also reads D2 and Structurizr DSL
