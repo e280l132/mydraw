@@ -105,7 +105,7 @@ npm run smoke      # builds, then drives the real app with Playwright and the MC
 - `build_diagram`: nodes, edges and nested zones, laid out automatically (ELK), with icons from the library.
 - **Zones by hand**: zones are locked so clicks inside them reach their contents; click a zone's **title** to select it (move with its contents, resize, recolour, double-click the title to rename). It locks again once you click elsewhere.
 - Mermaid (flowcharts become zones; other Mermaid diagram types go through Mermaid), starter templates (3-tier web, AWS VPC, GCP project, home network, Kubernetes, homelab), legends, `auto_layout`.
-- **Import from text** (⌥⌘U): paste or open CSV (a host list with zones, connections and properties, or a from/to list), YAML (the diagram spec with `a -> b: label` edges), or Mermaid.
+- **Import from text** (⌥⌘U): paste or open CSV (a host list with zones, connections and properties, or a from/to list; from_port / to_port columns become labels at the arrow ends), YAML (the diagram spec with `a -> b: label` edges), or Mermaid.
 
 **Properties and inventory**
 - Hostname, IP, VLAN, role, owner, URL and notes on any shape or icon (the properties section in the right panel). Rest the pointer on a shape for a moment and a tip lists its properties, without selecting it. Property edits are not in the undo history.
