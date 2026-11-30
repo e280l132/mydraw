@@ -296,7 +296,7 @@ assert.ok(await page.$(MENU), "menu stays open after toggling autosave");
 await page.screenshot({ path: path.join(shots, "app-menu-dark.png") });
 
 // restore defaults for the remaining steps
-await page.evaluate(() => window.mydraw.updateSettings({ theme: "light", drawingStyle: "clean", autosave: true }));
+await page.evaluate(() => window.mydraw.updateSettings({ theme: "light", drawingStyle: "clean", autosave: true, askClaude: { highlight: "short" } })); // short Claude highlights keep the test quick
 await waitFor(async () => (await t((x) => x.currentItemRoughness())) === 0, "clean style restored");
 await page.keyboard.press("Escape");
 
@@ -2138,6 +2138,25 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   const del = await flashKinds("delete_elements");
   assert.ok(del.includes("box:deleted"), `a deletion shows where it was (${del})`);
   await flashGone();
+  // How long highlights stay: "until click" keeps them until a click on the drawing (or Esc).
+  await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { highlight: "sticky" } }));
+  await waitFor(async () => (await getSettings()).askClaude.highlight === "sticky", "sticky highlights");
+  await call("update_elements", { updates: [{ id: "act1", strokeWidth: 4 }] });
+  await page.waitForSelector('.md-agent-flashes[data-method="update_elements"]');
+  await sleep(2500);
+  assert.ok(await page.$('.md-agent-flashes[data-method="update_elements"]'), "a sticky highlight stays");
+  assert.equal(await page.$eval(".md-agent-box", (e) => getComputedStyle(e).opacity), "1", "and doesn't fade");
+  await page.click(".md-drawing:not([style*='none']) canvas.interactive", { position: { x: 40, y: 500 } });
+  await waitFor(async () => !(await page.$(".md-agent-flash")), "a click on the drawing clears it", 2000);
+  await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { highlight: "long" } }));
+  await waitFor(async () => (await getSettings()).askClaude.highlight === "long", "long highlights");
+  await call("update_elements", { updates: [{ id: "act1", strokeWidth: 2 }] });
+  await page.waitForSelector(".md-agent-box");
+  assert.equal(await page.$eval(".md-agent-box", (e) => e.style.getPropertyValue("--md-agent-fade-at")), "9400ms", "long = fades out after 10 s");
+  await page.keyboard.press("Escape");
+  await waitFor(async () => !(await page.$(".md-agent-flash")), "Esc clears it", 2000);
+  await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { highlight: "short" } }));
+  await waitFor(async () => (await getSettings()).askClaude.highlight === "short", "short again");
   // Many changes at once = one outline around the area, with counts.
   await call("add_elements", { elements: Array.from({ length: 45 }, (_, i) => ({ type: "rectangle", id: `many${i}`, x: (i % 9) * 60, y: 600 + Math.floor(i / 9) * 60, width: 40, height: 40 })) });
   await page.waitForSelector('.md-agent-box[data-kind="area"] .md-agent-area-label');

@@ -50,6 +50,7 @@ import { layoutAs, relayout, tidyLayout } from "./tidyLayout";
 import { selectionPinState, togglePinSelection } from "./pinOps";
 import { PinMarks } from "./PinMarks";
 import { AgentActivity } from "./AgentActivity";
+import { HIGHLIGHT_MS } from "../../shared/askClaude";
 import { forgetTab, noteUserTouch, onUnseenChange, unseenTabs } from "./activityBus";
 import { guideDataOf, paintGuides } from "./guidePaint";
 import { DEFAULT_PAGE_VIEW } from "../../shared/canvasGuides";
@@ -2358,7 +2359,7 @@ export function App() {
         />
       )}
       {activeId && <PinMarks key={`pins-${activeId}`} getApi={getActiveApi} />}
-      {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} />}
+      {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} hold={HIGHLIGHT_MS[settings?.askClaude.highlight ?? "normal"]} />}
       {activeId && settings?.rulers && <Rulers key={`rulers-${activeId}`} getApi={getActiveApi} onToast={showToast} />}
       {activeId && minimapOpen && <Minimap key={`map-${activeId}`} getApi={getActiveApi} onClose={toggleMinimap} />}
       {activeId && (

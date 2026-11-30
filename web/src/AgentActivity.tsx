@@ -6,14 +6,16 @@
 // scene, of exports or of the undo history. Changes made while the tab was not shown play when it
 // is shown again. With `follow`, the view moves to the changes once commands pause, and never while
 // the user is dragging, drawing or typing.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { activityUnits, contains, liveIds, mergeChanges, unionBox, type ActivityChange, type ActivityEl, type Box, type Unit } from "../../shared/agentActivity";
 import { onActivity, setShownTab, takeUnseen } from "./activityBus";
 import { selectInApp } from "./selectOps";
 
-export const FLASH_MS = 1500;
+/** The outline pops in over this long and fades out over FADE_MS at the end of its time. */
+const POP_MS = 250;
+const FADE_MS = 600;
 /** Follow waits for commands to pause this long, then shows them all at once. */
 export const FOLLOW_SETTLE_MS = 500;
 
@@ -22,6 +24,8 @@ interface Props {
   getApi(): ExcalidrawImperativeAPI | undefined;
   show: boolean;
   follow: boolean;
+  /** How long a highlight stays (ms); Infinity = until a click on the drawing or Esc. */
+  hold: number;
 }
 
 interface Flash {
@@ -89,12 +93,12 @@ export function revealElements(api: ExcalidrawImperativeAPI, ids: readonly strin
   return found.length;
 }
 
-export function AgentActivity({ tabId, getApi, show, follow }: Props) {
+export function AgentActivity({ tabId, getApi, show, follow, hold }: Props) {
   const flashes = useRef<Flash[]>([]);
   const [drawn, setDrawn] = useState<Drawn[]>([]);
   const last = useRef("");
-  const opts = useRef({ show, follow });
-  opts.current = { show, follow };
+  const opts = useRef({ show, follow, hold });
+  opts.current = { show, follow, hold };
 
   useEffect(() => {
     let raf = 0;
@@ -140,7 +144,7 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
       if (!opts.current.show) return;
       const units = activityUnits(changes, api.getSceneElementsIncludingDeleted() as unknown as ActivityEl[]);
       if (!units.length) return;
-      flashes.current.push({ key: ++key, method, units, ids: changes.map((c) => c.id), until: Date.now() + FLASH_MS });
+      flashes.current.push({ key: ++key, method, units, ids: changes.map((c) => c.id), until: Date.now() + Math.max(opts.current.hold, POP_MS + FADE_MS) });
       if (!raf) raf = requestAnimationFrame(tick);
     };
 
@@ -185,6 +189,21 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
     };
     replay();
 
+    // A click on the drawing or Esc clears the highlights (the only way for "until click").
+    const clear = () => {
+      if (!flashes.current.length) return;
+      flashes.current = [];
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    const onDown = (e: PointerEvent) => {
+      if ((e.target as Element | null)?.closest?.(`[data-md-tab="${tabId}"]`)) clear();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") clear();
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+
     const off = onActivity((a) => {
       if (a.tabId !== tabId) return;
       const api = getApi();
@@ -195,6 +214,8 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
     return () => {
       disposed = true;
       off();
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
       setShownTab(null);
       window.clearTimeout(followTimer);
       if (raf) cancelAnimationFrame(raf);
@@ -209,6 +230,8 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
     }
   }, [show]);
 
+  // Pop in, hold, fade over the last FADE_MS (no fade while sticky: a click clears it).
+  const timing = (Number.isFinite(hold) ? { "--md-agent-fade-at": `${Math.max(POP_MS, hold - FADE_MS)}ms` } : { animationName: "md-agent-in" }) as CSSProperties;
   const traces = drawn.flatMap((d) => d.units.filter((u) => u.path).map((u, i) => ({ key: `${d.key}-${i}`, u, d })));
   return (
     <>
@@ -221,7 +244,7 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
                 key={i}
                 className="md-agent-flash md-agent-box"
                 data-kind={u.kind}
-                style={{ left: u.rect.x - 5, top: u.rect.y - 5, width: u.rect.w + 10, height: u.rect.h + 10, animationDuration: `${FLASH_MS}ms` }}
+                style={{ left: u.rect.x - 5, top: u.rect.y - 5, width: u.rect.w + 10, height: u.rect.h + 10, ...timing }}
               >
                 {u.label && <span className="md-agent-area-label">{u.label}</span>}
               </div>
@@ -231,7 +254,7 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
       {!!traces.length && (
         <svg className="md-agent-traces" aria-hidden="true">
           {traces.map(({ key, u, d }) => (
-            <polyline key={key} className="md-agent-flash md-agent-trace" data-kind={u.kind} data-method={d.method} points={u.path} style={{ animationDuration: `${FLASH_MS}ms` }} />
+            <polyline key={key} className="md-agent-flash md-agent-trace" data-kind={u.kind} data-method={d.method} points={u.path} style={timing} />
           ))}
         </svg>
       )}

@@ -17,9 +17,17 @@ export interface AskSettings {
   showActivity: boolean;
   /** Scroll / zoom to each change as Claude makes it. */
   follow: boolean;
+  /** How long a change stays highlighted (see HIGHLIGHT_MS); "sticky" = until the user clicks or presses Esc. */
+  highlight: HighlightTime;
 }
 
-export const DEFAULT_ASK_SETTINGS: AskSettings = { model: DEFAULT_ASK_MODEL, showActivity: true, follow: false };
+export const HIGHLIGHTS = ["short", "normal", "long", "sticky"] as const;
+export type HighlightTime = (typeof HIGHLIGHTS)[number];
+/** Milliseconds each highlight stays (sticky: until a click or Esc). */
+export const HIGHLIGHT_MS: Record<HighlightTime, number> = { short: 1500, normal: 4000, long: 10000, sticky: Infinity };
+export const HIGHLIGHT_LABELS: Record<HighlightTime, string> = { short: "1.5 s", normal: "4 s", long: "10 s", sticky: "Until click" };
+
+export const DEFAULT_ASK_SETTINGS: AskSettings = { model: DEFAULT_ASK_MODEL, showActivity: true, follow: false, highlight: "normal" };
 
 export function normalizeAskSettings(raw: unknown, base: AskSettings = DEFAULT_ASK_SETTINGS): AskSettings {
   const out = { ...DEFAULT_ASK_SETTINGS, ...base };
@@ -28,6 +36,7 @@ export function normalizeAskSettings(raw: unknown, base: AskSettings = DEFAULT_A
   if (ASK_MODELS.includes(r.model as AskModel)) out.model = r.model as AskModel;
   if (typeof r.showActivity === "boolean") out.showActivity = r.showActivity;
   if (typeof r.follow === "boolean") out.follow = r.follow;
+  if (HIGHLIGHTS.includes(r.highlight as HighlightTime)) out.highlight = r.highlight as HighlightTime;
   return out;
 }
 

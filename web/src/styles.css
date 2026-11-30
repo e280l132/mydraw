@@ -5644,9 +5644,7 @@ input.md-is-range {
   border-radius: 8px;
   background: color-mix(in srgb, var(--md-agent-c) 10%, transparent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-agent-c) 22%, transparent);
-  animation-name: md-agent-flash;
-  animation-timing-function: ease-out;
-  animation-fill-mode: forwards;
+  animation: md-agent-in 250ms ease-out, md-agent-out 600ms ease-in var(--md-agent-fade-at, 3400ms) forwards;
 }
 .md-agent-box[data-kind="added"] {
   --md-agent-c: var(--md-agent-added);
@@ -5690,9 +5688,7 @@ input.md-is-range {
   stroke-opacity: 0.45;
   stroke-linecap: round;
   stroke-linejoin: round;
-  animation-name: md-agent-trace;
-  animation-timing-function: ease-out;
-  animation-fill-mode: forwards;
+  animation: md-agent-in 250ms ease-out, md-agent-out 600ms ease-in var(--md-agent-fade-at, 3400ms) forwards;
 }
 .md-agent-trace[data-kind="added"] {
   --md-agent-c: var(--md-agent-added);
@@ -5703,20 +5699,14 @@ input.md-is-range {
   stroke-opacity: 0.8;
   stroke-dasharray: 8 6;
 }
-@keyframes md-agent-flash {
-  0% { opacity: 0; transform: scale(1.04); }
-  12% { opacity: 1; transform: scale(1); }
-  60% { opacity: 1; }
-  100% { opacity: 0; }
+/* Pop in, hold, then fade out over the last 0.6 s (--md-agent-fade-at, set from the setting). */
+@keyframes md-agent-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-@keyframes md-agent-trace {
-  0% { opacity: 0; }
-  12%, 60% { opacity: 1; }
-  100% { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .md-agent-box { animation-name: md-agent-flash-still; }
-  @keyframes md-agent-flash-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes md-agent-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 .md-tab-agent-dot {
   width: 7px;

@@ -2,7 +2,7 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import type { MenuCommand, Settings } from "../../shared/types";
 import { sc } from "../../shared/shortcuts";
-import { ASK_MODEL_LABELS, ASK_MODELS } from "../../shared/askClaude";
+import { ASK_MODEL_LABELS, ASK_MODELS, HIGHLIGHT_LABELS, HIGHLIGHTS } from "../../shared/askClaude";
 import { APP_VERSION, APP_VERSION_LABEL } from "../../shared/appVersion";
 import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import {
@@ -345,6 +345,14 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
           <CheckItem checked={settings.askClaude.showActivity} onToggle={() => onSettings({ askClaude: { ...settings.askClaude, showActivity: !settings.askClaude.showActivity } })}>
             Show what Claude changes
           </CheckItem>
+          {settings.askClaude.showActivity && (
+            <SegmentRow
+              label="Highlight changes for"
+              value={settings.askClaude.highlight}
+              options={HIGHLIGHTS.map((h) => ({ value: h, label: HIGHLIGHT_LABELS[h] }))}
+              onChange={(highlight) => onSettings({ askClaude: { ...settings.askClaude, highlight } })}
+            />
+          )}
           <CheckItem checked={settings.askClaude.follow} onToggle={() => onSettings({ askClaude: { ...settings.askClaude, follow: !settings.askClaude.follow } })}>
             Follow Claude's changes
           </CheckItem>

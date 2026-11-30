@@ -123,12 +123,14 @@ describe("helpers", () => {
     expect(stderrSummary("a\n\nb\nc\nd\n")).toBe("b c d");
   });
   it("settings: model validated and merged", () => {
-    expect(normalizeAskSettings({ model: "opus" })).toEqual({ model: "opus", showActivity: true, follow: false });
-    expect(normalizeAskSettings({ model: "x" })).toEqual({ model: "sonnet", showActivity: true, follow: false });
-    expect(normalizeAskSettings({ showActivity: false, follow: true, model: "haiku" })).toEqual({ model: "haiku", showActivity: false, follow: true });
+    expect(normalizeAskSettings({ model: "opus" })).toEqual({ model: "opus", showActivity: true, follow: false, highlight: "normal" });
+    expect(normalizeAskSettings({ model: "x" })).toEqual({ model: "sonnet", showActivity: true, follow: false, highlight: "normal" });
+    expect(normalizeAskSettings({ showActivity: false, follow: true, model: "haiku" })).toEqual({ model: "haiku", showActivity: false, follow: true, highlight: "normal" });
     expect(normalizeAskSettings({ showActivity: "no" }).showActivity).toBe(true);
+    expect(normalizeAskSettings({ highlight: "sticky" }).highlight).toBe("sticky");
+    expect(normalizeAskSettings({ highlight: "forever" }).highlight).toBe("normal");
     // A partial patch keeps the other fields.
-    expect(mergeSettings(mergeSettings(DEFAULT_SETTINGS, { askClaude: { follow: true } }), { askClaude: { model: "opus" } }).askClaude).toEqual({ model: "opus", showActivity: true, follow: true });
+    expect(mergeSettings(mergeSettings(DEFAULT_SETTINGS, { askClaude: { follow: true } }), { askClaude: { model: "opus" } }).askClaude).toEqual({ model: "opus", showActivity: true, follow: true, highlight: "normal" });
     expect(mergeSettings(DEFAULT_SETTINGS, { askClaude: { model: "haiku" } }).askClaude.model).toBe("haiku");
     expect(mergeSettings(DEFAULT_SETTINGS, { askClaude: 5 }).askClaude.model).toBe("sonnet");
     expect(DEFAULT_SETTINGS.askClaude.model).toBe("sonnet");
