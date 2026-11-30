@@ -62,10 +62,12 @@ declare global {
   // eslint-disable-next-line no-var
   var __mydrawHitFilter: ((el: El) => boolean) | undefined;
   // eslint-disable-next-line no-var
-  var __mydrawPipelineStats: { skipped: number; svgSkipped: number; after: number; svgAfter: number; dimmed: number; hitFiltered: number } | undefined;
+  var __mydrawPipelineStats: { skipped: number; svgSkipped: number; after: number; svgAfter: number; dimmed: number; hitFiltered: number; dimmedIds?: Set<string> } | undefined;
 }
 
 const stats = (globalThis.__mydrawPipelineStats ??= { skipped: 0, svgSkipped: 0, after: 0, svgAfter: 0, dimmed: 0, hitFiltered: 0 });
+// Ids drawn dimmed since the last `changed()` (tests read it: what a trace dims on screen).
+stats.dimmedIds = new Set<string>();
 
 let stages: RenderStage[] = [];
 let hasSkip = false;
@@ -103,6 +105,7 @@ export function unregisterStage(id: string) {
 
 /** Tell the app a stage's answers changed (repaint every drawing, deselect what became hidden). */
 export function changed() {
+  stats.dimmedIds?.clear();
   for (const l of listeners) l();
 }
 
@@ -159,20 +162,23 @@ function chain(fn: AnyFn, args: unknown[], kind: "canvas" | "svg"): unknown {
   return draw(...args);
 }
 
-function prepare(args: unknown[]): unknown[] | null {
+function prepare(args: unknown[], kind: "canvas" | "svg"): unknown[] | null {
   const el = args[0] as El;
   if (hasSkip && isSkipped(stages, el)) return null;
   if (!hasOpacity) return args;
-  const f = opacityFactor(stages, el);
+  // SVG is only drawn for exports; on canvas, renderConfig.isExporting tells exports from the screen.
+  const exporting = kind === "svg" || !!(args[5] as { isExporting?: boolean } | undefined)?.isExporting;
+  const f = opacityFactor(stages, el, { exporting });
   if (f >= 1) return args;
   stats.dimmed++;
+  stats.dimmedIds?.add(el.id);
   return [dimmedCopy(el, f), ...args.slice(1)];
 }
 
 globalThis.__mydrawRender = {
   wants,
   run(fn, args) {
-    const a = prepare(args);
+    const a = prepare(args, "canvas");
     if (!a) {
       stats.skipped++;
       return undefined;
@@ -201,7 +207,7 @@ globalThis.__mydrawRender = {
 globalThis.__mydrawSvgRender = {
   wants,
   run(fn, args) {
-    const a = prepare(args);
+    const a = prepare(args, "svg");
     if (!a) {
       stats.svgSkipped++;
       return undefined;

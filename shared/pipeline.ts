@@ -23,8 +23,14 @@ export interface StageBase<E extends PipelineEl = PipelineEl> {
   /** Lower runs first (default 100). Wrap stages: lower = outermost. */
   order?: number;
   skip?(el: E): boolean;
-  /** Factor on the element's opacity, 0..1; null/undefined = leave it. */
-  opacity?(el: E): number | null | undefined;
+  /** Factor on the element's opacity, 0..1; null/undefined = leave it. `info.exporting`: an export, not the screen. */
+  opacity?(el: E, info?: DrawInfo): number | null | undefined;
+}
+
+/** Where an element is being drawn. */
+export interface DrawInfo {
+  /** An export (exportToCanvas / exportToSvg: files, previews, thumbnails, minimap), not the screen. */
+  exporting: boolean;
 }
 
 /** Stages sorted by order, then by registration (stable). */
@@ -60,13 +66,13 @@ export function isSkipped<E extends PipelineEl>(stages: readonly StageBase<E>[],
 }
 
 /** Product of every stage's opacity factor, clamped to 0..1; 1 when none applies. */
-export function opacityFactor<E extends PipelineEl>(stages: readonly StageBase<E>[], el: E): number {
+export function opacityFactor<E extends PipelineEl>(stages: readonly StageBase<E>[], el: E, info?: DrawInfo): number {
   let f = 1;
   for (const s of stages) {
     if (!s.opacity) continue;
     let v: number | null | undefined;
     try {
-      v = s.opacity(el);
+      v = s.opacity(el, info);
     } catch {
       v = null;
     }

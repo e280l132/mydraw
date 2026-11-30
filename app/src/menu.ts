@@ -181,6 +181,8 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Dimension Line", click: cmd({ type: "dimensionLine" }) },
         { label: "Measure Selected Lines", click: cmd({ type: "measureLines" }) },
         { label: "Pin / Unpin Selection", ...shown("Alt+CmdOrCtrl+Shift+P"), click: cmd({ type: "togglePin" }) },
+        { label: "Trace Dependencies", ...shown("Alt+CmdOrCtrl+Shift+T"), click: cmd({ type: "trace" }) },
+        { label: "Trace Path Between", click: cmd({ type: "tracePath" }) },
         { label: "Layout", submenu: LAYOUT_KINDS.map((k) => ({ label: k.label, click: cmd({ type: "layoutAs", kind: k.id }) })) },
         { label: "Ask Claude…", ...shown("Alt+CmdOrCtrl+J"), click: cmd({ type: "askClaude" }) },
         { label: "Tidy with Claude", click: cmd({ type: "tidyWithClaude" }) },

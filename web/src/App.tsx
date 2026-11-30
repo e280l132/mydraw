@@ -50,6 +50,8 @@ import { layoutAs, relayout, tidyLayout } from "./tidyLayout";
 import { selectionPinState, togglePinSelection } from "./pinOps";
 import { PinMarks } from "./PinMarks";
 import { AgentActivity } from "./AgentActivity";
+import { TraceHud } from "./TraceHud";
+import { endTrace, getTrace, selectedTraceNodes, startTrace } from "./traceOps";
 import { HIGHLIGHT_MS } from "../../shared/askClaude";
 import { forgetTab, noteUserTouch, onUnseenChange, unseenTabs } from "./activityBus";
 import { guideDataOf, paintGuides } from "./guidePaint";
@@ -341,6 +343,12 @@ export function App() {
   const [brushing, setBrushing] = useState(false);
   // The brush paints on the tab it was loaded on: switching tabs puts it down.
   useEffect(() => setBrushing(false), [activeId]);
+  // A trace is view state of one drawing: switching tabs ends it.
+  useEffect(() => {
+    if (getTrace() && getTrace()!.tabId !== activeId) endTrace();
+  }, [activeId]);
+  // Menu commands for handlers set up before onCommand exists (the context menu).
+  const onCommandRef = useRef<(cmd: MenuCommand) => unknown>(() => undefined);
   useEffect(() => {
     if (presenting) bridge.setFullScreen(true);
     return () => {
@@ -1031,7 +1039,16 @@ export function App() {
         showToast(r.message, r.warn);
       })];
       const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
+      // Path tracing (item 28): one or more nodes -> dependencies; exactly two -> paths between them.
+      const traceNodes = selectedTraceNodes(api);
+      const traceItems = traceNodes.length
+        ? [
+            make("md-ctx-trace", "Trace dependencies", sc("trace"), () => void onCommandRef.current({ type: "trace" })),
+            ...(traceNodes.length === 2 ? [make("md-ctx-tracepath", "Trace path between", "", () => void onCommandRef.current({ type: "tracePath" }))] : []),
+          ]
+        : [];
       anchor.before(
+        ...traceItems,
         ...replaceItems,
         make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
         make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
@@ -1547,6 +1564,28 @@ export function App() {
           showToast(r.message, r.warn);
           return;
         }
+        case "trace":
+        case "tracePath": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const nodes = selectedTraceNodes(api);
+          // ⇧⌥⌘T again with the trace's own start selected (or nothing traceable) ends it.
+          if (cmd.type === "trace" && getTrace() && (!nodes.length || getTrace()!.from.join() === nodes.join())) {
+            endTrace();
+            return;
+          }
+          if (cmd.type === "tracePath" ? nodes.length !== 2 : !nodes.length) {
+            showToast(cmd.type === "tracePath" ? "Select two nodes to trace the paths between them" : "Select a node or zone with arrows to trace", true);
+            return;
+          }
+          try {
+            const t = startTrace(activeRef.current, api, cmd.type === "tracePath" ? { from: [nodes[0]], to: nodes[1], direction: "down", depth: 0, kinds: [] } : { from: nodes, direction: getTrace()?.direction ?? "down", depth: getTrace()?.depth ?? 0, kinds: [] });
+            if (cmd.type === "tracePath" && !t.paths?.length) showToast("No path between these two nodes (arrows are followed in their direction)", true);
+          } catch (e) {
+            showToast((e as Error).message, true);
+          }
+          return;
+        }
         case "present":
           if (apis.current.get(activeRef.current)) setPresenting(true);
           return;
@@ -1652,6 +1691,7 @@ export function App() {
     },
     [closeTab, newTab, openFiles, openSaveStencil, quickSaveStencil, copyLook, pasteLook, save, setActive, showToast, toggleLint, togglePinPanel, togglePages, togglePanel, setGridPanel],
   );
+  onCommandRef.current = onCommand;
 
   // Main process saves settings and broadcasts them back (settings:changed), which updates state.
   const onSettings = useCallback((patch: Partial<Settings>) => void bridge.updateSettings(patch), []);
@@ -1827,6 +1867,15 @@ export function App() {
         e.preventDefault();
         e.stopPropagation();
         void onCommand({ type: "toggleCodePane" });
+        return;
+      }
+      if (e.altKey && e.shiftKey && e.code === "KeyT") {
+        // ⇧⌥⌘T: trace dependencies of the selection (again: end the trace).
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "trace" });
         return;
       }
       if (e.altKey && e.shiftKey && e.code === "KeyO") {
@@ -2052,7 +2101,7 @@ export function App() {
           },
         });
       },
-      pipelineStats: () => ({ ...globalThis.__mydrawPipelineStats!, stages: stageIds() }),
+      pipelineStats: () => ({ ...globalThis.__mydrawPipelineStats!, dimmedIds: [...(globalThis.__mydrawPipelineStats!.dimmedIds ?? [])], stages: stageIds() }),
       /** Extra fonts (web/src/fontRegistry.tsx): status and the registered list. */
       fonts: () => ({
         status: fontStatus(),
@@ -2372,6 +2421,7 @@ export function App() {
         />
       )}
       {activeId && <PinMarks key={`pins-${activeId}`} getApi={getActiveApi} />}
+      {activeId && <TraceHud key={`trace-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
       {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} hold={HIGHLIGHT_MS[settings?.askClaude.highlight ?? "normal"]} />}
       {activeId && settings?.rulers && <Rulers key={`rulers-${activeId}`} getApi={getActiveApi} onToast={showToast} />}
       {activeId && minimapOpen && <Minimap key={`map-${activeId}`} getApi={getActiveApi} onClose={toggleMinimap} />}

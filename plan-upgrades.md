@@ -27,8 +27,10 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | **Section B** | ✅ **complete** | items 8-14 |
 | 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; CLAUDE.md "Show what Claude is changing"; smoke in the Ask Claude step. Follow-up: added/changed/deleted colours, arrow traces, area outline, tab dot + replay, Follow waits for pauses and the user, user edits not credited, step matching by tool→method, Ask box Follow switch + palette, earlier turns keep step links |
 | 16 Explain / document this diagram | ✅ done 2026-11-30 | export format `doc` (.md + .svg; template, no Claude) in the dialog, MCP and CLI; Ask mode `document` (read-only: read tools only, MCP server started with MYDRAW_READ_ONLY refuses the rest and lint fixes), Save document… beside the drawing; MCP prompt document_diagram; CLAUDE.md "Document this diagram"; smoke "Document this diagram" |
-| 17 Image to diagram | next | |
-| 18-32 | not started | |
+| 17 Image to diagram | postponed | built after 28 and 25 (user decision 2026-11-30) |
+| 18 Sketch cleanup | postponed | with 17 |
+| 28 Path tracing | ✅ done 2026-11-30 | shared/trace.ts, pipeline `opacity` stage "trace" (only while a trace is shown), HUD, right-click / ⇧⌥⌘T / palette, MCP trace + clear_trace (read-only), export `trace`; CLAUDE.md "Path tracing"; smoke "Path tracing". Save as flow waits for 29 |
+| 19-27, 29-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -355,7 +357,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 
 # F. Stories, change planning and interaction
 
-## 28. Path tracing  (IcePanel dependencies, Ilograph, own)
+## 28. Path tracing  (IcePanel dependencies, Ilograph, own)  ✅ done 2026-11-30 (details in CLAUDE.md "Path tracing"; "Save as flow" not built: add it with 29)
 **What**: select a node (or zone) → Trace: highlight everything downstream (what it reaches = blast radius: "what breaks if the DB is down"), upstream (what depends on / reaches it) or both, to a depth (1, 2, all), optionally only through chosen arrow kinds (`mydrawKind`: data, control, vpn…). Trace between two selected nodes shows every path from A to B (shortest first, capped). Everything else dims, the traced nodes and arrows get an accent outline, a HUD gives counts. View state only: never saved, never undoable.
 **Model** (`shared/trace.ts`, pure, `tests/trace.test.ts`): graph from `extractGraph` (`shared/sceneGraph.ts`); arrow direction from its heads (no heads / both heads = both ways); an arrow to a zone reaches the zone, with "enter zones" (default on) it reaches the zone's members too, and members reach out through arrows on their zone; `trace(graph, start, {direction, depth, kinds})` → node ids, arrow ids, per-node depth; `pathsBetween(graph, a, b, {limit 20, kinds})` → paths (simple paths, BFS shortest first).
 **Render**: adds the `opacity(el)` stage to the pipeline (8) (dimmed elements at ~18%, like `build_diagram views`), outline overlay like `.md-qc-outline` following scroll/zoom; flows (29) reuse both. Exports honour the dimming only when asked ("Export trace" in the HUD, or MCP export `trace`).

@@ -15,6 +15,7 @@ export interface SceneEl {
   /** The text as typed; `text` has the line breaks of its current wrapping. */
   originalText?: string;
   containerId?: string | null;
+  groupIds?: readonly string[];
   boundElements?: readonly { id: string; type: string }[] | null;
   startBinding?: { elementId: string } | null;
   endBinding?: { elementId: string } | null;
@@ -63,6 +64,20 @@ export interface GraphEdge {
   kind?: string;
   /** Number of the step badge on the arrow (build_diagram edge `step`). */
   step?: number;
+  /** The arrow's element id (only with `extractGraph(..., {ids: true})`). */
+  id?: string;
+}
+
+export interface GraphOptions {
+  /** Put the arrow's element id on each edge. */
+  ids?: boolean;
+  /** Also keep arrows whose end is a zone (path tracing: an arrow to a zone reaches the zone). */
+  zoneEdges?: boolean;
+  /**
+   * Anything an arrow is bound to counts as a node (path tracing): a bare stencil image from the
+   * Stencils panel, an unlabelled shape. Label = its caption (a text in its group) or stencil name.
+   */
+  anyBound?: boolean;
 }
 
 export interface SceneGraph {
@@ -97,7 +112,7 @@ function byPosition<T extends SceneEl>(a: T, b: T): number {
   return ay - by || (a.x ?? 0) - (b.x ?? 0);
 }
 
-export function extractGraph(elements: readonly SceneEl[]): SceneGraph {
+export function extractGraph(elements: readonly SceneEl[], opts: GraphOptions = {}): SceneGraph {
   const live = elements.filter((e) => !e.isDeleted && !e.customData?.mydrawLegend);
   const map = new Map(live.map((e) => [e.id, e]));
   const labelOf = (el: SceneEl): string => {
@@ -146,7 +161,32 @@ export function extractGraph(elements: readonly SceneEl[]): SceneGraph {
     });
   }
 
+  if (opts.anyBound) {
+    const have = new Set([...nodes.map((n) => n.id), ...zoneIds]);
+    const bound = new Set<string>();
+    for (const a of live) {
+      if (a.type !== "arrow" && a.type !== "line") continue;
+      for (const b of [a.startBinding?.elementId, a.endBinding?.elementId]) if (b && !have.has(b)) bound.add(b);
+    }
+    for (const id of bound) {
+      const el = map.get(id);
+      if (!el || el.type === "text" || el.type === "arrow" || el.type === "line" || el.type === "frame") continue;
+      const g = el.groupIds?.[0];
+      const caption = g ? live.find((t) => t.type === "text" && !t.containerId && t.groupIds?.[0] === g) : undefined;
+      const stencil = el.customData?.mydrawStencilName;
+      nodes.push({
+        id,
+        label: labelOf(el) || (caption?.originalText ?? caption?.text ?? "").trim() || (typeof stencil === "string" ? stencil : "") || id,
+        shape: isShape(el.type) ? el.type : "rectangle",
+        type: el.type,
+        kind: asText(el.customData?.mydrawKind),
+        zone: typeof el.customData?.mydrawZoneId === "string" && zoneIds.has(el.customData.mydrawZoneId) ? el.customData.mydrawZoneId : null,
+        data: userData(el),
+      });
+    }
+  }
   const nodeIds = new Set(nodes.map((n) => n.id));
+  if (opts.zoneEdges) for (const z of zoneIds) nodeIds.add(z);
   // Step badges (shared/stepBadges.ts) name their arrow in customData.mydrawStepOf.
   const stepOf = new Map<string, number>();
   for (const b of live) {
@@ -169,6 +209,7 @@ export function extractGraph(elements: readonly SceneEl[]): SceneGraph {
       arrow: el.type === "line" ? "none" : s && e ? "both" : s || e ? "end" : "none",
       ...(asText(el.customData?.mydrawKind) ? { kind: asText(el.customData?.mydrawKind) } : {}),
       ...(stepOf.has(el.id) ? { step: stepOf.get(el.id) } : {}),
+      ...(opts.ids ? { id: el.id } : {}),
     });
     // An arrow with only a start head points the other way.
     if (el.type === "arrow" && s && !e) {

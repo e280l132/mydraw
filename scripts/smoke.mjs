@@ -4587,6 +4587,89 @@ await sleep(200);
 assert.ok(ppRed((await shadowPx([[320, 420]]))[0]), "removing the stage draws the element again");
 assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["shadow", "badges"], "only the built-in stages are left");
 
+step("Path tracing (item 28): MCP trace down / up / path; show dims the rest on screen (pipeline opacity stage), exports only when asked; HUD direction / depth, click another node, Esc; right-click, ⇧⌥⌘T, path between, clear_trace");
+await call("new_drawing", { title: "Trace" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "trA", x: 300, y: 400, width: 140, height: 70, label: "Alpha" },
+    { type: "rectangle", id: "trB", x: 600, y: 400, width: 140, height: 70, label: "Bravo" },
+    { type: "rectangle", id: "trC", x: 900, y: 400, width: 140, height: 70, label: "Charlie" },
+    { type: "rectangle", id: "trD", x: 600, y: 650, width: 140, height: 70, label: "Delta" },
+    { type: "arrow", id: "trAB", from: "trA", to: "trB" },
+    { type: "arrow", id: "trBC", from: "trB", to: "trC" },
+    { type: "arrow", id: "trDB", from: "trD", to: "trB" },
+  ],
+});
+await call("zoom_to_fit", {});
+await sleep(300);
+const trIds = (r) => r.nodes.map((n) => n.id).sort();
+const trDown = await call("trace", { from: "trB" });
+assert.deepEqual(trIds(trDown), ["trB", "trC"], "trace B down = B, C");
+assert.deepEqual(trDown.arrows, ["trBC"], "...through B → C");
+assert.equal(trDown.nodes.find((n) => n.id === "trC").label, "Charlie", "trace returns labels");
+assert.deepEqual(trIds(await call("trace", { from: "trB", direction: "up" })), ["trA", "trB", "trD"], "trace B up = A, D, B");
+const trPath = await call("trace", { from: "trA", to: "trC" });
+assert.equal(trPath.paths.length, 1, "one path A → C");
+assert.deepEqual(trPath.paths[0].nodes, ["trA", "trB", "trC"], "...through B");
+assert.equal((await t((x) => x.pipelineStats())).stages.includes("trace"), false, "no trace stage until a trace is shown");
+// Show it: the rest dims through the pipeline's opacity stage.
+await call("trace", { from: "trB", show: true });
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 1, "the trace HUD shows");
+assert.equal(await page.locator(".md-trace-count").getAttribute("data-nodes"), "2", "HUD counts 2 nodes");
+await waitFor(async () => (await page.locator(".md-trace-box").count()) === 2, "traced nodes get outlines");
+await waitFor(async () => {
+  const d = (await t((x) => x.pipelineStats())).dimmedIds;
+  return d.includes("trA") && d.includes("trD") && d.includes("trAB") && !d.includes("trB") && !d.includes("trC") && !d.includes("trBC");
+}, "the opacity stage dims A, D and their arrows, not B, C and B → C");
+// Exports ignore the trace unless asked.
+const trSvg = path.join(work, "trace.svg");
+await call("export", { path: trSvg });
+assert.ok(!/opacity="0\.18"/.test(fs.readFileSync(trSvg, "utf8")), "a plain export is not dimmed");
+await call("export", { path: trSvg, trace: true });
+assert.ok(/opacity="0\.18"/.test(fs.readFileSync(trSvg, "utf8")), "export {trace: true} dims like the screen");
+// HUD: direction, depth, click another node re-traces from it.
+await page.locator(".md-trace-dir[data-dir=up]").click();
+await waitFor(async () => (await page.locator(".md-trace-count").getAttribute("data-nodes")) === "3", "Up: A, D, B");
+await page.locator(".md-trace-dir[data-dir=down]").click();
+const trAt = await screenOf(370, 435);
+await page.mouse.click(trAt.x, trAt.y);
+await waitFor(async () => /Alpha/.test(await page.locator(".md-trace-title").textContent()), "a click on another node traces from it");
+assert.equal(await page.locator(".md-trace-count").getAttribute("data-nodes"), "3", "A down = A, B, C");
+await page.locator(".md-trace-depth[data-depth='1']").click();
+await waitFor(async () => (await page.locator(".md-trace-count").getAttribute("data-nodes")) === "2", "depth 1: A, B");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 0, "Esc ends the trace");
+await waitFor(async () => !(await t((x) => x.pipelineStats())).stages.includes("trace"), "...and removes the stage");
+// Right-click → Trace dependencies; ⇧⌥⌘T again ends it.
+await call("select", { ids: ["trB"] });
+const trBAt = await screenOf(670, 435);
+await page.mouse.click(trBAt.x, trBAt.y, { button: "right" });
+await waitFor(async () => (await page.locator(".context-menu .md-ctx-trace").count()) === 1, "context menu offers Trace dependencies");
+assert.equal(await page.locator(".context-menu .md-ctx-tracepath").count(), 0, "no Trace path between with one node");
+await page.locator(".context-menu .md-ctx-trace").click();
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 1, "right-click traced");
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+await page.keyboard.press(`${MOD}+Alt+Shift+KeyT`);
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 0, "⇧⌥⌘T on the traced selection ends it");
+await page.keyboard.press(`${MOD}+Alt+Shift+KeyT`);
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 1, "⇧⌥⌘T traces the selection");
+// Two nodes: Trace path between.
+await call("select", { ids: ["trA", "trC"] });
+const trCAt = await screenOf(970, 435);
+await page.mouse.click(trCAt.x, trCAt.y, { button: "right" });
+await waitFor(async () => (await page.locator(".context-menu .md-ctx-tracepath").count()) === 1, "context menu offers Trace path between");
+await page.locator(".context-menu .md-ctx-tracepath").click();
+await waitFor(async () => (await page.locator(".md-trace-hud[data-mode=path]").count()) === 1, "path mode HUD");
+assert.match(await page.locator(".md-trace-title").textContent(), /Paths Alpha → Charlie/, "path title");
+// A click on empty canvas ends it.
+const trEmpty = await screenOf(820, 560);
+await page.mouse.click(trEmpty.x, trEmpty.y);
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 0, "a click on empty canvas ends the trace");
+await call("trace", { from: "trD", show: true });
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 1, "shown again");
+assert.deepEqual(await call("clear_trace", {}), { cleared: true }, "clear_trace ends it");
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 0, "...and the HUD goes");
+
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });
 await call("add_elements", { elements: [{ type: "rectangle", id: "ph1", x: 300, y: 400, width: 180, height: 90, label: "web\n%ip%" }] });

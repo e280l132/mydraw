@@ -280,6 +280,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "togglePin" })} shortcut={sc("pin")}>
           Pin / unpin selection
         </MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "trace" })} shortcut={sc("trace")}>
+          Trace dependencies
+        </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "askClaude" })} shortcut={sc("askClaude")}>
           Ask Claude…
         </MainMenu.Item>

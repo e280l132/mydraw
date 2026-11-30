@@ -218,6 +218,7 @@ const server = new McpServer(
       "Copy a look from one element to others with copy_look {from, to, parts}: the fill (with its gradient or pattern) by default; add stroke, effects (shadow, opacity) or text (font, size, colour, outline of text or labels).",
       "Fonts: list_fonts, then fontFamily by name (\"Inter Bold\", \"Caveat\") on text, labels, update_elements and style presets. Node data (ip, hostname, vlan, role, owner, url, notes): set_properties / build_diagram `data`; review with get_inventory. A label may hold `%key%` placeholders (\"web-1\\n%ip%\", or build_diagram labelTemplate \"{label}\\n%ip%\"): the canvas shows the property value and updates when it changes (get_scene labelTemplate).",
       "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
+      "Impact and dependency questions (\"what breaks if the DB is down\", \"what depends on X\", \"how does A reach B\"): trace {from, direction down|up|both, depth?, kinds?} or trace {from, to} for the paths between two nodes; read-only, answers with node labels and depths; show: true highlights it in the app (clear_trace ends it).",
       "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
@@ -352,6 +353,7 @@ tool(
     pageSize: z.enum(["fit", "a4", "letter"]).optional().describe("PDF page size, default fit (page = drawing)"),
     actualSize: z.boolean().optional().describe("PDF on a4/letter at 100% instead of fitted (may span several sheets)"),
     slideSize: z.enum(["16:9", "4:3"]).optional().describe("PPTX slide size, default 16:9"),
+    trace: z.boolean().optional().describe("Dim the export like the trace shown in the app (trace {show: true} first); exports ignore a trace otherwise"),
   },
   call("export"),
 );
@@ -565,6 +567,31 @@ tool(
   "Pin (or with pinned: false unpin) shapes, icon nodes, groups and zones (one step; like properties, not part of undo). Pinned elements stay exactly where they are when auto_layout, tidy, align, distribute, snap to grid or a build_diagram rebuild runs; the rest is arranged around them. A pinned zone keeps its contents in place. The user can still drag them. Returns the ids that now carry the pin.",
   { drawing, ids, pinned: z.boolean().optional().describe("false unpins (default true)") },
   call("pin"),
+);
+tool(
+  "trace",
+  [
+    "Path tracing (read-only): what a node or zone reaches downstream (what breaks if it is down), what reaches it upstream (what depends on it), or both; or with `to` every path from `from` to `to` (shortest first, at most 20; when there is none it looks the other way and says `reversed`).",
+    "Arrow direction comes from the heads (no heads or both heads = both ways). An arrow to a zone reaches the zone and everything in it; a zone's members reach out through the zone's arrows.",
+    "Returns {nodes: [{id, label, depth, zone?, upstream?}], arrows: [ids], paths?: [{nodes, labels, arrows}]}: answer impact / dependency questions from it without a screenshot.",
+    "show: true also shows it in the app (the rest dims, a bar gives counts) until clear_trace or the user presses Esc; the drawing itself never changes.",
+  ].join(" "),
+  {
+    drawing,
+    from: z.union([z.string(), z.array(z.string())]).describe("Node or zone id (a label, icon image or zone title id counts as its node); several = trace from all of them"),
+    to: z.string().optional().describe("Second node: paths from `from` to `to` instead of up/downstream"),
+    direction: z.enum(["down", "up", "both"]).optional().describe("down (default): what it reaches; up: what reaches it; both"),
+    depth: z.number().int().min(0).optional().describe("Arrows away from the start; 0 or omitted = all"),
+    kinds: z.array(z.string()).optional().describe("Only follow arrows of these kinds (customData.mydrawKind, build_diagram edge kind)"),
+    show: z.boolean().optional().describe("Also show the trace in the app"),
+  },
+  call("trace"),
+);
+tool(
+  "clear_trace",
+  "End the trace shown in the app (trace with show: true). Returns whether one was shown.",
+  { drawing },
+  call("clear_trace"),
 );
 tool(
   "move",

@@ -65,6 +65,7 @@ import { autoLayout, tidyDrawing, buildDiagram, buildLegend, diagramsIn, loadIco
 import { trueColorFile } from "../library/trueColor";
 import { parseDrawing, prepareSerialize, serializeScene } from "../scene";
 import { describeSnapshotTime } from "../../../shared/snapshots";
+import { computeTrace, endTrace, getTrace, startTrace, traceSummary, withTraceInExport, type TraceRequest } from "../traceOps";
 import { diffSummary } from "../../../shared/sceneDiff";
 import { currentVersion, diffVersions, elementName, type Version } from "../historyRender";
 import {
@@ -609,7 +610,9 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         if (!exportElements(api, scope, ids, frameId).length) {
           throw new Error(scope === "selection" && !ids ? "nothing to export: nothing is selected" : "nothing to export: the drawing is empty");
         }
-        const out = await renderExport(api, opts, typeof p.maxSize === "number" ? p.maxSize : undefined, ids);
+        if (p.trace === true && getTrace()?.tabId !== tabId) throw new Error("trace: no trace is shown on this drawing (call trace with show: true first)");
+        const run = () => renderExport(api, opts, typeof p.maxSize === "number" ? p.maxSize : undefined, ids);
+        const out = p.trace === true ? await withTraceInExport(run) : await run();
         return { data: out.data, pages: out.pages, warnings: out.warnings, ...(out.image !== undefined ? { image: out.image } : {}) };
       }
 
@@ -950,6 +953,28 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         setRules(api, rules.filter((r) => r.id !== id));
         return { deleted: id };
       }
+      case "trace": {
+        const { api, tabId } = await target(p);
+        const from = typeof p.from === "string" ? [p.from] : Array.isArray(p.from) ? strArray(p.from, "from") : fail("from must be a node id (or a list of ids)");
+        if (!from.length) throw new Error("from must name at least one node");
+        const direction = p.direction === undefined ? "down" : p.direction === "down" || p.direction === "up" || p.direction === "both" ? p.direction : fail("direction must be down, up or both");
+        const depth = p.depth === undefined ? 0 : typeof p.depth === "number" && p.depth >= 0 ? Math.floor(p.depth) : fail("depth must be 0 (all) or a positive number");
+        const kinds = p.kinds === undefined ? [] : strArray(p.kinds, "kinds");
+        if (p.to !== undefined && typeof p.to !== "string") throw new Error("to must be a node id");
+        const req: TraceRequest = { from, ...(typeof p.to === "string" ? { to: p.to } : {}), direction, depth, kinds };
+        if (p.show === true) {
+          if (tabId !== host.activeId()) host.activate(tabId);
+          return { ...traceSummary(startTrace(tabId, api, req)), shown: true };
+        }
+        return traceSummary(computeTrace(api, req));
+      }
+      case "clear_trace": {
+        const t = getTrace();
+        const shown = !!t && (p.drawing === undefined || t.tabId === resolveTab(p.drawing));
+        if (shown) endTrace();
+        return { cleared: shown };
+      }
+
       case "pin": {
         const { api } = await target(p);
         const scene = api.getSceneElements() as El[];

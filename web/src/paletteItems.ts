@@ -111,6 +111,8 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   for (const k of LAYOUT_KINDS) cmd("Layout", `Layout: ${k.label.toLowerCase()}`, { type: "layoutAs", kind: k.id }, { keywords: `arrange auto layout re-layout selection ${k.keywords}` });
   cmd("Edit", "Show IP under label", { type: "labelProperty", key: "ip" }, { keywords: "placeholder %ip% address label template property value data" });
   cmd("Edit", "Show hostname under label", { type: "labelProperty", key: "hostname" }, { keywords: "placeholder %hostname% host label template property value data" });
+  cmd("Diagram", "Trace dependencies (what it reaches / what reaches it)", { type: "trace" }, { hint: sc("trace"), keywords: "trace path upstream downstream depends dependency dependencies impact blast radius reach reaches what breaks highlight dim" });
+  cmd("Diagram", "Trace path between the two selected nodes", { type: "tracePath" }, { keywords: "trace path paths route between connection how connected from to" });
   cmd("Edit", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
   cmd("Edit", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
   cmd("Edit", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });

@@ -188,6 +188,10 @@ export type MenuCommand =
   | { type: "toggleLint" }
   | { type: "togglePinPanel" }
   | { type: "togglePin" }
+  /** Path tracing (item 28): trace the selection's dependencies (again = end the trace). */
+  | { type: "trace" }
+  /** Path tracing: every path between the two selected nodes. */
+  | { type: "tracePath" }
   | { type: "labelProperty"; key: string }
   | { type: "layoutAs"; kind: LayoutKindId }
   | { type: "selectWhere"; pick: SelectPickId }

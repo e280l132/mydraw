@@ -105,6 +105,9 @@ export const READ_ONLY_TOOLS = [
   "list_templates",
   "list_collections",
   "search_stencils",
+  // View state only: a trace dims the canvas, never changes the drawing.
+  "trace",
+  "clear_trace",
 ] as const;
 
 /** Why a read-only run may not make this call, or null when it may. */
