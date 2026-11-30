@@ -1,18 +1,21 @@
-// "Show what Claude is changing" (plan-upgrades item 15): the units an agent command touched
-// (activityBus.ts, reported by the executor) flash with an outline in the Ask accent colour and fade
-// out over 1.5 s. A DOM overlay over the active tab's canvas like PinMarks / QuickConnect's outline:
-// never part of the scene, of exports or of the undo history. With `follow`, the view scrolls (and
-// zooms out if needed) to each change.
+// "Show what Claude is changing" (plan-upgrades item 15): what an agent command did (activityBus.ts,
+// reported by the executor) flashes over the canvas and fades out over 1.5 s: green = added,
+// accent = changed, red dashed = deleted (where it was); a lone arrow or line is traced along its
+// path; more than MAX_UNITS outlines = one outline around the changed area with a count. A DOM
+// overlay over the active tab's canvas like PinMarks / QuickConnect's outline: never part of the
+// scene, of exports or of the undo history. Changes made while the tab was not shown play when it
+// is shown again. With `follow`, the view moves to the changes once commands pause, and never while
+// the user is dragging, drawing or typing.
 import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { contains, unionBox, unitBoxes, type ActivityEl, type Box } from "../../shared/agentActivity";
+import { activityUnits, contains, liveIds, mergeChanges, unionBox, type ActivityChange, type ActivityEl, type Box, type Unit } from "../../shared/agentActivity";
+import { onActivity, setShownTab, takeUnseen } from "./activityBus";
 import { selectInApp } from "./selectOps";
-import { onActivity } from "./activityBus";
 
 export const FLASH_MS = 1500;
-/** At most this many outlines per command (a full re-layout would otherwise draw hundreds). */
-const MAX_OUTLINES = 120;
+/** Follow waits for commands to pause this long, then shows them all at once. */
+export const FOLLOW_SETTLE_MS = 500;
 
 interface Props {
   tabId: string;
@@ -24,16 +27,23 @@ interface Props {
 interface Flash {
   key: number;
   method: string;
-  boxes: Box[];
+  units: Unit[];
   ids: string[];
   until: number;
+}
+
+interface DrawnUnit {
+  kind: Unit["kind"];
+  rect: { x: number; y: number; w: number; h: number };
+  path?: string;
+  label?: string;
 }
 
 interface Drawn {
   key: number;
   method: string;
   ids: string;
-  rects: { x: number; y: number; w: number; h: number }[];
+  units: DrawnUnit[];
 }
 
 /** The part of the scene the canvas shows now. */
@@ -42,13 +52,22 @@ export function visibleScene(st: AppState): Box {
   return { x: -st.scrollX, y: -st.scrollY, width: st.width / z, height: st.height / z };
 }
 
+/** The user is in the middle of something: dragging, resizing, drawing, typing, panning. */
+export function userBusy(st: AppState): boolean {
+  return st.cursorButton === "down" || !!st.editingTextElement || !!st.newElement || !!st.multiElement || !!st.resizingElement || st.selectedElementsAreBeingDragged || st.isRotating;
+}
+
 /**
  * Brings `ids` into view: left alone when already visible, centred when they fit at the current
  * zoom, else zoomed out to fit. View only (not an undo step).
  */
 export function showElements(api: ExcalidrawImperativeAPI, ids: readonly string[]): void {
   const scene = api.getSceneElements();
-  const boxes = unitBoxes(ids, scene as unknown as ActivityEl[]);
+  const boxes = activityUnits(
+    ids.map((id) => ({ id, kind: "changed" as const })),
+    scene as unknown as ActivityEl[],
+    Infinity,
+  ).map((u) => u.box);
   if (!boxes.length) return;
   const box = unionBox(boxes);
   const st = api.getAppState();
@@ -80,44 +99,104 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
   useEffect(() => {
     let raf = 0;
     let key = 0;
+    let disposed = false;
+    // Follow: changes since the view last moved, shown once commands pause and the user is idle.
+    let pending: ActivityChange[][] = [];
+    let followTimer = 0;
+
     const tick = () => {
       raf = 0;
       const api = getApi();
       const now = Date.now();
       flashes.current = flashes.current.filter((f) => f.until > now);
       const st = api?.getAppState();
-      const next: Drawn[] =
-        st && api
-          ? flashes.current.map((f) => {
-              const z = st.zoom.value;
-              return {
-                key: f.key,
-                method: f.method,
-                ids: f.ids.join(" "),
-                rects: f.boxes.map((b) => ({ x: (b.x + st.scrollX) * z + st.offsetLeft, y: (b.y + st.scrollY) * z + st.offsetTop, w: b.width * z, h: b.height * z })),
-              };
-            })
-          : [];
-      const k = next.map((d) => `${d.key}:${d.rects.map((r) => `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.w)},${Math.round(r.h)}`).join(";")}`).join("|");
+      const next: Drawn[] = st
+        ? flashes.current.map((f) => {
+            const z = st.zoom.value;
+            const sx = (x: number) => (x + st.scrollX) * z + st.offsetLeft;
+            const sy = (y: number) => (y + st.scrollY) * z + st.offsetTop;
+            return {
+              key: f.key,
+              method: f.method,
+              ids: f.ids.join(" "),
+              units: f.units.map((u) => ({
+                kind: u.kind,
+                rect: { x: sx(u.box.x), y: sy(u.box.y), w: u.box.width * z, h: u.box.height * z },
+                ...(u.path ? { path: u.path.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ") } : {}),
+                ...(u.label ? { label: u.label } : {}),
+              })),
+            };
+          })
+        : [];
+      const k = next.map((d) => `${d.key}:${d.units.map((u) => `${Math.round(u.rect.x)},${Math.round(u.rect.y)},${Math.round(u.rect.w)},${Math.round(u.rect.h)}`).join(";")}`).join("|");
       if (k !== last.current) {
         last.current = k;
         setDrawn(next);
       }
       if (flashes.current.length) raf = requestAnimationFrame(tick);
     };
+
+    const flash = (api: ExcalidrawImperativeAPI, method: string, changes: ActivityChange[]) => {
+      if (!opts.current.show) return;
+      const units = activityUnits(changes, api.getSceneElementsIncludingDeleted() as unknown as ActivityEl[]);
+      if (!units.length) return;
+      flashes.current.push({ key: ++key, method, units, ids: changes.map((c) => c.id), until: Date.now() + FLASH_MS });
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+
+    const followNow = () => {
+      followTimer = 0;
+      const api = getApi();
+      if (!api || !opts.current.follow) {
+        pending = [];
+        return;
+      }
+      // Never move the view under the user's hands: try again once they let go.
+      if (userBusy(api.getAppState())) {
+        followTimer = window.setTimeout(followNow, 300);
+        return;
+      }
+      const ids = liveIds(mergeChanges(pending));
+      pending = [];
+      if (ids.length) showElements(api, ids);
+    };
+    const queueFollow = (changes: ActivityChange[]) => {
+      if (!opts.current.follow) return;
+      pending.push(changes);
+      window.clearTimeout(followTimer);
+      followTimer = window.setTimeout(followNow, FOLLOW_SETTLE_MS);
+    };
+
+    setShownTab(tabId);
+    // Changes made while this tab was not shown play once, as one flash.
+    const replay = () => {
+      if (disposed) return;
+      const api = getApi();
+      if (!api || api.getAppState().isLoading) {
+        raf = requestAnimationFrame(replay);
+        return;
+      }
+      raf = 0;
+      const missed = takeUnseen(tabId);
+      if (!missed.length) return;
+      const changes = mergeChanges(missed.map((a) => a.changes));
+      flash(api, "replay", changes);
+      queueFollow(changes);
+    };
+    replay();
+
     const off = onActivity((a) => {
       if (a.tabId !== tabId) return;
       const api = getApi();
       if (!api) return;
-      if (opts.current.follow) showElements(api, a.ids);
-      if (!opts.current.show) return;
-      const boxes = unitBoxes(a.ids, api.getSceneElements() as unknown as ActivityEl[]).slice(0, MAX_OUTLINES);
-      if (!boxes.length) return;
-      flashes.current.push({ key: ++key, method: a.method, boxes, ids: a.ids, until: Date.now() + FLASH_MS });
-      if (!raf) raf = requestAnimationFrame(tick);
+      flash(api, a.method, a.changes);
+      queueFollow(a.changes);
     });
     return () => {
+      disposed = true;
       off();
+      setShownTab(null);
+      window.clearTimeout(followTimer);
       if (raf) cancelAnimationFrame(raf);
     };
   }, [tabId, getApi]);
@@ -130,15 +209,32 @@ export function AgentActivity({ tabId, getApi, show, follow }: Props) {
     }
   }, [show]);
 
+  const traces = drawn.flatMap((d) => d.units.filter((u) => u.path).map((u, i) => ({ key: `${d.key}-${i}`, u, d })));
   return (
     <>
       {drawn.map((d) => (
         <div key={d.key} className="md-agent-flashes" data-method={d.method} data-ids={d.ids}>
-          {d.rects.map((r, i) => (
-            <div key={i} className="md-agent-flash" style={{ left: r.x - 5, top: r.y - 5, width: r.w + 10, height: r.h + 10, animationDuration: `${FLASH_MS}ms` }} />
-          ))}
+          {d.units
+            .filter((u) => !u.path)
+            .map((u, i) => (
+              <div
+                key={i}
+                className="md-agent-flash md-agent-box"
+                data-kind={u.kind}
+                style={{ left: u.rect.x - 5, top: u.rect.y - 5, width: u.rect.w + 10, height: u.rect.h + 10, animationDuration: `${FLASH_MS}ms` }}
+              >
+                {u.label && <span className="md-agent-area-label">{u.label}</span>}
+              </div>
+            ))}
         </div>
       ))}
+      {!!traces.length && (
+        <svg className="md-agent-traces" aria-hidden="true">
+          {traces.map(({ key, u, d }) => (
+            <polyline key={key} className="md-agent-flash md-agent-trace" data-kind={u.kind} data-method={d.method} points={u.path} style={{ animationDuration: `${FLASH_MS}ms` }} />
+          ))}
+        </svg>
+      )}
     </>
   );
 }

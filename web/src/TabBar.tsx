@@ -24,6 +24,8 @@ interface Props {
   onAsk(): void;
   /** Live data (item 12): tab id -> the error of a data source that could not be read. */
   dataErrors?: Record<string, string>;
+  /** Tabs Claude changed while they were not shown (item 15). */
+  agentTabs?: readonly string[];
   /** Click on a tab's data warning: open Data sources. */
   onDataWarning?(id: string): void;
 }
@@ -42,7 +44,7 @@ const STYLE_ICONS: Record<DrawingStyle, JSX.Element> = {
   ),
 };
 
-export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, onTogglePanel, drawingStyle, onDrawingStyle, askOpen, askBusy, onAsk, dataErrors = {}, onDataWarning }: Props) {
+export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, onTogglePanel, drawingStyle, onDrawingStyle, askOpen, askBusy, onAsk, dataErrors = {}, agentTabs = [], onDataWarning }: Props) {
   return (
     <div className="md-tabbar">
       {/* Tabs scroll on their own, so the buttons on the right always stay visible. */}
@@ -62,6 +64,7 @@ export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, on
             }}
           >
             <span className="md-tab-title">{t.title}</span>
+            {agentTabs.includes(t.id) && t.id !== activeId && <span className="md-tab-agent-dot" role="img" aria-label="Claude changed this drawing" title="Claude changed this drawing: open it to see what" />}
             {dataErrors[t.id] && (
               <span
                 className="md-tab-data-warn"

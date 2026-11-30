@@ -25,7 +25,7 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 13 Infrastructure import | ✅ done 2026-11-29 | compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; re-import keeps positions; live status as a data source, preview counts before importing; new nodes placed in their zone by the layout (not a separate placement rule); smoke "Infrastructure import" |
 | 14 Diagram-as-code pane | ✅ done 2026-11-29 | YAML / Mermaid pane in CodeMirror 6, D2 + Structurizr import; smoke "Diagram as code" |
 | **Section B** | ✅ **complete** | items 8-14 |
-| 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; CLAUDE.md "Show what Claude is changing"; smoke in the Ask Claude step |
+| 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; CLAUDE.md "Show what Claude is changing"; smoke in the Ask Claude step. Follow-up: added/changed/deleted colours, arrow traces, area outline, tab dot + replay, Follow waits for pauses and the user, user edits not credited, step matching by tool→method, Ask box Follow switch + palette, earlier turns keep step links |
 | 16 Explain / document this diagram | next | |
 | 17-32 | not started | |
 

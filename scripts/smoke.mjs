@@ -2121,7 +2121,68 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   assert.deepEqual(await page.$eval('.md-agent-flashes[data-method="add_elements"]', (e) => e.dataset.ids.split(" ").sort()), ["act1", "act2"], "the touched ids flash, the label counted as its shape");
   assert.equal(await page.locator('.md-agent-flashes[data-method="add_elements"] .md-agent-flash').count(), 2, "one outline per unit");
   assert.equal(await page.$eval(".md-agent-flash", (e) => getComputedStyle(e).pointerEvents), "none", "the flash never takes clicks");
+  assert.deepEqual(await page.$$eval('.md-agent-flashes[data-method="add_elements"] .md-agent-flash', (els) => els.map((e) => e.dataset.kind)), ["added", "added"], "new elements flash as added");
   await waitFor(async () => !(await page.$(".md-agent-flash")), "the flash fades", 4000);
+  const flashKinds = async (method) => {
+    await page.waitForSelector(`.md-agent-flash[data-kind]`, { timeout: 3000 });
+    return page.$$eval(`.md-agent-flashes[data-method="${method}"] .md-agent-flash, .md-agent-trace[data-method="${method}"]`, (els) => els.map((e) => `${e.classList.contains("md-agent-trace") ? "trace" : "box"}:${e.dataset.kind}`).sort());
+  };
+  const flashGone = () => waitFor(async () => !(await page.$(".md-agent-flash")), "the flash fades", 4000);
+  await call("update_elements", { updates: [{ id: "act1", label: "one!" }] });
+  assert.deepEqual(await flashKinds("update_elements"), ["box:changed"], "a label edit flashes its shape as changed");
+  await flashGone();
+  await call("connect", { from: "act1", to: "act2" });
+  assert.deepEqual(await flashKinds("connect"), ["box:changed", "box:changed", "trace:added"], "a new arrow is traced along its path; its ends changed (bindings)");
+  await flashGone();
+  await call("delete_elements", { ids: ["act2"] });
+  const del = await flashKinds("delete_elements");
+  assert.ok(del.includes("box:deleted"), `a deletion shows where it was (${del})`);
+  await flashGone();
+  // Many changes at once = one outline around the area, with counts.
+  await call("add_elements", { elements: Array.from({ length: 45 }, (_, i) => ({ type: "rectangle", id: `many${i}`, x: (i % 9) * 60, y: 600 + Math.floor(i / 9) * 60, width: 40, height: 40 })) });
+  await page.waitForSelector('.md-agent-box[data-kind="area"] .md-agent-area-label');
+  assert.equal(await page.locator(".md-agent-box").count(), 1, "one outline for 45 new shapes");
+  assert.match(await page.textContent(".md-agent-area-label"), /45 added/);
+  await flashGone();
+  // A tab changed while not shown gets a dot; showing it plays the changes once.
+  await call("add_elements", { drawing: "Ask test", elements: [{ type: "ellipse", id: "offtab", x: 600, y: 400, width: 60, height: 60 }] });
+  await page.waitForSelector(".md-tab-agent-dot");
+  assert.equal(await page.locator(".md-tab-agent-dot").count(), 1, "only the changed tab gets a dot");
+  await call("activate_drawing", { drawing: "Ask test" });
+  await page.waitForSelector('.md-agent-flashes[data-method="replay"][data-ids~="offtab"]', { timeout: 4000 });
+  assert.equal(await page.$(".md-tab-agent-dot"), null, "the dot goes once the tab is shown");
+  await flashGone();
+  await call("activate_drawing", { drawing: "Activity test" });
+  // Follow: the view moves to the change once commands pause, but not while the user holds the mouse.
+  await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { follow: true } }));
+  await waitFor(async () => (await getSettings()).askClaude.follow === true, "follow on");
+  const inView = (id) => t((x, id) => {
+    const api = x.api();
+    const st = api.getAppState();
+    const e = api.getSceneElements().find((m) => m.id === id);
+    const z = st.zoom.value;
+    return !!e && e.x >= -st.scrollX && e.y >= -st.scrollY && e.x + e.width <= -st.scrollX + st.width / z && e.y + e.height <= -st.scrollY + st.height / z;
+  }, id);
+  await call("add_elements", { elements: [{ type: "rectangle", id: "far1", x: 6000, y: 5000, width: 100, height: 60 }] });
+  await waitFor(() => inView("far1"), "Follow brings a far change into view", 4000);
+  const canvasBox = await page.$eval(".md-drawing:not([style*='none']) canvas.interactive", (c) => c.getBoundingClientRect().toJSON());
+  await page.mouse.move(canvasBox.x + canvasBox.width - 220, canvasBox.y + canvasBox.height / 2);
+  await page.mouse.down();
+  await call("add_elements", { elements: [{ type: "rectangle", id: "far2", x: -6000, y: -5000, width: 100, height: 60 }] });
+  await sleep(1200);
+  assert.equal(await inView("far2"), false, "Follow waits while the mouse is down");
+  await page.mouse.up();
+  await waitFor(() => inView("far2"), "Follow catches up once the mouse is up", 4000);
+  // The Ask box has the same switch.
+  await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
+  await page.keyboard.press(`${MOD}+Alt+KeyJ`);
+  await page.waitForSelector(".md-ask-follow input");
+  assert.equal(await page.isChecked(".md-ask-follow input"), true, "the Ask box shows the Follow setting");
+  await page.click(".md-ask-follow input"); // the box follows the saved setting (async), so not page.uncheck
+  await waitFor(async () => (await getSettings()).askClaude.follow === false, "Follow off from the Ask box");
+  await page.click(".md-ask-btn");
+  await waitFor(async () => !(await page.$(".md-ask")), "box closes");
+  await flashGone();
   await call("get_scene", {});
   await sleep(300);
   assert.equal(await page.$(".md-agent-flash"), null, "reading the drawing doesn't flash");
@@ -2146,7 +2207,7 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   // Setting off: no flash.
   await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { showActivity: false } }));
   await waitFor(async () => (await getSettings()).askClaude.showActivity === false, "setting saved");
-  await call("update_elements", { updates: [{ id: "act2", backgroundColor: "#ffc9c9" }] });
+  await call("update_elements", { updates: [{ id: "act1", backgroundColor: "#ffc9c9" }] });
   await sleep(400);
   assert.equal(await page.$(".md-agent-flash"), null, "showActivity off = no flash");
   await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { showActivity: true } }));

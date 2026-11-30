@@ -3,8 +3,8 @@
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
 import { specFromScene } from "../../../shared/specFromScene";
-import { touchedIds, versionsOf } from "../../../shared/agentActivity";
-import { emitActivity } from "../activityBus";
+import { diffScene, versionsOf, type ActivityEl } from "../../../shared/agentActivity";
+import { emitActivity, userTouchedSince } from "../activityBus";
 import { specToMermaid, specToYaml } from "../../../shared/specWriter";
 import { normalizeRules } from "../../../shared/rules";
 import { matchCount } from "../rulesSync";
@@ -1643,11 +1643,13 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     }
     const api = host.api(tabId);
     if (!api) return null;
-    const before = versionsOf(api.getSceneElementsIncludingDeleted());
+    const start = Date.now();
+    const before = versionsOf(api.getSceneElementsIncludingDeleted() as unknown as ActivityEl[]);
     return (method) => {
       try {
-        const ids = touchedIds(before, api.getSceneElementsIncludingDeleted());
-        if (ids.length) emitActivity({ tabId, method, ids, at: Date.now() });
+        // What the user dragged or typed in meanwhile is theirs, not Claude's.
+        const changes = diffScene(before, api.getSceneElementsIncludingDeleted() as unknown as ActivityEl[], userTouchedSince(tabId, start));
+        emitActivity(tabId, method, changes);
       } catch (e) {
         console.warn("[mydraw] agent activity", e);
       }

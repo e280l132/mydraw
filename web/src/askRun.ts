@@ -2,7 +2,7 @@
 // log stays) when the panel is closed. Fed by `ask:event` from app/src/askClaude.ts.
 import { useSyncExternalStore } from "react";
 import type { AskEvent, AskRequest } from "../../shared/askClaude";
-import { methodOfTool, stepForActivity } from "../../shared/agentActivity";
+import { stepForActivity, toolRuns } from "../../shared/agentActivity";
 import { onActivity, type AgentActivity } from "./activityBus";
 
 export interface AskStep {
@@ -15,6 +15,15 @@ export interface AskStep {
   done?: boolean;
   /** Elements this step changed (plan-upgrades item 15): a click in the box selects them. */
   ids?: string[];
+  /** How many things this step deleted (they can't be selected). */
+  removed?: number;
+}
+
+/** An earlier turn of the conversation; its steps keep their links to what they changed. */
+export interface AskTurn {
+  asked: string;
+  result: string;
+  steps: AskStep[];
 }
 
 export interface AskState {
@@ -38,7 +47,7 @@ export interface AskState {
   /** The drawing (tab id) the conversation is about; a follow-up on another drawing starts afresh. */
   drawingId: string | null;
   /** Earlier turns of this conversation, oldest first. */
-  thread: { asked: string; result: string }[];
+  thread: AskTurn[];
   /** The current turn asked for an outline only (plan first). */
   plan: boolean;
 }
@@ -74,6 +83,12 @@ export function onAskFinished(cb: (s: AskState) => void): () => void {
 /** Changes made during the run that no step has claimed yet (see stepForActivity). */
 let early: AgentActivity[] = [];
 
+function withActivity(step: AskStep, a: AgentActivity): AskStep {
+  const ids = [...new Set([...(step.ids ?? []), ...a.ids])];
+  const removed = (step.removed ?? 0) + a.changes.filter((c) => c.kind === "deleted").length;
+  return { ...step, ...(ids.length ? { ids } : {}), ...(removed ? { removed } : {}) };
+}
+
 /** The executor's report of what a command changed: kept on the Ask step that ran it. */
 function onAgentActivity(a: AgentActivity) {
   if (state.status !== "running" || a.tabId !== state.drawingId) return;
@@ -82,9 +97,7 @@ function onAgentActivity(a: AgentActivity) {
     early = [...early, a].slice(-20);
     return;
   }
-  const step = state.steps[i];
-  const ids = [...new Set([...(step.ids ?? []), ...a.ids])];
-  set({ ...state, steps: state.steps.map((s, j) => (j === i ? { ...s, ids } : s)) });
+  set({ ...state, steps: state.steps.map((s, j) => (j === i ? withActivity(s, a) : s)) });
 }
 onActivity(onAgentActivity);
 
@@ -105,10 +118,8 @@ function handle(e: AskEvent) {
     case "tool": {
       const step: AskStep = { id: e.id, name: e.name, label: e.label };
       // Changes reported before the step itself (the stream line can come after the command ran).
-      const method = methodOfTool(e.name);
-      const i = method ? early.findIndex((a) => a.method === method) : -1;
-      if (i >= 0) step.ids = early.splice(i, 1)[0].ids;
-      return set({ ...state, steps: [...state.steps, step] });
+      const i = early.findIndex((a) => toolRuns(e.name, a.method));
+      return set({ ...state, steps: [...state.steps, i >= 0 ? withActivity(step, early.splice(i, 1)[0]) : step] });
     }
     case "toolDone":
       return set({ ...state, steps: state.steps.map((s) => (s.id === e.id ? { ...s, done: true } : s)) });
@@ -147,7 +158,7 @@ export function followUpSession(drawingId: string): string | undefined {
 export async function startAsk(req: AskRequest): Promise<void> {
   subscribe();
   if (askBusy()) return;
-  const thread = req.resume && state.asked ? [...state.thread, { asked: state.asked, result: state.result }].slice(-6) : [];
+  const thread = req.resume && state.asked ? [...state.thread, { asked: state.asked, result: state.result, steps: state.steps.filter((x) => x.ids?.length || x.removed) }].slice(-6) : [];
   early = [];
   set({
     ...IDLE,

@@ -166,6 +166,12 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
       if (s.captionFont !== captionFont) add("Preferences", `New icon names: ${label}`, () => c.onSettings({ captionFont }), { keywords: "caption label font excalifont stencil" });
     }
     add("Preferences", s.autosave ? "Turn autosave off" : "Turn autosave on", () => c.onSettings({ autosave: !s.autosave }));
+    add("Preferences", s.askClaude.showActivity ? "Show what Claude changes: turn off" : "Show what Claude changes: turn on", () => c.onSettings({ askClaude: { ...s.askClaude, showActivity: !s.askClaude.showActivity } }), {
+      keywords: "claude agent ai flash highlight outline activity mcp",
+    });
+    add("Preferences", s.askClaude.follow ? "Follow Claude's changes: turn off" : "Follow Claude's changes: turn on", () => c.onSettings({ askClaude: { ...s.askClaude, follow: !s.askClaude.follow } }), {
+      keywords: "claude agent ai scroll zoom view follow activity mcp",
+    });
   }
 
   // ----- drawing themes and style presets -----

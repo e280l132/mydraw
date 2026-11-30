@@ -50,6 +50,7 @@ import { layoutAs, relayout, tidyLayout } from "./tidyLayout";
 import { selectionPinState, togglePinSelection } from "./pinOps";
 import { PinMarks } from "./PinMarks";
 import { AgentActivity } from "./AgentActivity";
+import { forgetTab, noteUserTouch, onUnseenChange, unseenTabs } from "./activityBus";
 import { guideDataOf, paintGuides } from "./guidePaint";
 import { DEFAULT_PAGE_VIEW } from "../../shared/canvasGuides";
 import { Minimap } from "./Minimap";
@@ -308,6 +309,9 @@ export function App() {
   const [scaleOpen, setScaleOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
+  // Show what Claude is changing (item 15): tabs Claude changed while they were not shown get a dot.
+  const [agentTabs, setAgentTabs] = useState<string[]>([]);
+  useEffect(() => onUnseenChange(() => setAgentTabs(unseenTabs())), []);
   // Live data (item 12): the tabs whose data sources failed, shown as ⚠ on the tab.
   const [dataErrors, setDataErrors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -598,6 +602,7 @@ export function App() {
   const onChange = useCallback(
     (id: string, elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
       if (appState.isLoading) return;
+      noteUserTouch(id, appState);
       const zoneApi = apis.current.get(id);
       if (zoneApi) zonePositions.current.set(id, followZones(zoneApi, zonePositions.current.get(id), elements, appState));
       if (zoneApi) relockZones(zoneApi, elements, appState);
@@ -1279,6 +1284,7 @@ export function App() {
       clearTimers(id);
       dataLinks.current.get(id)?.();
       dataLinks.current.delete(id);
+      forgetTab(id);
       apis.current.delete(id);
       baselines.current.delete(id);
       saveChains.current.delete(id);
@@ -2214,6 +2220,7 @@ export function App() {
         askBusy={askStatus === "starting" || askStatus === "running"}
         onAsk={() => void onCommand({ type: "askClaude" })}
         dataErrors={dataErrors}
+        agentTabs={settings?.askClaude.showActivity === false ? [] : agentTabs}
         onDataWarning={(id) => {
           setActive(id);
           setDataOpen(true);
@@ -2425,6 +2432,8 @@ export function App() {
           drawing={tabs.find((t) => t.id === activeId) ? { id: activeId, title: tabs.find((t) => t.id === activeId)!.title } : null}
           model={settings?.askClaude.model ?? "sonnet"}
           onModel={(model) => settings && onSettings({ askClaude: { ...settings.askClaude, model } })}
+          follow={settings?.askClaude.follow ?? false}
+          onFollow={(follow) => settings && onSettings({ askClaude: { ...settings.askClaude, follow } })}
           onSetup={() => setSetupOpen(true)}
           onClose={() => {
             setAskOpen(false);

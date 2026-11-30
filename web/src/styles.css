@@ -5624,20 +5624,84 @@ input.md-is-range {
 }
 
 /* Show what Claude is changing (plan-upgrades item 15): AgentActivity.tsx */
+.md-app {
+  --md-agent-added: #2f9e44;
+  --md-agent-deleted: #e03131;
+}
+.md-app.theme-dark {
+  --md-agent-added: #69db7c;
+  --md-agent-deleted: #ff8787;
+}
 .md-agent-flashes {
   display: contents;
 }
-.md-agent-flash {
+.md-agent-box {
+  --md-agent-c: var(--md-accent);
   position: fixed;
   z-index: 4;
   pointer-events: none;
-  border: 2px solid var(--md-accent);
+  border: 2px solid var(--md-agent-c);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--md-accent) 10%, transparent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--md-agent-c) 10%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-agent-c) 22%, transparent);
   animation-name: md-agent-flash;
   animation-timing-function: ease-out;
   animation-fill-mode: forwards;
+}
+.md-agent-box[data-kind="added"] {
+  --md-agent-c: var(--md-agent-added);
+}
+.md-agent-box[data-kind="deleted"] {
+  --md-agent-c: var(--md-agent-deleted);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--md-agent-c) 6%, transparent);
+  box-shadow: none;
+}
+.md-agent-box[data-kind="area"] {
+  border-style: dashed;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--md-agent-c) 5%, transparent);
+}
+.md-agent-area-label {
+  position: absolute;
+  top: -24px;
+  left: -2px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #fff;
+  background: var(--md-agent-c);
+}
+.md-agent-traces {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
+.md-agent-trace {
+  --md-agent-c: var(--md-accent);
+  fill: none;
+  stroke: var(--md-agent-c);
+  stroke-width: 8;
+  stroke-opacity: 0.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation-name: md-agent-trace;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+.md-agent-trace[data-kind="added"] {
+  --md-agent-c: var(--md-agent-added);
+}
+.md-agent-trace[data-kind="deleted"] {
+  --md-agent-c: var(--md-agent-deleted);
+  stroke-width: 3;
+  stroke-opacity: 0.8;
+  stroke-dasharray: 8 6;
 }
 @keyframes md-agent-flash {
   0% { opacity: 0; transform: scale(1.04); }
@@ -5645,9 +5709,22 @@ input.md-is-range {
   60% { opacity: 1; }
   100% { opacity: 0; }
 }
+@keyframes md-agent-trace {
+  0% { opacity: 0; }
+  12%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .md-agent-flash { animation-name: md-agent-flash-still; }
+  .md-agent-box { animation-name: md-agent-flash-still; }
   @keyframes md-agent-flash-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+}
+.md-tab-agent-dot {
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--md-accent);
 }
 .md-ask-steps li.has-ids {
   cursor: pointer;
@@ -5661,4 +5738,12 @@ input.md-is-range {
   margin-left: 4px;
   color: var(--md-muted);
   font-size: 11px;
+}
+.md-ask-step-count.removed {
+  color: #e03131;
+}
+.md-ask-thread-steps {
+  margin-top: 4px;
+  max-height: 80px;
+  opacity: 0.85;
 }

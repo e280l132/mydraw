@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { ASK_MODEL_LABELS, ASK_MODELS, type AskModel, type AskRequest } from "../../shared/askClaude";
-import { askBusy, cancelAsk, clearAsk, followUpSession, startAsk, useAskState } from "./askRun";
+import { askBusy, cancelAsk, clearAsk, followUpSession, startAsk, useAskState, type AskStep } from "./askRun";
 import { selectedIds } from "./uiActions";
 import { revealElements } from "./AgentActivity";
 
@@ -15,6 +15,9 @@ interface Props {
   drawing: { id: string; title: string } | null;
   model: AskModel;
   onModel(model: AskModel): void;
+  /** Settings.askClaude.follow: move the view to each change Claude makes. */
+  follow: boolean;
+  onFollow(follow: boolean): void;
   onSetup(): void;
   onClose(): void;
 }
@@ -39,7 +42,26 @@ export function askRequest(
   return { mode, prompt: prompt.trim(), drawing, selection: selectedIds(api), keep, model, ...(resume ? { resume } : {}), ...(opts.plan && mode === "ask" ? { plan: true } : {}) };
 }
 
-export function AskClaude({ api, drawing, model, onModel, onSetup, onClose }: Props) {
+/** One step of a run. With ids (and the run's drawing active) a click selects what it changed. */
+function StepItem({ step, reveal }: { step: AskStep; reveal: ((ids: string[]) => void) | null }) {
+  const linked = !!step.ids?.length && !!reveal;
+  const what = [step.ids?.length ? `${step.ids.length} changed or added` : "", step.removed ? `${step.removed} removed` : ""].filter(Boolean).join(", ");
+  return (
+    <li
+      className={[step.failed ? "failed" : "", linked ? "has-ids" : ""].filter(Boolean).join(" ")}
+      title={step.failed ?? (what ? `${what}${linked ? ": click to select" : ""}` : undefined)}
+      data-step-ids={step.ids?.join(" ")}
+      onClick={linked ? () => reveal(step.ids!) : undefined}
+    >
+      {step.label}
+      {step.failed ? " (failed)" : ""}
+      {!!step.ids?.length && <span className="md-ask-step-count">{step.ids.length}</span>}
+      {!!step.removed && <span className="md-ask-step-count removed">−{step.removed}</span>}
+    </li>
+  );
+}
+
+export function AskClaude({ api, drawing, model, onModel, follow, onFollow, onSetup, onClose }: Props) {
   const s = useAskState();
   // Step links select in the drawing the run worked on, only while it is the active one.
   const onDrawing = !!drawing && s.drawingId === drawing.id;
@@ -148,6 +170,9 @@ export function AskClaude({ api, drawing, model, onModel, onSetup, onClose }: Pr
         <label className="md-ask-plan" title="Ask: Claude first replies with an outline (zones, nodes, flows) and changes nothing; then Build it or say what to change">
           <input type="checkbox" checked={plan} disabled={busy} onChange={(e) => setPlan(e.target.checked)} /> Outline first
         </label>
+        <label className="md-ask-follow" title="Move the view to each change Claude makes (waits while you drag or type). Also in Preferences">
+          <input type="checkbox" checked={follow} onChange={(e) => onFollow(e.target.checked)} /> Follow changes
+        </label>
         <label title="Tidy: small moves only, no fresh layout (always so for a selection)">
           <input type="checkbox" checked={keep || selCount > 0} disabled={busy || selCount > 0} onChange={(e) => setKeep(e.target.checked)} /> Keep arrangement
         </label>
@@ -166,6 +191,13 @@ export function AskClaude({ api, drawing, model, onModel, onSetup, onClose }: Pr
                 <li key={i}>
                   <div className="md-ask-asked">{t.asked}</div>
                   <div className="md-ask-said">{t.result}</div>
+                  {!!t.steps.length && (
+                    <ol className="md-ask-steps md-ask-thread-steps">
+                      {t.steps.map((step, j) => (
+                        <StepItem key={`${step.id}-${j}`} step={step} reveal={onDrawing && api ? (ids) => revealElements(api, ids) : null} />
+                      ))}
+                    </ol>
+                  )}
                 </li>
               ))}
             </ol>
@@ -174,17 +206,7 @@ export function AskClaude({ api, drawing, model, onModel, onSetup, onClose }: Pr
           {!!s.steps.length && (
             <ol className="md-ask-steps" ref={log}>
               {s.steps.map((step, i) => (
-                <li
-                  key={`${step.id}-${i}`}
-                  className={[step.failed ? "failed" : "", step.ids?.length && onDrawing ? "has-ids" : ""].filter(Boolean).join(" ")}
-                  title={step.failed ?? (step.ids?.length && onDrawing ? "Show what this step changed" : undefined)}
-                  data-step-ids={step.ids?.join(" ")}
-                  onClick={step.ids?.length && onDrawing && api ? () => revealElements(api, step.ids!) : undefined}
-                >
-                  {step.label}
-                  {step.failed ? " (failed)" : ""}
-                  {!!step.ids?.length && <span className="md-ask-step-count">{step.ids.length}</span>}
-                </li>
+                <StepItem key={`${step.id}-${i}`} step={step} reveal={onDrawing && api ? (ids) => revealElements(api, ids) : null} />
               ))}
             </ol>
           )}
