@@ -91,7 +91,8 @@ async function loadIcon(item: LibraryItem, opts: LabelOptions): Promise<StencilC
 
   const groupId = randomId();
   const [image] = convertToExcalidrawElements([{ type: "image", fileId, x: 0, y: 0, width, height }]);
-  const elements: ExcalidrawElement[] = [{ ...image, status: "saved", groupIds: [groupId] } as ExcalidrawElement];
+  // The stencil's name, so a copy whose caption is still that name keeps it ("EC2" is not counted up).
+  const elements: ExcalidrawElement[] = [{ ...image, status: "saved", groupIds: [groupId], customData: { mydrawStencilName: item.name } } as ExcalidrawElement];
   if (opts.label) {
     const [text] = convertToExcalidrawElements([
       {

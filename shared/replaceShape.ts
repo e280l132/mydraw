@@ -9,7 +9,7 @@ export function replacementBox(old: Box, natural: { width: number; height: numbe
 }
 
 /** customData keys that describe the OLD unit's kind (an icon, a drawn shape): never carried to the new one. */
-export const UNIT_KIND_KEYS = new Set(["mydrawNode", "mydrawStencil", "mydrawShape", "mydrawIconColor", "mydrawOriginalSvg", "mydrawOriginalImage", "mydrawIconSketch", "mydrawSubtitle"]);
+export const UNIT_KIND_KEYS = new Set(["mydrawNode", "mydrawStencil", "mydrawStencilName", "mydrawShape", "mydrawIconColor", "mydrawOriginalSvg", "mydrawOriginalImage", "mydrawIconSketch", "mydrawSubtitle"]);
 
 /** Properties, zone, kind, role, pin, diagram membership: what the new unit inherits. */
 export function carriedData(data: Record<string, unknown> | null | undefined): Record<string, unknown> {

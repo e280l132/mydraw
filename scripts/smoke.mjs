@@ -3171,6 +3171,24 @@ await call("add_elements", {
   await call("undo");
   await waitFor(async () => (await count()) === n0, "undone");
 
+  // An icon whose caption is still the stencil's name ("EC2") keeps it on copies.
+  {
+    const rtr = (await call("search_stencils", { query: "testrouter" })).items[0];
+    const iconNode = (await call("place_stencil", { id: rtr.id, x: 1000, y: 400 })).node;
+    scene = await call("get_scene");
+    assert.equal(el(iconNode).label, rtr.name, "caption = stencil name");
+    const before = await count();
+    await selectOnly(iconNode);
+    await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["Alt"] });
+    await waitFor(async () => (await count()) > before, "icon copied");
+    scene = await call("get_scene");
+    const iArrow = scene.elements.find((e) => e.type === "arrow" && e.from === iconNode);
+    assert.equal(el(iArrow.to).label, rtr.name, "an icon's own name is not counted up: " + el(iArrow.to).label);
+    await call("undo");
+    await call("delete_elements", { ids: [iconNode] });
+    await waitFor(async () => (await count()) === n0, "icon removed");
+  }
+
   // The link bar sets the style by mouse.
   await selectOnly("mA");
   await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["Meta"] });

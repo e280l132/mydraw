@@ -425,10 +425,17 @@ function countLabel(fresh: El[], existing: string[], st: AppState): El[] {
   const texts = fresh.filter((e) => e.type === "text");
   if (texts.length !== 1) return fresh;
   const label = texts[0] as El & Loose;
-  const next = nextLabel(String(label.originalText ?? label.text ?? ""), existing);
-  if (!next) return fresh;
   const map = liveMap(fresh);
   const container = label.containerId ? map.get(label.containerId as string) : undefined;
+  // An icon's caption ("EC2" from the AWS pack): kept when it is still the icon's own name, and
+  // digits glued to letters are a product name, not a counter.
+  const image = fresh.find((e) => e.type === "image");
+  const iconNode = container && isIconNode(container) ? container : undefined;
+  const icon = !!iconNode || (!container && !!image);
+  const stencil = (iconNode?.customData as Loose | undefined)?.mydrawStencil as { name?: string } | undefined;
+  const iconName = stencil?.name ?? ((image?.customData as Loose | undefined)?.mydrawStencilName as string | undefined);
+  const next = nextLabel(String(label.originalText ?? label.text ?? ""), existing, { icon, iconName });
+  if (!next) return fresh;
   if (container && !isIconNode(container)) {
     const r = relabel(container, next, map, st);
     const byId = new Map([...r.changed, ...r.added].map((e) => [e.id, e]));

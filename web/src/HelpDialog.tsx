@@ -101,7 +101,7 @@ export function helpSections(): Section[] {
         { text: "While linking: the bar at the bottom (or R, A, D) picks route, arrowheads (none = a line) and dashed; Backspace removes a bend point" },
         { text: "Right-click: menu to connect with an arrow or a straight / curved line, or add a copy, shape or icon" },
         { text: "Shift-click: pick a basic shape or a stencil for a new connected node" },
-        { text: "Copies count their labels up (web-1 → web-2); with several shapes selected each gets its own copy" },
+        { text: "Copies count their labels up (web-1 → web-2; an icon named after its service, like EC2, keeps its name); with several shapes selected each gets its own copy" },
         { keys: sc("quickAdd"), text: `Add a connected copy on that side (${sc("quickAddCopy")}: a plain copy)` },
         { keys: `${sc("quickNext")} / ⇧${sc("quickNext")}`, text: "Select the next / previous connected shape" },
         { text: "Rebind these in the main menu: Preferences → Quick connect shortcuts…" },
