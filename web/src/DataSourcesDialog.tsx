@@ -111,6 +111,12 @@ export function DataSourcesDialog({ api, onClose, onToast }: Props) {
                     ))}
                   </select>
                 </div>
+                {st?.ok && (st.matches?.length ?? 0) > 0 && (
+                  <div className="md-datasrc-matches" title="Shapes that get values from this source">
+                    Matches: {(st.matches ?? []).slice(0, 12).join(", ")}
+                    {(st.matches?.length ?? 0) > 12 ? ` and ${(st.matches?.length ?? 0) - 12} more` : ""}
+                  </div>
+                )}
                 {st?.ok && st.unmatched.length > 0 && (
                   <div className="md-datasrc-unmatched" title={st.unmatched.join(", ")}>
                     No shape for: {st.unmatched.slice(0, 8).join(", ")}

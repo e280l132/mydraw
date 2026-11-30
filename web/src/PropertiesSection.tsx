@@ -3,7 +3,7 @@
 // element's customData (shared/properties.ts) and feed the inventory table, CSV and `get_inventory`.
 // Note: Excalidraw's undo does not track customData, so property edits are not undoable.
 import { placeholderKeys } from "../../shared/placeholders";
-import { badgesOf, type BadgeKind } from "../../shared/badges";
+import { badgesOf, BADGE_POSITIONS, type BadgeKind, type BadgePosition } from "../../shared/badges";
 import { setBadges } from "./badgeOps";
 import { linkedKeys } from "./dataLinkSync";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -159,12 +159,14 @@ function BadgeRow({ api, target }: { api: ExcalidrawImperativeAPI; target: El })
   const ruled = Array.isArray(target.customData?.mydrawRuleBadges) ? (target.customData.mydrawRuleBadges as unknown[]).length : 0;
   const [kind, setKind] = useState<BadgeKind>("dot");
   const [key, setKey] = useState("status");
+  const [position, setPosition] = useState<BadgePosition | "">("");
   return (
     <div className="md-props-badges">
       <span className="md-props-badges-title">Badges</span>
       {own.map((b, i) => (
         <span key={i} className="md-props-badge" data-badge-kind={b.kind}>
           {b.kind}: {b.key ?? b.value ?? b.stencil ?? b.icon}
+          {b.position ? ` · ${b.position}` : ""}
           <button type="button" aria-label="Remove badge" onClick={() => setBadges(api, target.id, own.filter((_, j) => j !== i))}>
             ×
           </button>
@@ -178,7 +180,23 @@ function BadgeRow({ api, target }: { api: ExcalidrawImperativeAPI; target: El })
         <option value="icon">icon</option>
       </select>
       <input className="md-props-badge-key" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder={kind === "icon" ? "icon search" : "property"} aria-label={kind === "icon" ? "Badge icon (stencil search)" : "Badge property"} spellCheck={false} />
-      <button type="button" className="md-props-badge-add" disabled={!key.trim()} onClick={() => setBadges(api, target.id, [...own, kind === "icon" ? { kind, stencil: key.trim(), icon: "★" } : { kind, key: key.trim() }])}>
+      <select className="md-props-badge-pos" value={position} onChange={(e) => setPosition(e.target.value as BadgePosition | "")} aria-label="Badge position">
+        <option value="">default place</option>
+        {BADGE_POSITIONS.map((p) => (
+          <option key={p} value={p}>
+            {p}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="md-props-badge-add"
+        disabled={!key.trim()}
+        onClick={() => {
+          const pos = position ? { position } : {};
+          setBadges(api, target.id, [...own, kind === "icon" ? { kind, stencil: key.trim(), icon: "★", ...pos } : { kind, key: key.trim(), ...pos }]);
+        }}
+      >
         +
       </button>
     </div>

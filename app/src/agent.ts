@@ -151,6 +151,11 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     // What to read again on "Refresh from source": the source as asked (portainer, docker live) or as detected.
     const origin = { source: source === "auto" ? r.source : source, ...(file ? { path: file } : {}), ...(conn.url ? { url: conn.url } : {}), ...(conn.context ? { context: conn.context } : {}), ...(conn.insecure ? { insecure: true } : {}), filters: filters as Record<string, string | boolean | string[]> };
     const spec = normalizeSpec({ ...merged.spec, ...(typeof params.title === "string" ? { title: params.title } : {}), origin });
+    // dryRun: what the import would contain (counts, removed and new ids), nothing is built.
+    if (params.dryRun === true) {
+      return { source: r.source, nodes: spec.nodes.length, zones: spec.zones?.length ?? 0, edges: spec.edges?.length ?? 0, added: replace ? merged.added : undefined, removed: merged.removed.length ? merged.removed : undefined, warnings: r.warnings };
+    }
+
     const built = (await buildDiagram(spec, { ...params, replace: replace ?? undefined, keepPositions: replace !== undefined && replace !== false })) as Record<string, unknown>;
     // Live status (item 13 + 12): read the same source again every `every` s for properties only.
     let liveStatus: unknown;

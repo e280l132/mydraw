@@ -5612,3 +5612,13 @@ input.md-is-range {
   font-style: italic;
   background: var(--color-surface-low, #f1f3f5);
 }
+.md-datasrc-matches {
+  font-size: 0.75rem;
+  color: var(--color-gray-60, #868e96);
+}
+.md-infra-preview {
+  font-size: 0.85rem;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--color-surface-low, #f1f3f5);
+}

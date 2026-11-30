@@ -4449,6 +4449,22 @@ await waitFor(async () => {
   return fs.readFileSync(cfSvg, "utf8").includes(`data-md-badge-stencil="${cfIcon.id}"`);
 }, "a stencil icon badge is drawn from the library picture (SVG export)");
 await call("update_elements", { updates: [{ id: "cf1", badges: null }] });
+// Badge position from the Properties section (item 11).
+await call("select", { ids: ["cf1"] });
+await page.waitForSelector(".md-props-badge-add");
+await page.selectOption(".md-props-badge-pos", "bottom-left");
+await page.fill(".md-props-badge-key", "status");
+await page.click(".md-props-badge-add");
+await waitFor(async () => (await cfEl("cf1"))?.badges?.[0]?.position === "bottom-left", "the badge adder takes a position");
+await call("update_elements", { updates: [{ id: "cf1", badges: null }] });
+await call("select", { ids: [] });
+// The rule editor's look presets (item 10): a built-in look fills the colours of the rule.
+await t((x) => x.command({ type: "conditionalFormatting" }));
+await page.waitForSelector('.md-rules .md-rule[data-rule="down"]');
+const lookBefore = await page.locator('.md-rules .md-rule[data-rule="down"] .md-rule-fill').inputValue();
+await page.selectOption('.md-rules .md-rule[data-rule="down"] .md-rule-preset', "prod-zone");
+await waitFor(async () => (await page.locator('.md-rules .md-rule[data-rule="down"] .md-rule-fill').inputValue()) !== lookBefore, "a look preset sets the rule's fill");
+await page.keyboard.press("Escape");
 const cfFile = path.join(work, "rules.excalidraw");
 await call("save", { path: cfFile });
 const cfSaved = JSON.parse(fs.readFileSync(cfFile, "utf8"));
@@ -4502,6 +4518,9 @@ await page.waitForSelector('.md-props-input.linked[readonly]', { timeout: 10000 
 // The dialog.
 await t((x) => x.command({ type: "dataSources" }));
 await page.waitForSelector('.md-datasrc .md-datasrc-item[data-source="data-1"][data-state="ok"]');
+await page.waitForSelector('.md-datasrc .md-datasrc-matches');
+const lvMatches = await page.textContent('.md-datasrc .md-datasrc-matches');
+assert.ok(lvMatches.includes("web-1") && lvMatches.includes("db-1"), `the dialog lists the matched shapes (${lvMatches})`);
 await page.keyboard.press("Escape");
 await waitFor(async () => !(await page.$(".md-datasrc")), "Escape closes the data sources dialog");
 // The inventory shows where live values come from (and keeps them read-only).
@@ -4550,6 +4569,11 @@ assert.ok(inR3.keptPositions >= 4, "nodes keep their places");
 await call("new_drawing", { title: "Docker live" });
 const inDocker = path.join(work, "docker.json");
 fs.copyFileSync(path.join(root, "tests/fixtures/infra/docker.json"), inDocker);
+const inBefore = (await inScene()).length;
+const inPreview = await call("import_infra", { path: inDocker, dryRun: true, filters: { icons: false } });
+assert.equal(inPreview.nodes, 3, "dry run counts the containers");
+assert.equal(inPreview.zones, 2, "dry run counts the zones");
+assert.equal((await inScene()).length, inBefore, "dry run builds nothing");
 const inD = await call("import_infra", { path: inDocker, liveStatus: true, every: 10, filters: { icons: false } });
 assert.ok(inD.liveStatus && !inD.liveStatus.error, `a live status source is added (${JSON.stringify(inD.liveStatus)})`);
 assert.equal((await call("list_data_sources")).sources[0].infra.source, "docker", "the status source reads the import's source");

@@ -2,7 +2,8 @@
 // live: each change is applied at once (App re-applies on RULES_EVENT). Rules: shared/rules.ts.
 import { useEffect, useMemo, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { RULE_OPS, type Condition, type Rule, type RuleOp } from "../../shared/rules";
+import { normalizeRuleStyle, RULE_OPS, RULE_STYLE_FIELDS, type Condition, type Rule, type RuleOp } from "../../shared/rules";
+import { BUILTIN_PRESETS } from "../../shared/styles";
 import { PROPERTY_FIELDS } from "../../shared/properties";
 import type { BadgeKind } from "../../shared/badges";
 import { getRules, RULES_EVENT, setRules } from "./drawingMeta";
@@ -127,6 +128,24 @@ export function RulesDialog({ api, onClose }: Props) {
                 <label title="Outline">
                   Outline <input type="color" className="md-rule-stroke" value={r.style?.strokeColor ?? "#1e1e1e"} onChange={(e) => update(i, { style: { ...r.style, strokeColor: e.target.value } })} />
                 </label>
+                <select
+                  className="md-rule-preset"
+                  value=""
+                  title="Take the colours and dash style of a built-in look"
+                  onChange={(e) => {
+                    const preset = BUILTIN_PRESETS.find((x) => x.id === e.target.value);
+                    if (!preset) return;
+                    const picked = Object.fromEntries(RULE_STYLE_FIELDS.filter((k) => k in preset.style).map((k) => [k, preset.style[k as keyof typeof preset.style]]));
+                    update(i, { style: normalizeRuleStyle(picked) });
+                  }}
+                >
+                  <option value="">Look…</option>
+                  {BUILTIN_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.category}: {p.title}
+                    </option>
+                  ))}
+                </select>
                 <button type="button" className="md-rule-nostyle" onClick={() => update(i, { style: undefined })} title="This rule changes no colours">
                   No colours
                 </button>

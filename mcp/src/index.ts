@@ -498,6 +498,7 @@ tool(
     title: z.string().optional(),
     replace: z.union([z.string(), z.boolean()]).optional(),
     refresh: z.string().optional().describe("Diagram id: read its source again (same filters)"),
+    dryRun: z.boolean().optional().describe("true = only report what the import would add, remove and keep (counts, ids); nothing is built"),
     liveStatus: z.boolean().optional().describe("Also add a data source that reads this source again every `every` seconds and updates the nodes' properties (status, ip, ...) without a re-layout; pair with set_rules / badges for a live status view"),
     every: z.number().optional().describe("Seconds between live status reads (default 60, min 10)"),
     dropRemoved: z.boolean().optional(),

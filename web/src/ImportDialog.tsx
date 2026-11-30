@@ -148,6 +148,32 @@ function InfraImport({ onClose, onDone }: Props) {
   const server = source === "portainer" || source === "proxmox";
   const live = server || source === "docker" || source === "kubernetes";
   const canRun = !busy && (file !== null || (live && (!server || url.trim() !== "")));
+  const [preview, setPreview] = useState<string | null>(null);
+
+  const request = (dryRun: boolean) => ({
+    source,
+    ...(file ? { path: file } : {}),
+    ...(server ? { url: url.trim(), ...(token.trim() ? { token: token.trim() } : {}), insecure } : {}),
+    ...(source === "kubernetes" && context.trim() ? { context: context.trim() } : {}),
+    filters: { ...(onlyRunning ? { onlyRunning: true } : {}), ...(exclude.trim() ? { exclude: exclude.trim() } : {}), ...(namespace.trim() ? { namespace: namespace.trim() } : {}) },
+    ...(dryRun ? { dryRun: true } : {}),
+  });
+
+  // Counts of what the import would give, nothing built (item 13: "preview counts").
+  const showPreview = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await window.mydraw.importInfra(request(true));
+      const removed = (r.removed as string[] | undefined)?.length ?? 0;
+      const added = (r.added as string[] | undefined)?.length ?? 0;
+      setPreview(`${r.nodes} containers or resources, ${r.zones} zones, ${r.edges} arrows${removed ? `; ${removed} would be greyed out` : ""}${added ? `; ${added} new` : ""}`);
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ""));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const run = async () => {
     setBusy(true);
@@ -225,10 +251,14 @@ function InfraImport({ onClose, onDone }: Props) {
           <input type="checkbox" className="md-infra-live" checked={liveStatus} onChange={(e) => setLiveStatus(e.target.checked)} /> keep status live
         </label>
       </div>
+      {preview && <div className="md-infra-preview">Preview: {preview}</div>}
       {error && <div className="md-import-error">{error}</div>}
       <div className="md-modal-actions">
         <span style={{ flex: 1 }} />
         <button onClick={onClose}>Cancel</button>
+        <button className="md-infra-preview-btn" disabled={!canRun} onClick={() => void showPreview()}>
+          Preview
+        </button>
         <button className="primary md-infra-run" disabled={!canRun} onClick={() => void run()}>
           {busy ? "Importing…" : "Import"}
         </button>

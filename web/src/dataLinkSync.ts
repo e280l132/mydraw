@@ -21,6 +21,8 @@ export interface SourceStatus {
   rows: number;
   matched: number;
   unmatched: string[];
+  /** The shapes the rows matched, by their label's first line (for the dialog's preview). */
+  matches?: string[];
   columns: string[];
   at: number;
   abs?: string;
@@ -66,7 +68,9 @@ export function dataChanges(elements: readonly El[], source: DataSource, text: s
     if (JSON.stringify(data) !== JSON.stringify(el.customData ?? {})) changed.push(newElementWith(el, { customData: data } as never));
   }
   const columns = rows.length ? Object.keys(rows[0]) : [];
-  return { changed, status: { ok: true, rows: rows.length, matched: r.patches.size, unmatched: r.unmatched, columns } };
+  const names = new Map(dataNodes(elements).map((n) => [n.id, (n.label.split("\n")[0] || n.id).trim()]));
+  const matches = [...r.patches.keys()].map((id) => names.get(id) ?? id);
+  return { changed, status: { ok: true, rows: rows.length, matched: r.patches.size, unmatched: r.unmatched, matches, columns } };
 }
 
 export async function refreshSource(api: ExcalidrawImperativeAPI, source: DataSource): Promise<SourceStatus> {

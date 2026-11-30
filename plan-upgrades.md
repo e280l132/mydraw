@@ -19,10 +19,10 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | **Section A** | ✅ **complete** | items 1-7 |
 | 8 Element pipeline hook | ✅ done 2026-11-29 | CLAUDE.md "Element pipeline"; stages skip / opacity / wrap / after, hit filter patches, exports filtered; smoke "Element pipeline" |
 | 9 Label placeholders | ✅ done 2026-11-29 | CLAUDE.md "Data-driven diagrams"; smoke "Label placeholders" |
-| 10 Conditional formatting | ✅ done 2026-11-29 | rules in the file's "mydrawData" key; smoke "Conditional formatting + data badges" |
-| 11 Data badges | ✅ done 2026-11-29 | pipeline `after` stage; icon badges from stencils (glyph fallback) |
-| 12 Live data linking | ✅ done 2026-11-29 | files watched, URLs polled, ⚠ on the tab when a source fails, source column in the inventory; smoke "Live data" |
-| 13 Infrastructure import | ✅ done 2026-11-29 | compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; re-import keeps positions; live status as a data source; smoke "Infrastructure import" |
+| 10 Conditional formatting | ✅ done 2026-11-29 | rules in the file's "mydrawData" key; look presets in the rule editor; smoke "Conditional formatting + data badges" |
+| 11 Data badges | ✅ done 2026-11-29 | pipeline `after` stage; icon badges from stencils (glyph fallback); position picker in Properties |
+| 12 Live data linking | ✅ done 2026-11-29 | files watched, URLs polled, ⚠ on the tab when a source fails, source column in the inventory, matched shapes listed in the dialog; smoke "Live data" |
+| 13 Infrastructure import | ✅ done 2026-11-29 | compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; re-import keeps positions; live status as a data source, preview counts before importing; new nodes placed in their zone by the layout (not a separate placement rule); smoke "Infrastructure import" |
 | 14 Diagram-as-code pane | ✅ done 2026-11-29 | YAML / Mermaid pane in CodeMirror 6, D2 + Structurizr import; smoke "Diagram as code" |
 | **Section B** | ✅ **complete** | items 8-14 |
 | 15 Show what Claude is changing | next | start of section C |

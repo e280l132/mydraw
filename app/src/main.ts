@@ -554,7 +554,7 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
       if (typeof r.path !== "string" || !path.isAbsolute(r.path)) throw new Error("invalid path");
       await permitInfraFile(path.resolve(r.path));
     }
-    const allowed = ["source", "path", "text", "url", "token", "insecure", "context", "filters", "title", "replace", "refresh", "dropRemoved", "drawing", "liveStatus", "every"];
+    const allowed = ["source", "path", "text", "url", "token", "insecure", "context", "filters", "title", "replace", "refresh", "dropRemoved", "drawing", "liveStatus", "every", "dryRun"];
     const params = Object.fromEntries(Object.entries(r).filter(([k]) => allowed.includes(k)));
     return handler("import_infra", { ...params, zoom: true });
   });
