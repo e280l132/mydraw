@@ -5238,6 +5238,15 @@ const listed = await call("list_fonts");
 for (const name of ["Caveat", "Permanent Marker", "Inter Bold", "Merriweather", "JetBrains Mono", "Excalifont"]) {
   assert.ok(listed.fonts.some((f) => f.name === name), `list_fonts has ${name}`);
 }
+// Excalidraw's own fonts must load from the app, not the CSP-blocked CDN: EXCALIDRAW_ASSET_PATH has
+// to be set before Excalidraw's chunks evaluate (web/public/asset-path.js), or every face errors.
+await call("new_drawing", { title: "Excalifont" });
+await call("add_elements", { elements: [{ type: "text", x: 300, y: 320, text: "hand written", fontFamily: "Excalifont" }] });
+const ownFaces = await page.evaluate(async () => {
+  await document.fonts.load("20px Excalifont", "hand written").catch(() => {});
+  return [...document.fonts].filter((f) => /^"?Excalifont"?$/.test(f.family)).map((f) => f.status);
+});
+assert.ok(ownFaces.includes("loaded") && !ownFaces.includes("error"), `Excalifont loads from the app (${ownFaces.join(", ")})`);
 await call("new_drawing", { title: "Fonts" });
 await call("add_elements", {
   elements: [

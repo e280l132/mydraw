@@ -135,6 +135,7 @@ renders in a fallback font, and saved files keep the fonts they carry.
 | Excalidraw's `CommandPalette` isn't public; its own palette is never rendered | `CommandPalette.tsx` | by hand: ⌘K / ⇧⌘P open ours |
 | `UIOptions.canvasActions` keys (`loadScene`, `saveToActiveFile`, `export`, `saveAsImage`, `toggleTheme`) | `App.tsx` `UI_OPTIONS` | typecheck |
 | Fonts are copied from the package into `web/public/fonts`; the CDN fallback is blocked by CSP (console `font-src` errors are expected) | `scripts/build-app.mjs` | by hand: text renders in all fonts |
+| `ExcalidrawFontFace.createUrls` reads `window.EXCALIDRAW_ASSET_PATH` when Excalidraw's built-in fonts are registered, during module evaluation. It is set by the classic script `web/public/asset-path.js`, loaded in `web/index.html` before the module entry (an assignment in the entry chunk runs after its imports: too late, and every built-in face then points only at the blocked CDN) | `web/public/asset-path.js`, `web/index.html` | smoke ("Fonts": Excalifont faces loaded, none in error) |
 | `process.env.IS_PREACT` must be defined as `"false"` | `vite.config.ts` | build |
 | `serializeAsJSON` / `loadFromBlob` / `exportToCanvas` / `exportToSvg` / `exportToBlob` signatures and the saved `appState` keys | `web/src/scene.ts`, `exportImage.ts` | typecheck + smoke |
 | Saved files get Excalidraw's default grid state, not the app's (`FILE_GRID_STATE`) | `web/src/scene.ts` | smoke |

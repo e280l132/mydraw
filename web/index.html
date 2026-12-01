@@ -8,6 +8,8 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Before the module entry: Excalidraw reads EXCALIDRAW_ASSET_PATH while its chunks evaluate. -->
+    <script src="/asset-path.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

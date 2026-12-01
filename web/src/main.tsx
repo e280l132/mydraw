@@ -1,4 +1,5 @@
-import "./assetPath";
+// EXCALIDRAW_ASSET_PATH is set by web/public/asset-path.js, a classic script that runs before this
+// module graph (an import here would run after Excalidraw's chunks have read it).
 // Installs the text outline draw hooks the patched Excalidraw renderers call (before any render).
 import "./textOutline";
 // Installs the element pipeline the patched renderElement / renderElementToSvg and hit tests call.
