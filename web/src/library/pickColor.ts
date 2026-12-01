@@ -11,8 +11,8 @@ import { visibleElements } from "../elementPipeline";
 const LINEAR = new Set(["arrow", "line", "freedraw"]);
 
 /**
- * Topmost element under a scene point. Bound text resolves to its container; lines/arrows only if
- * nothing else is hit. With `labels` (the eyedropper) the text itself is returned when the point is
+ * Topmost element under a scene point. Bound text resolves to its container; a line/arrow counts
+ * when the point is near its path (then it wins over shapes below it), else only if nothing else is hit. With `labels` (the eyedropper) the text itself is returned when the point is
  * on a label, so its own color can be read (a label's color often differs from its shape's).
  */
 export function elementAt(api: ExcalidrawImperativeAPI, x: number, y: number, opts: { labels?: boolean; area?: boolean } = {}): ExcalidrawElement | null {
@@ -30,7 +30,12 @@ export function elementAt(api: ExcalidrawImperativeAPI, x: number, y: number, op
     if (el.type === "frame" || el.type === "magicframe" || el.type === "selection") continue;
     if (LINEAR.has(el.type)) {
       // Half the stroke is drawn on each side of the path: a thick arrow is wider than 4 units.
-      if (!linear && inside(el, Math.max(4, el.strokeWidth / 2 + tol))) linear = el;
+      const slack = Math.max(4, el.strokeWidth / 2 + tol);
+      if (!inside(el, slack)) continue;
+      // On its path: the line is on top of whatever is below it (a filled box it sits on).
+      if (nearPath(el, x, y, slack)) return el;
+      // Only inside its box: a fallback when nothing else is hit.
+      if (!linear) linear = el;
       continue;
     }
     // A thick stroke is drawn half outside the box; sketchy lines wobble a little more.
@@ -43,6 +48,25 @@ export function elementAt(api: ExcalidrawImperativeAPI, x: number, y: number, op
     return el;
   }
   return linear;
+}
+
+/** Is (x, y) within `tol` of the polyline through the element's points? (Rotation and curves ignored.) */
+function nearPath(el: ExcalidrawElement, x: number, y: number, tol: number): boolean {
+  const pts = (el as ExcalidrawElement & { points?: readonly (readonly [number, number])[] }).points;
+  if (!pts?.length) return false;
+  const px = x - el.x;
+  const py = y - el.y;
+  if (pts.length === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]) <= tol;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1];
+    const [bx, by] = pts[i];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+    if (Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) <= tol) return true;
+  }
+  return false;
 }
 
 function isHollowShape(el: ExcalidrawElement): boolean {
