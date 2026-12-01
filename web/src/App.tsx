@@ -104,6 +104,7 @@ import type { DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
 import { followZones, type Positions } from "./zoneFollow";
+import { pinDragStats, setPinDragScenes } from "./pinDrag";
 import { isOverZoneTitle, relockZones, zoneTitleClick } from "./zoneEdit";
 import { ShadowSection } from "./ShadowSection";
 import { JumpSection } from "./JumpSection";
@@ -461,6 +462,8 @@ export function App() {
     [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen, codeOpen, activeId, jumpsTick],
   );
   const dataLinks = useRef(new Map<string, () => void>());
+  // Pinned units stay put when dragged or nudged (web/src/pinDrag.ts looks the drawing up here).
+  useEffect(() => setPinDragScenes(() => apis.current.values()), []);
   const baselines = useRef(new Map<string, string>());
   const timers = useRef(new Map<string, { autosave?: number; recovery?: number }>());
   const saveChains = useRef(new Map<string, Promise<boolean>>());
@@ -2104,6 +2107,7 @@ export function App() {
       api: () => api(),
       /** Static-canvas hook status of the active tab: grid, snapping, dark theme (web/src/useCanvasHook.ts). */
       canvasStatus: () => canvasStatusByTab.get(activeRef.current)?.() ?? null,
+      pinDragStats,
       /** Counters of the exact-colour image patches (web/src/darkImages.ts). */
       darkImageStats: () => darkImageStats(),
       /** Element pipeline (web/src/elementPipeline.ts): a test skip stage for `ids` (null removes it). */

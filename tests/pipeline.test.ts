@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JS module without types
-import { patchHitTest, patchMarqueeFilter, patchPanelPin, patchRenderers, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
+import { patchHitTest, patchMarqueeFilter, patchPanelPin, patchPinDrag, patchPinNudge, patchRenderers, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
 import { hiddenSelected, idSetStage, isSkipped, opacityFactor, orderStages, visibleOf, withLabels, withoutStage, withStage, type PipelineEl, type StageBase } from "../shared/pipeline";
 
 const el = (id: string, extra: Partial<PipelineEl> = {}): PipelineEl => ({ id, type: "rectangle", ...extra });
@@ -108,5 +108,32 @@ describe("Excalidraw hit filter patches", () => {
   it("returns null when the anchors are missing", () => {
     expect(patchHitTest("x")).toBeNull();
     expect(patchMarqueeFilter("x")).toBeNull();
+  });
+});
+
+describe("Excalidraw pinned-drag patches", () => {
+  const dist = path.join(__dirname, "../node_modules/@excalidraw/excalidraw/dist");
+  for (const [name, file] of [
+    ["dev", "dev/chunk-4FTI6OG3.js"],
+    ["prod", "prod/chunk-K2UTITRG.js"],
+  ] as const) {
+    it(`filters dragSelectedElements in the ${name} chunk`, () => {
+      const code = readFileSync(path.join(dist, file), "utf8");
+      const out: string | null = patchPinDrag(code);
+      expect(out).not.toBeNull();
+      expect(out!.match(/(\w+)=globalThis\.__mydrawDragFilter\?\.\(\1\)\?\?\1;if\(!\1\.length\)return;\s*if\s*\(\s*\1\.length\s*===\s*1/g)).toHaveLength(1);
+    });
+  }
+  for (const name of ["dev", "prod"] as const) {
+    it(`filters the arrow-key nudge in the ${name} index (after the hit patch)`, () => {
+      const code = patchHitTest(readFileSync(path.join(dist, name, "index.js"), "utf8"));
+      const out: string | null = patchPinNudge(code);
+      expect(out).not.toBeNull();
+      expect(out!.match(/(\w+)=globalThis\.__mydrawDragFilter\?\.\(\1\)\?\?\1;\s*(?:let|const)\s+\w+\s*=\s*this\.getEffectiveGridSize\(\)/g)).toHaveLength(1);
+    });
+  }
+  it("returns null when the anchors are missing", () => {
+    expect(patchPinDrag("x")).toBeNull();
+    expect(patchPinNudge("x")).toBeNull();
   });
 });

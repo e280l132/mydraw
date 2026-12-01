@@ -164,6 +164,38 @@ export function patchFillPattern(code) {
   return code.slice(0, m[0].index) + text + code.slice(m[0].index + m[0][0].length);
 }
 
+// ---------- pinned units stay put ----------
+// Pinned units (web/src/pinDrag.ts) must not move when dragged or nudged by hand. Two spots pass the
+// elements about to move through `globalThis.__mydrawDragFilter(els)` (returns the ones that may move):
+// - chunk `dragSelectedElements(pointerDownState, _selectedElements, ...)`: first statement.
+// - index.js keydown arrow-key nudge: after the elbow arrows are dropped from `selectedElements`.
+// See EXCALIDRAW-UPGRADE.md ("Pinned units").
+// dev:  var dragSelectedElements = (pointerDownState, _selectedElements, offset, scene, snapOffset, gridSize) => {\n  if (_selectedElements.length === 1 && isElbowArrow(_selectedElements[0]) && (_selectedElements[0].startBinding
+// prod: N9=(e,t,n,r,o,i)=>{if(t.length===1&&X(t[0])&&(t[0].startBinding
+const DRAG = /=\s*\((\w+),\s*(\w+),\s*(\w+),\s*(\w+),\s*(\w+),\s*(\w+)\)\s*=>\s*\{(?=\s*if\s*\(\s*\2\.length\s*===\s*1\s*&&\s*\w+\(\2\[0\]\)\s*&&\s*\(\2\[0\]\.startBinding)/g;
+// dev:  selectedElements = selectedElements.filter(\n (el) => !arrowIdsToRemove.has(el.id)\n );\n const step = this.getEffectiveGridSize()
+// prod: a=a.filter(p=>!s.has(p.id));let c=this.getEffectiveGridSize()
+const NUDGE = /(\w+)\s*=\s*\1\.filter\(\s*\(?(\w+)\)?\s*=>\s*!\w+\.has\(\2\.id\)\s*\)[;,](?=\s*(?:let|const)\s+\w+\s*=\s*this\.getEffectiveGridSize\(\))/g;
+
+const dragFilter = (v) => `${v}=globalThis.__mydrawDragFilter?.(${v})??${v};`;
+
+/** Chunk: returns the patched source, or null unless `dragSelectedElements` is found exactly once. */
+export function patchPinDrag(code) {
+  const m = [...code.matchAll(DRAG)];
+  if (m.length !== 1) return null;
+  const v = m[0][2];
+  const at = m[0].index + m[0][0].length;
+  return `${code.slice(0, at)}${dragFilter(v)}if(!${v}.length)return;${code.slice(at)}`;
+}
+
+/** index.js: returns the patched source, or null unless the arrow-key nudge is found exactly once. */
+export function patchPinNudge(code) {
+  const m = [...code.matchAll(NUDGE)];
+  if (m.length !== 1) return null;
+  const at = m[0].index + m[0][0].length;
+  return `${code.slice(0, at)}${dragFilter(m[0][1])}${code.slice(at)}`;
+}
+
 /**
  * Vite plugin: patches the chunk Excalidraw's index imports and the index itself (build, dev and the dev
  * pre-bundle).
@@ -173,9 +205,13 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
   const isChunk = (id) => chunkPaths.includes(clean(id)) || indexPaths.includes(clean(id));
   const patch = (code, id) => (indexPaths.includes(clean(id)) ? patchIndex(code, id) : patchChunk(code, id));
   const patchIndex = (code, id) => {
-    const out = patchHitTest(code);
-    if (out === null) {
+    const hit = patchHitTest(code);
+    if (hit === null) {
       throw new Error(`mydraw: Excalidraw's getElementsAtPosition hit filter not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Element pipeline").`);
+    }
+    const out = patchPinNudge(hit);
+    if (out === null) {
+      throw new Error(`mydraw: Excalidraw's arrow-key nudge not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pinned units").`);
     }
     return out;
   };
@@ -200,9 +236,13 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
     if (dashed === null) {
       throw new Error(`mydraw: Excalidraw's strokeLineDash option not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Dash patterns").`);
     }
-    const out = patchFillPattern(dashed);
-    if (out === null) {
+    const patterned = patchFillPattern(dashed);
+    if (patterned === null) {
       throw new Error(`mydraw: Excalidraw's fillWeight / hachureGap options not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Fill pattern").`);
+    }
+    const out = patchPinDrag(patterned);
+    if (out === null) {
+      throw new Error(`mydraw: Excalidraw's dragSelectedElements not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pinned units").`);
     }
     return out;
   };

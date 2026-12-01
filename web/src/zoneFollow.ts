@@ -4,11 +4,20 @@
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import { badgeFixes } from "../../shared/stepBadges";
 import { endLabelFixes, endLabelRef } from "../../shared/endLabels";
+import { anyPinned, isPinned } from "../../shared/pin";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { applyUpdates, isZone, withGroupsAndLabels } from "./agent/sceneOps";
 
 export type Positions = Map<string, { x: number; y: number; w: number; h: number }>;
+
+/** The element belongs to a pinned unit (its outermost group, or its container for a label). */
+function pinnedUnit(m: ExcalidrawElement, live: readonly ExcalidrawElement[]): boolean {
+  const container = (m as ExcalidrawElement & { containerId?: string | null }).containerId;
+  const owner = (m.type === "text" && container && live.find((e) => e.id === container)) || m;
+  const g = owner.groupIds.at(-1);
+  return g ? anyPinned(live.filter((e) => e.groupIds.includes(g))) : isPinned(owner);
+}
 
 export function snapshot(elements: readonly ExcalidrawElement[]): Positions {
   const out: Positions = new Map();
@@ -50,6 +59,7 @@ export function followZones(
     }
     for (const m of withGroupsAndLabels([z.id], live)) {
       if (m.id === z.id || claimed.has(m.id)) continue;
+      if (pinnedUnit(m, live)) continue; // pinned units stay put (web/src/pinDrag.ts)
       if (m.type === "text" && (m as ExcalidrawElement & { containerId?: string | null }).containerId) continue; // follows its container
       const q = prev.get(m.id);
       if (!q || Math.abs(m.x - q.x) > 0.01 || Math.abs(m.y - q.y) > 0.01) continue; // already moved with the zone

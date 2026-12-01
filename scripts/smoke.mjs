@@ -1289,6 +1289,29 @@ brScene = (await call("get_scene")).elements;
 assert.equal(brScene.find((e) => e.id === "br3").strokeColor, "#c2255c", "copy_look copies the stroke");
 assert.equal(brScene.find((e) => e.id === "br3").gradient, undefined, "copy_look stroke only: no fill");
 await call("delete_elements", { ids: ["br1", "br2", "br3", "br4"] });
+// A line drawn on a filled box: the brush paints the line, not the box under it.
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "brBg", x: 2560, y: 2200, width: 400, height: 300, backgroundColor: "#fff3bf", fillStyle: "solid" },
+    { type: "arrow", id: "brArr", x: 2600, y: 2260, points: [[0, 0], [200, 0]], strokeColor: "#1971c2", strokeWidth: 4 },
+    { type: "line", id: "brLn", x: 2600, y: 2400, points: [[0, 0], [200, 0]] },
+  ],
+});
+await call("select", { ids: ["brArr"] });
+await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
+await page.keyboard.press("Alt+Meta+C");
+await page.waitForSelector(".md-brush-hud");
+await page.click('.md-brush-chip[data-brush-part="stroke"]');
+const brLnAt = await toPage(2700, 2401);
+await page.mouse.move(brLnAt.x, brLnAt.y, { steps: 3 });
+await page.mouse.down();
+await page.mouse.up();
+await page.mouse.move(awayAt.x, awayAt.y, { steps: 3 });
+await waitFor(async () => (await call("get_scene")).elements.find((e) => e.id === "brLn").strokeColor === "#1971c2", "the brush paints a line lying on a filled box");
+assert.notEqual((await call("get_scene")).elements.find((e) => e.id === "brBg").strokeColor, "#1971c2", "...not the box under it");
+await page.click('.md-brush-chip[data-brush-part="stroke"]');
+await page.click(".md-brush-done");
+await call("delete_elements", { ids: ["brBg", "brArr", "brLn"] });
 // Agent: hatch line width / spacing apart from the stroke (fillPattern), kept on a stroke change, copied by copy_look.
 await call("add_elements", {
   elements: [
@@ -4138,6 +4161,25 @@ await waitFor(async () => (await page.locator(".context-menu .md-ctx-pin").count
 await page.locator(".context-menu .md-ctx-pin").click();
 await waitFor(() => pinOf("pn2"), "context menu pinned pn2");
 const pnBox = (id) => t((x, i) => { const e = x.api().getSceneElements().find((el) => el.id === i); return [Math.round(e.x), Math.round(e.y)]; }, id);
+// Dragging a pinned shape by hand does not move it; arrow-key nudges skip it while the rest moves.
+const pnBefore = await pnBox("pn2");
+const heldBefore = (await t((x) => x.pinDragStats())).held;
+await page.mouse.move(pnAt.x, pnAt.y);
+await page.mouse.down();
+await page.mouse.move(pnAt.x + 80, pnAt.y + 40, { steps: 8 });
+await page.mouse.move(pnAt.x + 160, pnAt.y + 80, { steps: 8 });
+await page.mouse.up();
+await sleep(200);
+assert.deepEqual(await pnBox("pn2"), pnBefore, "dragging a pinned shape leaves it in place");
+assert.ok((await t((x) => x.pinDragStats())).held > heldBefore, "the drag filter held the pinned shape back");
+const pn1Before = await pnBox("pn1");
+await call("select", { ids: ["pn1", "pn2"] });
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+await page.keyboard.press("ArrowRight");
+await sleep(200);
+assert.deepEqual(await pnBox("pn2"), pnBefore, "an arrow-key nudge skips the pinned shape");
+assert.ok((await pnBox("pn1"))[0] > pn1Before[0], "...and moves the unpinned one");
+await call("select", { ids: [] });
 const pinnedAt = await pnBox("pn2");
 const othersAt = await Promise.all(["pn1", "pn3", "pn4", "pn5"].map(pnBox));
 // Re-layout (MCP auto_layout, the same code as the menu command) moves the rest, never the pinned one.
