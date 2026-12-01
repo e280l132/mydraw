@@ -5,6 +5,8 @@ import "./textOutline";
 import "./elementPipeline";
 // Registers shadows (and gradients) as the pipeline's outermost wrap stage.
 import "./shadowRender";
+// Registers line jumps at crossings (shared/lineJumps.ts) as a wrap stage inside the shadow.
+import "./jumpRender";
 // Registers data badges (shared/badges.ts) as an `after` stage of the pipeline.
 import "./badgeRender";
 // Installs the dash-pattern hook (extra stroke styles) Excalidraw's patched generator options call.

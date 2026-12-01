@@ -40,6 +40,14 @@ export function nativeOrder(present: readonly string[]): string[] {
     out.splice(sh, 1);
     out.splice(out.indexOf("edges") + 1, 0, "shadow");
   }
+  // Line jumps (our section) belong with the arrow rows: after Arrowheads, else after the stroke rows and Shadow.
+  const jp = out.indexOf("jump");
+  if (jp >= 0) {
+    out.splice(jp, 1);
+    const ah = out.indexOf("arrowheads");
+    const after = ah >= 0 ? ah : Math.max(out.indexOf("shadow"), out.indexOf("edges"));
+    out.splice(after >= 0 ? after + 1 : out.length, 0, "jump");
+  }
   // Layout (our section) belongs with arranging: just above Align (which stays just above Edges);
   // without Align, after the stroke rows and Shadow.
   const lay = out.indexOf("layout");

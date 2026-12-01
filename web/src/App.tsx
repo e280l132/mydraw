@@ -106,6 +106,7 @@ import { PropertiesSection } from "./PropertiesSection";
 import { followZones, type Positions } from "./zoneFollow";
 import { isOverZoneTitle, relockZones, zoneTitleClick } from "./zoneEdit";
 import { ShadowSection } from "./ShadowSection";
+import { JumpSection } from "./JumpSection";
 import { IconStyleSection } from "./IconStyleSection";
 import { newTracker, stampNewShadows, type NewShadowTracker } from "./shadowOps";
 import { newPatternTracker, pinPatterns, type PatternTracker } from "./fillPatternOps";
@@ -2311,7 +2312,7 @@ export function App() {
             onGridHealth={onGridHealth}
           />
         ))}
-        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
+        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><JumpSection key={`jump-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
         <FineTune api={apis.current.get(activeId)} tick={tuneTick} hosts={ftHosts} />
         <StyleMore api={apis.current.get(activeId)} tick={tuneTick} hosts={moreHosts} />
         <TextStyle api={apis.current.get(activeId)} tick={tuneTick} host={textStyleHost} onToast={showToast} />

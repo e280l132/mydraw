@@ -22,6 +22,8 @@ import { applyPresetTo, applyThemeTo, selectedIds } from "./uiActions";
 import { routeArrowsAround } from "./linkOps";
 import { ARRANGE_ACTIONS, runArrange } from "./arrange";
 import { applyShadow, shadowTargets, type ShadowChange } from "./shadowOps";
+import { applyJump, jumpTargets } from "./jumpOps";
+import { JUMP_SIZE_DEFAULT } from "../../shared/lineJumps";
 import { ICON_STYLE_PRESET_IDS, ICON_STYLE_PRESETS, ICON_STYLE_SETTINGS, lookOfSetting, newSketchSeed, presetSketch, type CaptionFontMode, type IconSketch, type IconStylePreset } from "../../shared/iconSketch";
 import { iconSketchOf, isSketchableIcon, restyleIcons, type IconPatchFor } from "./library/iconColor";
 import { restyleCaptions } from "./library/captionFont";
@@ -231,6 +233,19 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
     add("Shadow", "Remove shadow", shadowOn(() => null, "remove their shadow"), { keywords: "drop shadow none clear" });
     add("Shadow", "Stronger shadow", shadowOn((cur) => withAmount(cur ?? DEFAULT_SHADOW, shadowAmount(cur ?? DEFAULT_SHADOW) + 10), "make the shadow stronger"), { keywords: "shadow amount more bigger" });
     add("Shadow", "Weaker shadow", shadowOn((cur) => (cur ? withAmount(cur, shadowAmount(cur) - 10) : null), "make the shadow weaker"), { keywords: "shadow amount less smaller" });
+    // ----- line jumps (the Line jumps section of the style panel has the size) -----
+    for (const style of ["none", "arc", "gap"] as const) {
+      add(
+        "Line jumps",
+        `Line jumps: ${style}`,
+        () => {
+          const n = jumpTargets(api).length;
+          applyJump(api, (cur) => (style === "none" ? null : { style, size: cur?.size ?? JUMP_SIZE_DEFAULT }));
+          if (!n) c.toast(style === "none" ? "New arrows won't jump." : `New arrows and lines will ${style === "arc" ? "hop over" : "break at"} the ones below them.`);
+        },
+        { keywords: "line jump hop crossing crossover bridge arc gap arrows" },
+      );
+    }
     // ----- icon style (the Icon style section of the style panel has the full controls) -----
     const iconBase: IconSketch = { ...lookOfSetting(c.settings?.iconSketch), seed: 1 };
     const iconsDo = (patch: IconPatchFor, all: boolean, what: string) => async () => {

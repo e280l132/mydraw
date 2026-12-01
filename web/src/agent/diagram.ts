@@ -6,6 +6,7 @@ import { inferRole, isNodeRole, ROLE_STYLES, type RoleStyle } from "../../../sha
 import { DASH_KEY, dashPatch, isDashId, type StrokeStyleName } from "../../../shared/dash";
 import { canGradient, gradientPatch } from "../../../shared/gradient";
 import { patternOf, takesPattern, withPattern } from "../../../shared/fillPattern";
+import { withJump } from "../../../shared/lineJumps";
 import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
 import { END_LABEL_KEY, endLabelRef } from "../../../shared/endLabels";
 import type { ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
@@ -795,6 +796,9 @@ export async function buildDiagram(
       endArrowhead: L.endArrowhead,
       ...(e.label ? { label: { text: e.label, fontSize: look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: L.color } } : {}),
     };
+    // Line jump at crossings: the edge's own, else the diagram's (item 26).
+    const jump = e.jump !== undefined ? e.jump : spec.jump;
+    if (jump) sk.customData = withJump(sk.customData, jump);
     arrowEls.push(...connectorElements(sk, a, b, routing, given?.points, given?.label?.center));
     for (const id of [a.id, b.id]) boundTo.set(id, [...(boundTo.get(id) ?? []), { id: e.id!, type: "arrow" }]);
   }

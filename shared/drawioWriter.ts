@@ -9,6 +9,7 @@
 // - user customData (keys not starting with "mydraw") and links -> <object> attributes
 // - freedraw, embeds and iframes are skipped (reported in `warnings`)
 import { endLabelRef, endLabelsOf } from "./endLabels";
+import { jumpOf } from "./lineJumps";
 import { userData, type SceneEl } from "./sceneGraph";
 import { escapeXml } from "./xml";
 import { shadowKind, shadowOf } from "./shadow";
@@ -539,6 +540,8 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
         endFill: end.fill,
         startArrow: start.arrow,
         startFill: start.fill,
+        // Line jumps (item 26): draw.io's own jumpStyle / jumpSize.
+        ...(jumpOf(el) ? { jumpStyle: jumpOf(el)!.style, jumpSize: jumpOf(el)!.size } : {}),
         labelBackgroundColor: drawioColor(opts.background) ?? "#ffffff",
         ...fontOf(label),
         ...common(el),

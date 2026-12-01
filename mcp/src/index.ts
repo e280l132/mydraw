@@ -220,6 +220,7 @@ const server = new McpServer(
       "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
       "Impact and dependency questions (\"what breaks if the DB is down\", \"what depends on X\", \"how does A reach B\"): trace {from, direction down|up|both, depth?, kinds?} or trace {from, to} for the paths between two nodes; read-only, answers with node labels and depths; show: true highlights it in the app (clear_trace ends it).",
       "Network links and ER diagrams: put ports / interfaces / cardinality at the arrow ends with startLabel / endLabel (add_elements, connect, update_elements; build_diagram edge fromLabel / toLabel; CSV columns from_port / to_port); the middle label stays for the link itself (10G, VLAN 20). get_scene shows startLabel / endLabel on arrows.",
+      "Crossing arrows: jump: \"arc\" | \"gap\" (or {style, size 6-16}) on add_elements / connect / update_elements arrows and build_diagram edges (or diagram-wide `jump`) makes the upper arrow hop over (arc) or break at (gap) the arrows below it; use it when build_diagram's quality reports crossings you can't lay out away. get_scene shows `jump` on arrows.",
       "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
@@ -253,6 +254,12 @@ const iconStyle = z
 const ids = z.array(z.string()).describe("Element ids");
 const loose = z.record(z.string(), z.any());
 const badgeList = z.union([z.string(), z.array(z.union([z.string(), loose]))]);
+const jumpArg = z
+  .union([z.enum(["arc", "gap", "none"]), z.object({ style: z.enum(["arc", "gap", "none"]).optional(), size: z.number().min(6).max(16).optional() }), z.null()])
+  .optional()
+  .describe(
+    "Line jump where this arrow/line crosses arrows and lines BELOW it in the stacking order: arc (a small hop), gap (a break), none/null (off); {style, size} sets the hop width in px (6-16, default 8). Straight and elbow arrows only; curved ones skip it",
+  );
 const shadowArg = z
   .union([z.boolean(), z.enum(["soft", "drop", "lifted", "hard", "glow", "long", "inner", "elevated", "neon", "extrude", "float", "none"]), loose, z.null()])
   .optional()
@@ -386,7 +393,7 @@ tool(
 // reading
 tool(
   "get_scene",
-  "Describe a drawing's elements compactly: id, type, geometry, label/text, colors, arrow from/to ids, routing, groups, frame, zone, custom data. Labels inside shapes are folded into their shape. Generated parts show as one thing: type icon-node (icon: {image, stencil, color, style}), shape-node (shape, iconStyle), zone (label = title). Effects when set: shadow / labelShadow, gradient, fillPattern (hatch {weight, gap} when set apart from the stroke width), textOutline / labelOutline, strokeStyle by dash name, kind, subtitle (preset names when they match one). `full` returns raw Excalidraw JSON.",
+  "Describe a drawing's elements compactly: id, type, geometry, label/text, colors, arrow from/to ids, routing, groups, frame, zone, custom data. Labels inside shapes are folded into their shape. Generated parts show as one thing: type icon-node (icon: {image, stencil, color, style}), shape-node (shape, iconStyle), zone (label = title). Effects when set: shadow / labelShadow, gradient, fillPattern (hatch {weight, gap} when set apart from the stroke width), textOutline / labelOutline, strokeStyle by dash name, jump (arrows: arc / gap / {style, size}), kind, subtitle (preset names when they match one). `full` returns raw Excalidraw JSON.",
   { drawing, ids: ids.optional(), type: z.string().optional().describe("Only elements of this type"), full: z.boolean().optional() },
   call("get_scene"),
   { readOnlyHint: true },
@@ -420,7 +427,7 @@ tool(
     "Add elements from Excalidraw element skeletons (all added as one undo step). Each needs type, x, y; id optional (returned).",
     'Shapes: {type:"rectangle"|"ellipse"|"diamond", x, y, width, height, label:"text" or {text, fontSize}, strokeColor, backgroundColor, fillStyle:"solid"|"hachure"|"cross-hatch"|"zigzag"|"zigzag-line"|"dots"|"dashed", strokeWidth, strokeStyle:"solid"|"dashed"|"dotted"|"short-dash"|"long-dash"|"dash-dot"|"dash-dot-dot"|"fine-dot"|"sparse-dot", roundness:{type:3}|null}.',
     'Text: {type:"text", x, y, text, fontSize, fontFamily (a name from list_fonts, e.g. "Inter Bold" or "Caveat"), textAlign, textOutline:{color, width?} (outline around the letters)}; labels take fontFamily too. Any shape, text, line, arrow, freedraw or image takes shadow: true | "soft"|"drop"|"lifted"|"hard"|"glow"|"long"|"inner"|"elevated"|"neon"|"extrude"|"float" | {preset?, kind: drop|inner|layered|extrude|contact, color, opacity, blur, distance, angle, amount}. Rectangles, diamonds and ellipses take gradient: "sky"|"sunset"|"mint"|"grape"|"slate"|"peach"|"glow"|"spot" (preset) or {from, to (names or hex), kind: "linear"|"radial", angle (degrees, 90 = top to bottom)}. Rectangles, diamonds, ellipses and closed lines with a pattern fill (hachure, cross-hatch, ...) take fillPattern: {weight (line width 0.25-8 px), gap (spacing 2-48 px)}; otherwise the hatch follows strokeWidth (weight = strokeWidth/2, gap = strokeWidth*4). Frames: {type:"frame", x, y, width, height, name, children:[ids]}.',
-    'Arrows/lines: {type:"arrow"|"line", from:id, to:id, label, startLabel, endLabel, routing:"straight"|"elbow"|"curved"} draws a bound connector edge to edge (ids may be earlier in the same call or already in the drawing); or give x, y, points:[[0,0],[dx,dy],...] for a free line. startLabel / endLabel = small labels beside the arrow\'s ends ("eth0", "port 12", "1..*"), free texts that follow the arrow and go with it.',
+    'Arrows/lines: {type:"arrow"|"line", from:id, to:id, label, startLabel, endLabel, routing:"straight"|"elbow"|"curved"} draws a bound connector edge to edge (ids may be earlier in the same call or already in the drawing); or give x, y, points:[[0,0],[dx,dy],...] for a free line. startLabel / endLabel = small labels beside the arrow\'s ends ("eth0", "port 12", "1..*"), free texts that follow the arrow and go with it. jump: "arc" | "gap" | {style, size} = hop over / break at crossings with arrows below it.',
     "pinned: true on a shape, text, image or zone keeps it in place for auto_layout, tidy, align, distribute and snap.",
     "badges (data badges drawn on a shape or icon node from its properties, moving and exporting with it: a list of {kind dot|text|progress|icon, key (property shown) or value, position top-right|top-left|bottom-right|bottom-left|top|bottom, colorMap {value: color} for dots/pills (default: up/ok/running green, warn/degraded orange, down/error/stopped red), color, icon (glyph like \"⚠\"), stencil (an icon badge drawn from a stencil: id or \"Collection:query\", e.g. \"Dashboard Icons:grafana\"; the glyph shows until it loads)}; \"status\" = a status dot from the status property; null removes).",
     'Dimension lines: {type:"dimension", start:[x,y], end:[x,y]} = an arrow with bar ends labelled with its length in the drawing\'s units (set_scale); the label follows when it is moved.',
@@ -441,6 +448,7 @@ tool(
     endLabel: z.string().optional().describe("Small label beside the end (e.g. the target port, 1..*)"),
     routing: z.enum(["straight", "elbow", "curved"]).optional(),
     avoid: z.boolean().optional().describe("Route the arrow around the shapes in between"),
+    jump: jumpArg,
     type: z.enum(["arrow", "line"]).optional(),
     id: z.string().optional(),
     startArrowhead: z.enum(["arrow", "bar", "dot", "circle", "triangle", "diamond"]).nullable().optional(),
@@ -461,7 +469,7 @@ tool(
   "update_elements",
   [
     "Change elements: [{id, ...fields}]. Fields: x, y, dx, dy, width, height, angle, strokeColor, backgroundColor, fillStyle (solid|hachure|cross-hatch|zigzag|zigzag-line|dots|dashed), strokeWidth, strokeStyle (solid|dashed|dotted|short-dash|long-dash|dash-dot|dash-dot-dot|fine-dot|sparse-dot), roughness, opacity, roundness, text, fontSize, fontFamily, textAlign, link, locked, name (frames), startArrowhead, endArrowhead,",
-    "label (shape/arrow label text, icon-node caption or zone title; null removes it), startLabel / endLabel (arrows and lines: the small labels beside the start / end, e.g. ports; null removes), data (merged into custom properties, e.g. {ip, hostname}), routing (arrows: straight|elbow|curved), textOutline ({color, width?} = a colored outline around the letters, width 0.5-16 px, default 2, drawn at most fontSize/4; on a shape or arrow it outlines the label; null removes it),",
+    "label (shape/arrow label text, icon-node caption or zone title; null removes it), startLabel / endLabel (arrows and lines: the small labels beside the start / end, e.g. ports; null removes), data (merged into custom properties, e.g. {ip, hostname}), routing (arrows: straight|elbow|curved), jump (arrows and lines: arc | gap | none, or {style, size 6-16 px}: hop over / break at crossings with arrows below), textOutline ({color, width?} = a colored outline around the letters, width 0.5-16 px, default 2, drawn at most fontSize/4; on a shape or arrow it outlines the label; null removes it),",
     "shadow (true = soft, a preset soft|drop|lifted|hard|glow|long|inner|elevated|neon|extrude|float, or {preset?, kind drop|inner|layered|extrude|contact, color hex, opacity 0-1, blur 0-80, distance 0-80, angle degrees with 90 = down, amount 0-100}; null removes; on an icon node it goes under the icon), shadowLabel (true: the label or caption gets the same shadow; false removes it). gradient (rectangles/diamonds/ellipses: preset sky|sunset|mint|grape|slate|peach|glow|spot, or {from, to, kind linear|radial, angle}; null = flat fill). fillPattern (pattern fills: {weight?, gap?} px = hatch line width and spacing; null = follow the stroke width again; changing strokeWidth alone keeps the hatch as it was). iconStyle (icons, icon nodes and drawn shapes: original | pen | marker | pencil | crayon | ink | line-art | hatch | wobble, or {preset, roughness, fill, outline, weight, offset, hatchGap, hatchAngle, doubleStroke, texture, seed}; a new seed redraws the strokes). pinned (true/false: keep it in place for auto_layout, tidy, align, distribute and snap; on a label or icon image it pins the shape or node). badges (data badges drawn on a shape or icon node from its properties, moving and exporting with it: a list of {kind dot|text|progress|icon, key (property shown) or value, position top-right|top-left|bottom-right|bottom-left|top|bottom, colorMap {value: color} for dots/pills (default: up/ok/running green, warn/degraded orange, down/error/stopped red), color, icon (glyph like \"⚠\"), stencil (an icon badge drawn from a stencil: id or \"Collection:query\", e.g. \"Dashboard Icons:grafana\"; the glyph shows until it loads)}; \"status\" = a status dot from the status property; null removes).",
     "Moved or resized shapes keep their label centred and their arrows attached.",
   ].join(" "),
@@ -794,6 +802,7 @@ const edge = z.object({
   step: z.number().int().min(1).max(99).optional().describe("Step number in a request/data flow: a numbered badge on the arrow (describe the steps in the diagram's `steps`)"),
   fromLabel: z.string().optional().describe("Small label beside the arrow's start: the source port / interface (eth0, ge-0/0/1) or cardinality (1)"),
   toLabel: z.string().optional().describe("Small label beside the arrow's end: the target port / interface or cardinality (1..*)"),
+  jump: jumpArg,
 });
 const layoutOpts = {
   direction: z.enum(["right", "down", "left", "up"]).optional().describe("Flow direction, default right"),
@@ -863,6 +872,7 @@ tool(
     ...layoutOpts,
     iconSize: z.number().optional().describe("Icon size (longest side), default 64"),
     shadow: shadowArg.describe("Default shadow for every node (a node's own shadow wins); e.g. \"soft\" for a card look. Same values as node shadow"),
+    jump: jumpArg.describe("Default line jump for every arrow (an edge's own jump wins): arc or gap where arrows cross; good when quality.crossings stays above 0"),
     replace: z.union([z.string(), z.boolean()]).optional().describe("Rebuild an earlier diagram in its place (its `diagram` id, or true when the drawing has only one): the old elements go, the new ones take its spot, one undo step"),
     ...placeOpts,
   },

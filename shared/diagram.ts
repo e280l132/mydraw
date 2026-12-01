@@ -3,6 +3,7 @@
 // renderer turns a laid-out diagram into Excalidraw elements (web/src/agent/diagram.ts).
 import { normalizeIconSketch, type IconSketch } from "./iconSketch";
 import { resolveShadowInput, type Shadow } from "./shadow";
+import { resolveJumpInput, type Jump } from "./lineJumps";
 import { STROKE_STYLE_NAMES, type StrokeStyleName } from "./dash";
 import { resolveGradientInput, type Gradient } from "./gradient";
 import { defaultPattern, resolvePatternInput, type FillPattern } from "./fillPattern";
@@ -123,6 +124,8 @@ export interface DiagramEdge {
   /** Small labels beside the arrow's start / end (ports, interfaces, cardinality): item 25. */
   fromLabel?: string;
   toLabel?: string;
+  /** Line jump where it crosses arrows drawn before it (item 26); null = none even with a diagram-wide jump. */
+  jump?: Jump | null;
 }
 
 export interface DiagramView {
@@ -176,6 +179,8 @@ export interface DiagramSpec {
   look?: LookName;
   /** Default shadow for every node (a node's own `shadow` wins). */
   shadow?: Shadow | null;
+  /** Default line jump for every arrow (an edge's own `jump` wins): "arc", "gap" or {style, size}. */
+  jump?: Jump | null;
   /** Style per edge kind, so every arrow of a kind looks the same; kinds without one get a colour of their own. */
   kinds?: Record<string, KindStyle>;
 }
@@ -264,6 +269,15 @@ function patternIn(v: unknown, what: string): Partial<FillPattern> | undefined {
 function fillIn(v: unknown, what: string): FillStyleId {
   try {
     return requireFillStyle(v);
+  } catch (e) {
+    throw new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+function jumpIn(v: unknown, what: string): Jump | null | undefined {
+  if (v === undefined) return undefined;
+  try {
+    return resolveJumpInput(v);
   } catch (e) {
     throw new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -415,6 +429,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       tail: oneOf(e.tail, ARROWHEADS, `edge ${id} tail`),
       fromLabel: str(e.fromLabel ?? e.startLabel, `edge ${id} fromLabel`),
       toLabel: str(e.toLabel ?? e.endLabel, `edge ${id} toLabel`),
+      jump: jumpIn(e.jump, `edge ${id} jump`),
     };
   });
   const grid = gridOf(r.grid, zones, claim);
@@ -472,6 +487,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     steps: stepsOf(r.steps),
     look: oneOf(r.look, LOOKS_LIST, "look"),
     shadow: shadowIn(r.shadow, "shadow"),
+    jump: jumpIn(r.jump, "jump"),
     kinds: kindsOf(r.kinds),
   };
 }

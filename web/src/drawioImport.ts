@@ -234,6 +234,8 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
       // Labels at the ends (item 25): edge labels the file has near its source / target.
       startLabel: e.startLabel,
       endLabel: e.endLabel,
+      // Line jumps (item 26).
+      ...(e.jump ? { jump: e.jump } : {}),
     };
     if (e.from && e.to && bindable.has(e.from) && bindable.has(e.to) && e.from !== e.to) {
       skeletons.push({ ...style, type: e.line ? "line" : "arrow", from: ids(e.from), to: ids(e.to), routing: e.routing === "curved" && e.line ? "straight" : e.routing });

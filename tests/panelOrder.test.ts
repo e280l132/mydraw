@@ -22,6 +22,9 @@ describe("panel section order", () => {
     expect(nativeOrder(["colors", "shadow", "fill", "stroke-width", "edges", "opacity"])).toEqual(["colors", "fill", "stroke-width", "edges", "shadow", "opacity"]);
     expect(nativeOrder(["colors", "shadow", "edges", "opacity", "align"])).toEqual(["colors", "align", "edges", "shadow", "opacity"]);
     expect(nativeOrder(["colors", "shadow", "font-size"])).toEqual(["colors", "shadow", "font-size"]);
+    // Line jumps go after Arrowheads, else after Shadow / Edges.
+    expect(nativeOrder(["colors", "shadow", "jump", "edges", "arrowheads", "opacity"])).toEqual(["colors", "edges", "shadow", "arrowheads", "jump", "opacity"]);
+    expect(nativeOrder(["colors", "jump", "edges", "opacity"])).toEqual(["colors", "edges", "jump", "opacity"]);
   });
 
   it("native order puts Layout just above Align (or after the stroke rows and Shadow without Align)", () => {

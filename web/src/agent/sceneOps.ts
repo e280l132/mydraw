@@ -5,6 +5,7 @@ import { badgesOf, BADGES_KEY, normalizeBadges } from "../../../shared/badges";
 import { iconSketchPreset, storedIconSketch, type IconSketch } from "../../../shared/iconSketch";
 import { requireFillStyle } from "../../../shared/fills";
 import { dashPatch, isDashId, requireStrokeStyle, strokeStyleName } from "../../../shared/dash";
+import { describeJump, jumpOf, resolveJumpInput, withJump } from "../../../shared/lineJumps";
 import { canGradient, gradientOf, gradientPatch, gradientPresetOf, resolveGradientInput } from "../../../shared/gradient";
 import { defaultPattern, patternOf, pinPatternPatch, resolvePatternInput, storedPattern, takesPattern, withPattern } from "../../../shared/fillPattern";
 import { fontIdByName } from "../fontRegistry";
@@ -186,6 +187,8 @@ export function describe(el: El, map: ElMap): Loose {
   const labelShadow = label ? describeShadow(shadowOf(label)) : undefined;
   if (labelShadow) o.labelShadow = labelShadow;
   if (isLinear(el)) {
+    const jump = describeJump(jumpOf(el));
+    if (jump) o.jump = jump;
     const ends = endLabelsOf(el.id, [...map.values()] as never);
     if (ends.start) o.startLabel = ends.start.text;
     if (ends.end) o.endLabel = ends.end.text;
@@ -399,6 +402,12 @@ function withDefaults(sk: Loose, st: AppState): Loose {
     delete out.fillPattern;
     const sw = typeof out.strokeWidth === "number" ? out.strokeWidth : 2;
     out.customData = withPattern(out.customData as Loose | undefined, resolvePatternInput(sk.fillPattern, defaultPattern(sw)));
+  }
+  if (sk.jump !== undefined) {
+    // Line jumps at crossings (shared/lineJumps.ts).
+    if (sk.type !== "arrow" && sk.type !== "line") throw new Error(`jump applies to arrows and lines, not ${String(sk.type)}`);
+    delete out.jump;
+    out.customData = withJump(out.customData as Loose | undefined, resolveJumpInput(sk.jump));
   }
   if (sk.strokeStyle !== undefined) {
     // Extra dash styles (shared/dash.ts): strokeStyle keeps the dashed/dotted fallback, the pattern goes in customData.
@@ -1027,7 +1036,7 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     ids.push(id);
     const patch: Loose = {};
     for (const [k, v] of Object.entries(u)) {
-      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned" || k === "badges" || k === "startLabel" || k === "endLabel") continue;
+      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned" || k === "badges" || k === "startLabel" || k === "endLabel" || k === "jump") continue;
       if (!UPDATABLE.has(k)) throw new Error(`"${k}" can't be updated here (use raw_update for other fields)`);
       patch[k] =
         (k === "strokeColor" || k === "backgroundColor") && typeof v === "string"
@@ -1064,6 +1073,11 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     if (u.strokeStyle !== undefined) {
       const name = requireStrokeStyle(u.strokeStyle);
       Object.assign(patch, dashPatch((patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined), isDashId(name) ? name : null, isDashId(name) ? "dashed" : name));
+    }
+    if (u.jump !== undefined) {
+      if (!isLinear(el)) throw new Error(`"${id}" is a ${el.type}; jump applies to arrows and lines`);
+      const data = (patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined);
+      patch.customData = withJump(data, resolveJumpInput(u.jump, jumpOf(el)));
     }
     if (u.pinned !== undefined) {
       // Pinned (shared/pin.ts) goes on the unit's main element: a label or icon image counts as its shape/node.

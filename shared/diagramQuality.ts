@@ -189,6 +189,27 @@ export function runsCross(p: Seg, q: Seg): boolean {
   return x > Math.min(h.a.x, h.b.x) + e && x < Math.max(h.a.x, h.b.x) - e && y > Math.min(v.a.y, v.b.y) + e && y < Math.max(v.a.y, v.b.y) - e;
 }
 
+/**
+ * Where two segments of any direction cross properly (both interiors, `e` px clear of each end), or
+ * null (parallel, touching at an end, apart). Line jumps (shared/lineJumps.ts) use it.
+ */
+export function segmentCrossing(p: Seg, q: Seg, e = 0.5): Point | null {
+  const rx = p.b.x - p.a.x;
+  const ry = p.b.y - p.a.y;
+  const sx = q.b.x - q.a.x;
+  const sy = q.b.y - q.a.y;
+  const den = rx * sy - ry * sx;
+  const lp = Math.hypot(rx, ry);
+  const lq = Math.hypot(sx, sy);
+  if (lp < 1e-9 || lq < 1e-9 || Math.abs(den) < 1e-9 * lp * lq) return null;
+  const qpx = q.a.x - p.a.x;
+  const qpy = q.a.y - p.a.y;
+  const t = (qpx * sy - qpy * sx) / den;
+  const u = (qpx * ry - qpy * rx) / den;
+  if (t * lp <= e || t * lp >= lp - e || u * lq <= e || u * lq >= lq - e) return null;
+  return { x: p.a.x + rx * t, y: p.a.y + ry * t };
+}
+
 /** Where a route's label is drawn. */
 export function labelRectOf(r: QRoute): Box | null {
   if (!r.label || r.points.length < 2) return null;

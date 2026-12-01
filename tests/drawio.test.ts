@@ -344,3 +344,27 @@ describe("drawio arrow end labels (item 25)", () => {
     expect((await readDrawio(xml)).pages[0].edges[0]).toMatchObject({ label: "mid", startLabel: "1", endLabel: "*" });
   });
 });
+
+describe("drawio line jumps (item 26)", () => {
+  it("writes jumpStyle / jumpSize and reads them back", async () => {
+    const els: DrawioEl[] = [
+      { id: "h", type: "arrow", x: 0, y: 50, points: [[0, 0], [200, 0]], customData: { mydrawJump: { style: "gap", size: 12 } } } as DrawioEl,
+      { id: "v", type: "arrow", x: 100, y: 0, points: [[0, 0], [0, 100]] } as DrawioEl,
+    ];
+    const { xml } = toDrawio([{ name: "P", elements: els }], {});
+    expect(xml).toMatch(/id="h"[^>]*style="[^"]*jumpStyle=gap;jumpSize=12/);
+    expect(xml).not.toMatch(/id="v"[^>]*style="[^"]*jumpStyle/);
+    const edges = (await readDrawio(xml)).pages[0].edges;
+    expect(edges.find((e) => e.id === "h")?.jump).toEqual({ style: "gap", size: 12 });
+    expect(edges.find((e) => e.id === "v")?.jump).toBeUndefined();
+  });
+
+  it("reads draw.io's jump styles (sharp / line as arcs, default size 6)", async () => {
+    const edge = (style: string) => `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="e" edge="1" parent="1" style="${style}" value=""><mxGeometry relative="1" as="geometry"><mxPoint x="0" y="0" as="sourcePoint"/><mxPoint x="100" y="0" as="targetPoint"/></mxGeometry></mxCell>
+    </root></mxGraphModel>`;
+    expect((await readDrawio(edge("jumpStyle=arc;"))).pages[0].edges[0].jump).toEqual({ style: "arc", size: 6 });
+    expect((await readDrawio(edge("jumpStyle=sharp;jumpSize=20;"))).pages[0].edges[0].jump).toEqual({ style: "arc", size: 16 });
+    expect((await readDrawio(edge("jumpStyle=none;"))).pages[0].edges[0].jump).toBeUndefined();
+  });
+});

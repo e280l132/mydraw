@@ -4585,7 +4585,7 @@ await waitFor(() => page.evaluate((n) => globalThis.__mydrawShadowDraws.screen >
 await t((x) => x.pipelineSkip(null));
 await sleep(200);
 assert.ok(ppRed((await shadowPx([[320, 420]]))[0]), "removing the stage draws the element again");
-assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["shadow", "badges"], "only the built-in stages are left");
+assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["shadow", "jumps", "badges"], "only the built-in stages are left");
 
 step("Path tracing (item 28): MCP trace down / up / path; show dims the rest on screen (pipeline opacity stage), exports only when asked; HUD direction / depth, click another node, Esc; right-click, ⇧⌥⌘T, path between, clear_trace");
 await call("new_drawing", { title: "Trace" });
@@ -4745,6 +4745,86 @@ const elBuilt = (await elScene()).find((e) => e.id === "trunk");
 assert.ok(elBuilt.startLabel === "Gi0/1" && elBuilt.endLabel === "Gi0/24", "build_diagram fromLabel / toLabel");
 await call("import_diagram", { format: "csv", text: "from,to,from_port,to_port\nrouter,fw,eth0,port 3\n" });
 assert.ok((await elScene()).some((e) => e.type === "arrow" && e.startLabel === "eth0" && e.endLabel === "port 3"), "CSV from_port / to_port become end labels");
+
+step("Line jumps (item 26): the upper of two crossing arrows hops over the lower one (arc) or breaks (gap) in SVG and on canvas; moving the lower arrow away removes it; undo; panel row + new-arrow default; build_diagram jump; draw.io");
+await call("new_drawing", { title: "Line jumps" });
+await call("add_elements", {
+  elements: [
+    { type: "arrow", id: "ljV", x: 500, y: 300, points: [[0, 0], [0, 300]] },
+    { type: "arrow", id: "ljH", x: 300, y: 450, points: [[0, 0], [500, 0]], jump: "arc" },
+  ],
+});
+await call("zoom_to_fit", {});
+const ljEl = async (id) => (await call("get_scene")).elements.find((e) => e.id === id);
+assert.equal((await ljEl("ljH")).jump, "arc", "get_scene shows the jump");
+assert.equal((await ljEl("ljV")).jump, undefined, "the other arrow has none");
+const ljSvg = async (name) => {
+  const f = path.join(work, name);
+  await call("export", { path: f, padding: 0 });
+  return fs.readFileSync(f, "utf8");
+};
+let ljText = await ljSvg("jumps-arc.svg");
+assert.match(ljText, /data-md-jump="arc"/, "the SVG export wraps the jumping arrow");
+const ljArc = ljText.match(/<path d="M ([\d.-]+) ([\d.-]+) A ([\d.]+) [\d.]+ 0 0 [01] ([\d.-]+) ([\d.-]+)"[^>]*data-md-jump-arc/);
+assert.ok(ljArc, "the SVG has an arc path");
+const [ljX1, ljY1, ljR, ljX2, ljY2] = ljArc.slice(1).map(Number);
+// Scene (500, 450) is (200, 150) in the export (its top-left is the scene's (300, 300), padding 0).
+assert.ok(Math.abs((ljX1 + ljX2) / 2 - 200) < 4 && Math.abs(ljY1 - 150) < 4 && Math.abs(ljY2 - 150) < 4, `the arc sits at the crossing (${ljArc[0]})`);
+assert.ok(ljR >= 4 && ljR <= 9, `arc radius from the size (${ljR})`);
+assert.equal((ljText.match(/data-md-jump-arc/g) ?? []).length, 1, "one arc, only on the upper arrow");
+// Canvas (screen + PNG) goes through the same stage.
+const ljDraws = () => page.evaluate(() => ({ ...globalThis.__mydrawJumpDraws }));
+const ljBefore = await ljDraws();
+await call("export", { path: path.join(work, "jumps.png") });
+assert.ok((await ljDraws()).canvas > ljBefore.canvas, "the PNG export draws the jump");
+// Move the lower arrow away: no crossing, no jump.
+await call("update_elements", { updates: [{ id: "ljV", dx: 400 }] });
+ljText = await ljSvg("jumps-none.svg");
+assert.ok(!ljText.includes("data-md-jump"), "moving the lower arrow away removes the jump");
+await call("update_elements", { updates: [{ id: "ljV", dx: -400 }] });
+assert.match(await ljSvg("jumps-back.svg"), /data-md-jump-arc/, "moving it back brings the arc back");
+// Gap style: a break, no arc.
+await call("update_elements", { updates: [{ id: "ljH", jump: { style: "gap", size: 12 } }] });
+assert.deepEqual((await ljEl("ljH")).jump, { style: "gap", size: 12 }, "get_scene shows a custom size");
+ljText = await ljSvg("jumps-gap.svg");
+assert.ok(/data-md-jump="gap"/.test(ljText) && !ljText.includes("data-md-jump-arc") && /<mask id="md-jump-/.test(ljText), "gap = masked break without an arc");
+await call("undo", {});
+await waitFor(async () => (await ljEl("ljH")).jump === "arc", "undo restores the arc");
+// Panel row: select the upper arrow, pick Gap, one undo step; nothing selected sets the new-arrow default.
+await call("select", { ids: ["ljH"] });
+await waitFor(async () => (await page.locator('.md-jump[data-mode="selection"]').count()) === 1, "the Line jumps row shows for a selected arrow");
+assert.equal(await page.locator(".md-jump").getAttribute("data-jump"), "arc", "the row shows the arrow's jump");
+await page.locator('.md-jump-btn[data-jump-style="gap"]').click();
+await waitFor(async () => (await ljEl("ljH")).jump === "gap", "the Gap button sets the jump");
+await call("undo", {});
+await waitFor(async () => (await ljEl("ljH")).jump === "arc", "one undo step");
+await page.locator(".md-jump-open").click();
+await waitFor(async () => (await page.locator('.md-more-pop[data-more-pop="jump"] .md-jump-range').count()) === 1, "the size popover opens");
+await page.locator('.md-more-pop[data-more-pop="jump"] .md-jump-num').fill("14");
+await page.locator('.md-more-pop[data-more-pop="jump"] .md-jump-num').press("Enter");
+await waitFor(async () => JSON.stringify((await ljEl("ljH")).jump) === JSON.stringify({ style: "arc", size: 14 }), "the size field sets the size");
+await page.locator('.md-more-pop[data-more-pop="jump"] .md-float-close').click();
+await call("select", { ids: [] });
+// Excalidraw shows the style panel with nothing selected only while a drawing tool is active.
+await page.evaluate(() => window.__mydrawTest.api().setActiveTool({ type: "arrow" }));
+await waitFor(async () => (await page.locator('.md-jump[data-mode="new"]').count()) === 1, "with nothing selected the row sets new arrows");
+await page.locator('.md-jump[data-mode="new"] .md-jump-btn[data-jump-style="arc"]').click();
+assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("mydraw.newJump") ?? "null")?.style), "arc", "the new-arrow default is saved");
+await page.locator('.md-jump[data-mode="new"] .md-jump-btn[data-jump-style="none"]').click();
+assert.equal(await page.evaluate(() => localStorage.getItem("mydraw.newJump")), null, "None clears the default");
+await page.evaluate(() => window.__mydrawTest.api().setActiveTool({ type: "selection" }));
+// connect, build_diagram (diagram-wide jump) and draw.io.
+await call("add_elements", { elements: [{ type: "rectangle", id: "ljA", x: 300, y: 700, width: 100, height: 60 }, { type: "rectangle", id: "ljB", x: 700, y: 700, width: 100, height: 60 }] });
+const ljC = await call("connect", { from: "ljA", to: "ljB", jump: "gap" });
+assert.equal((await ljEl(ljC.id)).jump, "gap", "connect takes jump");
+const ljDrawio = path.join(work, "jumps.drawio");
+await call("export", { path: ljDrawio });
+assert.match(fs.readFileSync(ljDrawio, "utf8"), /id="ljH"[^>]*style="[^"]*jumpStyle=arc;jumpSize=14/, "draw.io export writes jumpStyle / jumpSize");
+await call("new_drawing", { title: "Line jumps built" });
+await call("build_diagram", { jump: "arc", nodes: [{ id: "a" }, { id: "b" }], edges: [{ id: "ab", from: "a", to: "b" }, { id: "ba", from: "b", to: "a", jump: "none" }] });
+const ljBuilt = (await call("get_scene")).elements;
+assert.equal(ljBuilt.find((e) => e.id === "ab").jump, "arc", "build_diagram diagram-wide jump");
+assert.equal(ljBuilt.find((e) => e.id === "ba").jump, undefined, "an edge's own jump none wins");
 
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });

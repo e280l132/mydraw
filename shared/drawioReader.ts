@@ -94,6 +94,8 @@ export interface ImportEdge {
   routing: "straight" | "elbow" | "curved";
   line: boolean;
   shadow?: boolean;
+  /** draw.io jumpStyle / jumpSize (sharp and line jumps read as arcs). */
+  jump?: { style: "arc" | "gap"; size: number };
   data: Record<string, string>;
 }
 
@@ -442,6 +444,7 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
       routing,
       line,
       ...(s.shadow === "1" ? { shadow: true } : {}),
+      ...(jumpFrom(s.jumpStyle, s.jumpSize) ? { jump: jumpFrom(s.jumpStyle, s.jumpSize)! } : {}),
       data: c.data,
     });
   }
@@ -521,4 +524,12 @@ async function drawStencils(pages: ImportPage[], opts: ReadDrawioOptions, warnin
     const list = [...unknown].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, k]) => `${n} (${k})`);
     warnings.add(`drew ${[...unknown.values()].reduce((a, b) => a + b, 0)} stencil shapes as rectangles: ${list.join(", ")}${unknown.size > 8 ? ", ..." : ""}`);
   }
+}
+
+/** draw.io jumpStyle (arc | gap | sharp | line | none) + jumpSize (default 6) -> a mydraw jump. */
+export function jumpFrom(style: string | undefined, size: string | undefined): { style: "arc" | "gap"; size: number } | undefined {
+  if (!style || style === "none") return undefined;
+  const n = Number(size);
+  const px = Number.isFinite(n) && size !== undefined && size !== "" ? n : 6;
+  return { style: style === "gap" ? "gap" : "arc", size: Math.min(16, Math.max(6, px)) };
 }

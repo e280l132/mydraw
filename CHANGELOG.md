@@ -4,6 +4,10 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.5
+
+- Line jumps at crossings: where arrows cross, the upper one hops over the lower one (Arc) or leaves a small gap (Gap), like draw.io. Pick it in the new Line jumps row of the style panel (size 6-16 px behind the sliders button); with nothing selected it sets the jump for new arrows. Works for straight and elbow arrows and lines, on screen and in every export, and round-trips through draw.io files. Claude can set it with `jump` and uses it when a diagram can't avoid crossings
+
 ## 0.4
 
 - See what Claude is changing: what Claude adds (green), changes (purple) or removes (red) flashes on the canvas, from the Ask box or any Claude Code session; arrows glow along their path, big changes get one outline with a count, and a dot marks other tabs Claude changed. Click a step in the Ask box to select what it changed. "Follow changes" (Ask box, Preferences) keeps them in view without moving the view while you drag or type. Preferences → "Highlight changes for": 1.5 s, 4 s (default), 10 s or until you click (Esc also clears)

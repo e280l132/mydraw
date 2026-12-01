@@ -8,6 +8,8 @@ import { boundTextOf, iconImageOf, iconNodeOf, isIconNode, type El } from "./age
 import { commitElements, replaceQuietly } from "./uiActions";
 import { DASH_KEY, DASH_STYLES } from "../../shared/dash";
 import { dashable, newShapeDash } from "./dashOps";
+import { JUMP_KEY } from "../../shared/lineJumps";
+import { newArrowJump } from "./jumpOps";
 
 type Loose = Record<string, unknown>;
 /** Maps an element's current shadow to its next one (null = remove). */
@@ -159,7 +161,9 @@ export function stampNewShadows(api: ExcalidrawImperativeAPI, t: NewShadowTracke
   // The default extra dash style (web/src/dashOps.ts) also goes on what the user just drew, while the
   // tool's own stroke style is still that dash's fallback (picking Solid switches it off).
   const dash = newShapeDash();
-  if (!shadow && !dash) return;
+  // The default line jump (web/src/jumpOps.ts) goes on new arrows and lines.
+  const jump = newArrowJump();
+  if (!shadow && !dash && !jump) return;
   const byId = new Map(elements.map((e) => [e.id, e]));
   const changed: ExcalidrawElement[] = [];
   for (const id of done) {
@@ -169,6 +173,7 @@ export function stampNewShadows(api: ExcalidrawImperativeAPI, t: NewShadowTracke
     const isLabel = e.type === "text" && !!(e as unknown as Loose).containerId; // a label: its shape has the shadow
     if (shadow && canShadow(e.type) && !shadowOf(e as unknown as El) && !isLabel) data = withShadow(data, shadow);
     if (dash && dashable(e.type) && e.strokeStyle === DASH_STYLES[dash].base && !data?.[DASH_KEY]) data = { ...(data ?? {}), [DASH_KEY]: dash };
+    if (jump && (e.type === "arrow" || e.type === "line") && !data?.[JUMP_KEY]) data = { ...(data ?? {}), [JUMP_KEY]: { ...jump } };
     if (data !== e.customData) changed.push(newElementWith(e, { customData: data } as never));
   }
   if (!changed.length) return;
