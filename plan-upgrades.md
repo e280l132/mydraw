@@ -8,30 +8,30 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 ## Progress
 | Item | Status | Notes |
 |---|---|---|
-| 1a Pin elements | ✅ done 2026-11-29 | CLAUDE.md "Pin elements"; smoke "Pin in place" |
-| 1b Layout commands | ✅ done 2026-11-29 | menus, palette, and a Layout section in the style panel; CLAUDE.md "Layout commands (item 1b)"; smoke "Layout commands" |
-| 2 Arrange & select polish | ✅ done 2026-11-29 | select by type, same size (Align section row), Edit style…, spellcheck; CLAUDE.md "Arrange & select polish (item 2)" |
+| 1a Pin elements | ✅ done 2026-11-29 | docs/notes/pin-layout.md "Pin elements"; smoke "Pin in place" |
+| 1b Layout commands | ✅ done 2026-11-29 | menus, palette, and a Layout section in the style panel; docs/notes/pin-layout.md "Layout commands (item 1b)"; smoke "Layout commands" |
+| 2 Arrange & select polish | ✅ done 2026-11-29 | select by type, same size (Align section row), Edit style…, spellcheck; docs/notes/pin-layout.md "Arrange & select polish (item 2)" |
 | 3 Named versions + compare | ✅ done 2026-11-29 | names/stars in index.json, compare + restore element, scrubber; MCP save_version / list_versions / compare_versions |
 | 4 Replace shape | ✅ done 2026-11-29 | picker (right-click, palette), ⌥-drop of a stencil, MCP replace_shape |
 | 5 Minimap | ✅ done 2026-11-29 | floating window, ⇧⌥⌘O |
 | 6 Canvas guides | ✅ done 2026-11-29 | page view in the canvas hook, rulers, guide lines in the drawing meta |
 | 7 Drawing scale + dimension lines | ✅ done 2026-11-29 | scale in the drawing meta, dimension lines, Measure, ruler units; MCP set_scale |
 | **Section A** | ✅ **complete** | items 1-7 |
-| 8 Element pipeline hook | ✅ done 2026-11-29 | CLAUDE.md "Element pipeline"; stages skip / opacity / wrap / after, hit filter patches, exports filtered; smoke "Element pipeline" |
-| 9 Label placeholders | ✅ done 2026-11-29 | CLAUDE.md "Data-driven diagrams"; smoke "Label placeholders" |
+| 8 Element pipeline hook | ✅ done 2026-11-29 | docs/notes/canvas.md "Element pipeline"; stages skip / opacity / wrap / after, hit filter patches, exports filtered; smoke "Element pipeline" |
+| 9 Label placeholders | ✅ done 2026-11-29 | docs/notes/data.md "Data-driven diagrams"; smoke "Label placeholders" |
 | 10 Conditional formatting | ✅ done 2026-11-29 | rules in the file's "mydrawData" key; look presets in the rule editor; smoke "Conditional formatting + data badges" |
 | 11 Data badges | ✅ done 2026-11-29 | pipeline `after` stage; icon badges from stencils (glyph fallback); position picker in Properties |
 | 12 Live data linking | ✅ done 2026-11-29 | files watched, URLs polled, ⚠ on the tab when a source fails, source column in the inventory, matched shapes listed in the dialog; smoke "Live data" |
 | 13 Infrastructure import | ✅ done 2026-11-29 | compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; re-import keeps positions; live status as a data source, preview counts before importing; new nodes placed in their zone by the layout (not a separate placement rule); smoke "Infrastructure import" |
 | 14 Diagram-as-code pane | ✅ done 2026-11-29 | YAML / Mermaid pane in CodeMirror 6, D2 + Structurizr import; smoke "Diagram as code" |
 | **Section B** | ✅ **complete** | items 8-14 |
-| 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; CLAUDE.md "Show what Claude is changing"; smoke in the Ask Claude step. Follow-up: added/changed/deleted colours, arrow traces, area outline, tab dot + replay, Follow waits for pauses and the user, user edits not credited, step matching by tool→method, Ask box Follow switch + palette, earlier turns keep step links |
-| 16 Explain / document this diagram | ✅ done 2026-11-30 | export format `doc` (.md + .svg; template, no Claude) in the dialog, MCP and CLI; Ask mode `document` (read-only: read tools only, MCP server started with MYDRAW_READ_ONLY refuses the rest and lint fixes), Save document… beside the drawing; MCP prompt document_diagram; CLAUDE.md "Document this diagram"; smoke "Document this diagram" |
+| 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; docs/notes/ask-claude.md "Show what Claude is changing"; smoke in the Ask Claude step. Follow-up: added/changed/deleted colours, arrow traces, area outline, tab dot + replay, Follow waits for pauses and the user, user edits not credited, step matching by tool→method, Ask box Follow switch + palette, earlier turns keep step links |
+| 16 Explain / document this diagram | ✅ done 2026-11-30 | export format `doc` (.md + .svg; template, no Claude) in the dialog, MCP and CLI; Ask mode `document` (read-only: read tools only, MCP server started with MYDRAW_READ_ONLY refuses the rest and lint fixes), Save document… beside the drawing; MCP prompt document_diagram; docs/notes/ask-claude.md "Document this diagram"; smoke "Document this diagram" |
 | 17 Image to diagram | postponed | built after 28 and 25 (user decision 2026-11-30) |
 | 18 Sketch cleanup | postponed | with 17 |
-| 28 Path tracing | ✅ done 2026-11-30 | shared/trace.ts, pipeline `opacity` stage "trace" (only while a trace is shown), HUD, right-click / ⇧⌥⌘T / palette, MCP trace + clear_trace (read-only), export `trace`; CLAUDE.md "Path tracing"; smoke "Path tracing". Save as flow waits for 29 |
-| 25 Labels at both arrow ends | ✅ done 2026-11-30 | shared/endLabels.ts, free texts with mydrawEndLabelOf kept beside their arrow (commit fixer + followBadges); Properties Start / Middle / End fields (no double-click catching: a double-click on an end label edits it); MCP startLabel / endLabel, build_diagram fromLabel / toLabel, CSV from_port / to_port, draw.io edge labels at x = -1 / 1; CLAUDE.md "Labels at arrow ends"; smoke "Arrow end labels" |
-| 26 Line jumps at crossings | ✅ done 2026-11-30 | shared/lineJumps.ts; drawn by a pipeline wrap stage (clip / SVG mask + arcs), no Excalidraw patch and no cache invalidation; panel row `.md-jump` + new-arrow default, palette; MCP `jump` (add/connect/update/build_diagram edge + diagram-wide), design guide; draw.io jumpStyle / jumpSize; CLAUDE.md "Line jumps"; smoke "Line jumps". Follow-up: "every crossing" drawing setting (meta `jumps`, automatic stamps, MCP set_jumps) |
+| 28 Path tracing | ✅ done 2026-11-30 | shared/trace.ts, pipeline `opacity` stage "trace" (only while a trace is shown), HUD, right-click / ⇧⌥⌘T / palette, MCP trace + clear_trace (read-only), export `trace`; docs/notes/tracing.md "Path tracing"; smoke "Path tracing". Save as flow waits for 29 |
+| 25 Labels at both arrow ends | ✅ done 2026-11-30 | shared/endLabels.ts, free texts with mydrawEndLabelOf kept beside their arrow (commit fixer + followBadges); Properties Start / Middle / End fields (no double-click catching: a double-click on an end label edits it); MCP startLabel / endLabel, build_diagram fromLabel / toLabel, CSV from_port / to_port, draw.io edge labels at x = -1 / 1; docs/notes/arrows.md "Labels at arrow ends"; smoke "Arrow end labels" |
+| 26 Line jumps at crossings | ✅ done 2026-11-30 | shared/lineJumps.ts; drawn by a pipeline wrap stage (clip / SVG mask + arcs), no Excalidraw patch and no cache invalidation; panel row `.md-jump` + new-arrow default, palette; MCP `jump` (add/connect/update/build_diagram edge + diagram-wide), design guide; draw.io jumpStyle / jumpSize; docs/notes/arrows.md "Line jumps"; smoke "Line jumps". Follow-up: "every crossing" drawing setting (meta `jumps`, automatic stamps, MCP set_jumps) |
 | 19-24, 27, 29-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
@@ -43,7 +43,7 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 - New per-drawing state goes in the drawing meta (`shared/drawingMeta.ts`, `"mydraw"` key; absent = old behaviour, so old files stay valid). Per-element state in `customData.mydraw*`.
 - MCP exposure: zod schema + description in `mcp/src/index.ts`, handler `case` in `web/src/agent/executor.ts` (or `app/src/agent.ts`), mention in MCP `instructions` if a new capability, bump `VERSION`; `get_scene` shows the new state.
 - Shortcuts only in `shared/shortcuts.ts`; Help text (`helpSections()`) and README kept in step; palette entries in `web/src/paletteItems.ts`; menu in `AppMenu.tsx` + `app/src/menu.ts`.
-- Smoke step in `scripts/smoke.mjs` per item; CLAUDE.md section per item; CHANGELOG entry.
+- Smoke step in `scripts/smoke.mjs` per item; notes section per item in `docs/notes/` (plus an index row in CLAUDE.md for a new file); CHANGELOG entry.
 - Checks before each commit: `npm run typecheck && npm test && npm run smoke`. One commit per item (or per sub-item when large).
 
 ## Build order
@@ -98,7 +98,7 @@ Why this order: A ships visible value fast and mostly avoids Excalidraw internal
 ## 1. Layout commands + pin elements  (draw.io #4, own)
 Two halves of one idea: the user picks the layout, and says what it may not move. Ship pin first (small, touches the existing movers), then the commands, so they honour pins from the start.
 
-### 1a. Pin elements  ✅ done 2026-11-29 (details in CLAUDE.md "Pin elements")
+### 1a. Pin elements  ✅ done 2026-11-29 (details in docs/notes/pin-layout.md "Pin elements")
 Built as planned, with these choices: a zone that holds something pinned stays put (in auto_layout its other contents keep their places too; Tidy still tidies inside it); align/distribute refuse instead of guessing when a pinned unit would have to move; the in-app Align buttons are Excalidraw's own and ignore pins; the pin mark shows only on selected units (an always-on mark waits for item 8); shortcut ⇧⌥⌘P.
 **What**: pin a shape, icon node, group or zone so automation never moves or resizes it: auto_layout / Re-layout, Tidy, Layout commands (1b), align / distribute (a pinned unit becomes the reference that stays put), snap to grid, infrastructure re-import (13) and code-pane rebuilds (14). Different from Excalidraw's lock: a pinned element stays selectable and the user can still drag it by hand. Typical use: a fixed internet / on-prem block at the top-left, a legend corner, a hand-placed core router.
 **Model** (`shared/pin.ts`, pure, tests): `customData.mydrawPinned = true` on the unit's main element (`pickPrimary`); `isPinned(unit)`, `pinnedBoxes(units)`; a pinned zone pins its contents too (they move only with the zone, i.e. by hand).
@@ -108,7 +108,7 @@ Built as planned, with these choices: a zone that holds something pinned stays p
 **Undo**: pin is customData (not in Excalidraw's undo), like properties. Documented.
 **Smoke**: pin one of 5 nodes, Re-layout → its x/y unchanged, others moved; align left with the pinned one → others line up to it; tidy keeps it.
 
-### 1b. Layout commands in the UI  ✅ done 2026-11-29 (details in CLAUDE.md "Layout commands (item 1b)")
+### 1b. Layout commands in the UI  ✅ done 2026-11-29 (details in docs/notes/pin-layout.md "Layout commands (item 1b)")
 Built as planned. Circle is our own placement (ELK's radial needs a root); Org chart is mrtree + compaction and switches arrows to elbow. The in-app menu gets its own Layout section next to Diagram (Excalidraw's menu has no submenus); the menu bar has a real submenu. Added after trying it:
 - **Style panel section** (`web/src/LayoutSection.tsx`): shown only with 2+ units or a zone selected, just above Align; row Flow right / Flow down / Grid + sliders button (all nine, Tidy, Re-layout).
 - **Unconnected boxes follow the flow** (`LayoutInput.chainIsolated`, Layout commands only): ELK put arrow-less boxes in one layer, which runs across the flow, so Flow right gave a column and Flow down a row. They are now chained in reading order. build_diagram and Re-layout are unchanged.
@@ -241,7 +241,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 
 # C. Claude features
 
-## 15. Show what Claude is changing  (tldraw agent)  ✅ done 2026-11-30 (details in CLAUDE.md "Show what Claude is changing")
+## 15. Show what Claude is changing  (tldraw agent)  ✅ done 2026-11-30 (details in docs/notes/ask-claude.md "Show what Claude is changing")
 **What**: during Ask runs and any MCP command, the elements a command touches flash with an outline in Claude's colour; each step in the Ask box links to its elements (click = select + zoom); optional "Follow Claude" zooms to each change.
 **Build**: executor `commit()` already knows changed/added ids: emit them on an in-renderer event bus → `web/src/AgentActivity.tsx` overlay (scene → screen rects like QuickConnect's outline, fades in 1.5 s). Ask steps (`web/src/askRun.ts`) keep the ids of each tool result (executor results carry ids; `parseStreamLine` sees tool results). Settings `askClaude.showActivity`, `askClaude.follow`.
 **Smoke**: MCP `add_elements` → `.md-agent-flash` for those ids; Ask step click selects them.
@@ -326,7 +326,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 
 # E. Arrows and motion
 
-## 25. Labels at both arrow ends  (Visio network diagrams)  ✅ done 2026-11-30 (details in CLAUDE.md "Labels at arrow ends"; edited in the Properties section, a double-click on an end label edits it, near-end double-clicks are not caught)
+## 25. Labels at both arrow ends  (Visio network diagrams)  ✅ done 2026-11-30 (details in docs/notes/arrows.md "Labels at arrow ends"; edited in the Properties section, a double-click on an end label edits it, near-end double-clicks are not caught)
 **What**: besides the middle label, an arrow can have a start and an end label (`eth0`, `port 12`, `1..*`) placed near each end, to one side, following the arrow when it or its shapes move. Edit by double-clicking near an end or in the Properties section (Start / Middle / End label).
 **Model** (`shared/endLabels.ts`, pure, tests): `endLabelPoint(points, end, along 14, aside 10, side)` (side away from the attached shape and clear of the other end label).
 **Store**: real free text elements (exports, search and other apps see them) with `customData.mydrawEndLabelOf = {arrow, end}`; kept in place like step badges: a fixer in executor `commit()` (next to `badgeFixes`, `shared/stepBadges.ts`) and on user edits (next to `followBadges`, `web/src/zoneFollow.ts`); deleted with the arrow. Lint / quality count them for collisions.
@@ -334,7 +334,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **Smoke**: arrow with both end labels; move a node → labels follow; SVG export contains them.
 
 
-## 26. Line jumps at crossings  (draw.io #2)  ✅ done 2026-11-30 (details in CLAUDE.md "Line jumps")
+## 26. Line jumps at crossings  (draw.io #2)  ✅ done 2026-11-30 (details in docs/notes/arrows.md "Line jumps")
 **What**: where two arrows cross, the upper one shows a hop (arc) or a gap. Per arrow `jump: none | arc | gap`, size 6-16 px (default 8); default for new arrows.
 **Model** (`shared/lineJumps.ts`, pure, tests): `crossingsOf(arrow, below)` (crossings with arrows lower in z-order, not near ends or bends; segment intersection from `shared/diagramQuality.ts`), `jumpPath(points, crossings, style, size)`.
 **Store**: `customData.mydrawJump = {style, size}`.
@@ -359,7 +359,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 
 # F. Stories, change planning and interaction
 
-## 28. Path tracing  (IcePanel dependencies, Ilograph, own)  ✅ done 2026-11-30 (details in CLAUDE.md "Path tracing"; "Save as flow" not built: add it with 29)
+## 28. Path tracing  (IcePanel dependencies, Ilograph, own)  ✅ done 2026-11-30 (details in docs/notes/tracing.md "Path tracing"; "Save as flow" not built: add it with 29)
 **What**: select a node (or zone) → Trace: highlight everything downstream (what it reaches = blast radius: "what breaks if the DB is down"), upstream (what depends on / reaches it) or both, to a depth (1, 2, all), optionally only through chosen arrow kinds (`mydrawKind`: data, control, vpn…). Trace between two selected nodes shows every path from A to B (shortest first, capped). Everything else dims, the traced nodes and arrows get an accent outline, a HUD gives counts. View state only: never saved, never undoable.
 **Model** (`shared/trace.ts`, pure, `tests/trace.test.ts`): graph from `extractGraph` (`shared/sceneGraph.ts`); arrow direction from its heads (no heads / both heads = both ways); an arrow to a zone reaches the zone, with "enter zones" (default on) it reaches the zone's members too, and members reach out through arrows on their zone; `trace(graph, start, {direction, depth, kinds})` → node ids, arrow ids, per-node depth; `pathsBetween(graph, a, b, {limit 20, kinds})` → paths (simple paths, BFS shortest first).
 **Render**: adds the `opacity(el)` stage to the pipeline (8) (dimmed elements at ~18%, like `build_diagram views`), outline overlay like `.md-qc-outline` following scroll/zoom; flows (29) reuse both. Exports honour the dimming only when asked ("Export trace" in the HUD, or MCP export `trace`).

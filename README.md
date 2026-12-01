@@ -1,6 +1,6 @@
 # mydraw
 
-A local desktop diagramming app built on [Excalidraw](https://github.com/excalidraw/excalidraw) (MIT). Adds network and cloud stencils, diagram generation from text, a data layer (properties, inventory, import), orthogonal arrows that route around shapes, and full control from Claude Code over MCP. Runs offline. The planned work is in `plan-upgrades.md`; agent notes are in `CLAUDE.md`; manual checks are in `TESTING.md`.
+A local desktop diagramming app built on [Excalidraw](https://github.com/excalidraw/excalidraw) (MIT). Adds network and cloud stencils, diagram generation from text, a data layer (properties, inventory, import), orthogonal arrows that route around shapes, and full control from Claude Code over MCP. Runs offline. The planned work is in `plan-upgrades.md`; agent notes are in `CLAUDE.md` and `docs/notes/`; manual checks are in `TESTING.md`.
 
 ## Install
 
