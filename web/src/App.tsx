@@ -2264,7 +2264,7 @@ export function App() {
         api()
           .getSceneElements()
           .filter((e) => e.type === type)
-          .map((e) => ({ id: e.id, strokeColor: e.strokeColor, backgroundColor: e.backgroundColor, roughness: e.roughness, strokeStyle: e.strokeStyle, fillStyle: e.fillStyle, customData: e.customData ?? null, strokeWidth: e.strokeWidth, roundness: e.roundness })),
+          .map((e) => ({ id: e.id, strokeColor: e.strokeColor, backgroundColor: e.backgroundColor, roughness: e.roughness, strokeStyle: e.strokeStyle, fillStyle: e.fillStyle, customData: e.customData ?? null, strokeWidth: e.strokeWidth, roundness: e.roundness, opacity: e.opacity })),
       viewBackground: () => api().getAppState().viewBackgroundColor,
       imageColors: () =>
         api()

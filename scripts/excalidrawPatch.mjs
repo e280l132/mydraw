@@ -196,6 +196,24 @@ export function patchPinNudge(code) {
   return `${code.slice(0, at)}${dragFilter(m[0][1])}${code.slice(at)}`;
 }
 
+// ---------- opacity stays on the selection ----------
+// Excalidraw's `changeOpacity` action also writes `currentItemOpacity`, so dimming one shape made every
+// shape drawn after it dim too. mydraw keeps the default while something is selected (or text is being
+// edited): the slider then changes only those elements. With nothing selected (a drawing tool, or the
+// pinned panel) it still sets the default for new shapes. See EXCALIDRAW-UPGRADE.md ("Opacity default").
+// dev:  appState: { ...appState, currentItemOpacity: value },
+// prod: appState:{...o,currentItemOpacity:t},
+const OPACITY = /appState:\s*\{\s*\.\.\.(\w+),\s*currentItemOpacity:\s*(\w+)\s*\}/g;
+
+/** index.js: returns the patched source, or null unless the opacity action is found exactly once. */
+export function patchOpacityDefault(code) {
+  const m = [...code.matchAll(OPACITY)];
+  if (m.length !== 1) return null;
+  const [all, s, v] = m[0];
+  const keep = `(${s}.editingTextElement||Object.keys(${s}.selectedElementIds||{}).length)?${s}.currentItemOpacity:${v}`;
+  return `${code.slice(0, m[0].index)}appState:{...${s},currentItemOpacity:${keep}}${code.slice(m[0].index + all.length)}`;
+}
+
 /**
  * Vite plugin: patches the chunk Excalidraw's index imports and the index itself (build, dev and the dev
  * pre-bundle).
@@ -209,9 +227,13 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
     if (hit === null) {
       throw new Error(`mydraw: Excalidraw's getElementsAtPosition hit filter not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Element pipeline").`);
     }
-    const out = patchPinNudge(hit);
-    if (out === null) {
+    const nudged = patchPinNudge(hit);
+    if (nudged === null) {
       throw new Error(`mydraw: Excalidraw's arrow-key nudge not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pinned units").`);
+    }
+    const out = patchOpacityDefault(nudged);
+    if (out === null) {
+      throw new Error(`mydraw: Excalidraw's changeOpacity appState not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Opacity default").`);
     }
     return out;
   };

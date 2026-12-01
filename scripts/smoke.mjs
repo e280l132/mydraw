@@ -792,6 +792,15 @@ await waitFor(async () => {
   return r.fillStyle === "hachure" && !r.customData?.mydrawGradient;
 }, "Excalidraw's own fill button removes the gradient");
 
+// Opacity of a selection stays on it: the next shape is drawn at the old default (patchOpacityDefault).
+const opacityDefault = await t((x) => x.api().getAppState().currentItemOpacity);
+await page.locator(`${COL} [data-testid="opacity"]`).evaluate((el) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "40");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+});
+await waitFor(async () => (await rectProps()).opacity === 40, "selected shape at 40% opacity");
+assert.equal(await t((x) => x.api().getAppState().currentItemOpacity), opacityDefault, "the default for new shapes is unchanged");
+
 // Nothing selected, pen tool: stroke width sets the default for the next stroke.
 await page.click(".md-drawing:not([style*='none']) canvas.interactive", { position: { x: 900, y: 700 } });
 await waitFor(async () => (await t((x) => x.selectedCount())) === 0, "nothing selected");

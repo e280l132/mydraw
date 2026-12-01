@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JS module without types
-import { patchHitTest, patchMarqueeFilter, patchPanelPin, patchPinDrag, patchPinNudge, patchRenderers, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
+import { patchHitTest, patchMarqueeFilter, patchOpacityDefault, patchPanelPin, patchPinDrag, patchPinNudge, patchRenderers, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
 import { hiddenSelected, idSetStage, isSkipped, opacityFactor, orderStages, visibleOf, withLabels, withoutStage, withStage, type PipelineEl, type StageBase } from "../shared/pipeline";
 
 const el = (id: string, extra: Partial<PipelineEl> = {}): PipelineEl => ({ id, type: "rectangle", ...extra });
@@ -135,5 +135,26 @@ describe("Excalidraw pinned-drag patches", () => {
   it("returns null when the anchors are missing", () => {
     expect(patchPinDrag("x")).toBeNull();
     expect(patchPinNudge("x")).toBeNull();
+  });
+});
+
+describe("Excalidraw opacity default patch", () => {
+  const dist = path.join(__dirname, "../node_modules/@excalidraw/excalidraw/dist");
+  for (const name of ["dev", "prod"] as const) {
+    it(`keeps currentItemOpacity while something is selected in the ${name} index`, () => {
+      const code = patchPinNudge(patchHitTest(readFileSync(path.join(dist, name, "index.js"), "utf8")));
+      const out: string | null = patchOpacityDefault(code);
+      expect(out).not.toBeNull();
+      expect(out!.match(/currentItemOpacity:\((\w+)\.editingTextElement\|\|Object\.keys\(\1\.selectedElementIds\|\|\{\}\)\.length\)\?\1\.currentItemOpacity:\w+\}/g)).toHaveLength(1);
+    });
+  }
+  it("behaves as described", () => {
+    const out = patchOpacityDefault("f=(o,t)=>({appState:{...o,currentItemOpacity:t}})")!;
+    // eslint-disable-next-line no-new-func
+    const f = new Function(`let f;${out};return f;`)();
+    expect(f({ currentItemOpacity: 100, selectedElementIds: { a: true } }, 40).appState.currentItemOpacity).toBe(100);
+    expect(f({ currentItemOpacity: 100, selectedElementIds: {}, editingTextElement: { id: "t" } }, 40).appState.currentItemOpacity).toBe(100);
+    expect(f({ currentItemOpacity: 100, selectedElementIds: {} }, 40).appState.currentItemOpacity).toBe(40);
+    expect(patchOpacityDefault("x")).toBeNull();
   });
 });
