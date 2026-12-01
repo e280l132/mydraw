@@ -5810,3 +5810,37 @@ input.md-is-range {
   border-style: dashed;
   border-width: 1.5px;
 }
+
+/* Line jumps popover (web/src/JumpSection.tsx): the drawing-wide switch. */
+.md-jump-row {
+  width: 100%;
+}
+.excalidraw .buttonList button.md-jump-btn.on {
+  background-color: var(--button-selected-bg, var(--color-surface-primary-container));
+  border-color: var(--button-selected-border, var(--color-surface-primary-container));
+}
+.md-jump-btn svg {
+  display: block;
+}
+.md-jump-all-box {
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--default-border-color, #e0e0e0);
+}
+.md-jump-all-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+.md-jump-all-styles {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+}
+.md-jump-note {
+  font-size: 0.72rem;
+  opacity: 0.75;
+  margin: 0.45rem 0 0;
+}

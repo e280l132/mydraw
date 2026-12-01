@@ -7,6 +7,7 @@ under "What's new" when it offers the update.
 ## 0.5
 
 - Line jumps at crossings: where arrows cross, the upper one hops over the lower one (Arc) or leaves a small gap (Gap), like draw.io. Pick it in the new Line jumps row of the style panel (size 6-16 px behind the sliders button); with nothing selected it sets the jump for new arrows. Works for straight and elbow arrows and lines, on screen and in every export, and round-trips through draw.io files. Claude can set it with `jump` and uses it when a diagram can't avoid crossings
+- Line jumps at every crossing: one switch per drawing (Line jumps popover, Diagram menu, command palette) makes every arrow and line jump where it crosses another, including arrows drawn later; saved in the drawing. Arrows with their own pick keep it, and None on an arrow keeps it out. Claude turns it on with `set_jumps`
 
 ## 0.4
 

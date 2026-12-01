@@ -246,6 +246,14 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
         { keywords: "line jump hop crossing crossover bridge arc gap arrows" },
       );
     }
+    for (const style of ["arc", "gap", "none"] as const) {
+      add(
+        "Line jumps",
+        `Line jumps at every crossing: ${style === "none" ? "off" : style}`,
+        () => c.command({ type: "jumpsEverywhere", style }),
+        { keywords: "line jumps everywhere all arrows automatic crossing hop bridge drawing" },
+      );
+    }
     // ----- icon style (the Icon style section of the style panel has the full controls) -----
     const iconBase: IconSketch = { ...lookOfSetting(c.settings?.iconSketch), seed: 1 };
     const iconsDo = (patch: IconPatchFor, all: boolean, what: string) => async () => {

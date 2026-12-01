@@ -8,6 +8,8 @@ import { JUMP_SIZE_DEFAULT, JUMP_SIZE_MAX, JUMP_SIZE_MIN, jumpable, type Jump, t
 import { MorePopover } from "./MorePopover";
 import { SlidersIcon } from "./FineTune";
 import { applyJump, commonJump, jumpTargets, JumpSession, newArrowJump, NEW_JUMP_EVENT, type JumpChange } from "./jumpOps";
+import { getJumps, JUMPS_EVENT } from "./drawingMeta";
+import { setJumpsEverywhere } from "./autoJumps";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
@@ -55,8 +57,13 @@ export function JumpSection({ api, tick, onToast }: Props) {
 
   useEffect(() => {
     const on = () => setNewJump(newArrowJump());
+    const all = () => force((n) => n + 1);
     window.addEventListener(NEW_JUMP_EVENT, on);
-    return () => window.removeEventListener(NEW_JUMP_EVENT, on);
+    window.addEventListener(JUMPS_EVENT, all);
+    return () => {
+      window.removeEventListener(NEW_JUMP_EVENT, on);
+      window.removeEventListener(JUMPS_EVENT, all);
+    };
   }, []);
 
   if (!api) return null;
@@ -105,6 +112,17 @@ export function JumpSection({ api, tick, onToast }: Props) {
     try {
       if (cur.s) cur.s.commit(cur.change);
       else run(cur.change);
+    } catch (e) {
+      fail(e);
+    }
+    force((n) => n + 1);
+  };
+
+  // Line jumps at every crossing: a drawing setting (web/src/autoJumps.ts).
+  const everywhere = getJumps(api);
+  const setEverywhere = (j: Jump | null) => {
+    try {
+      setJumpsEverywhere(api, j);
     } catch (e) {
       fail(e);
     }
@@ -203,6 +221,46 @@ export function JumpSection({ api, tick, onToast }: Props) {
               onKeyUp={finish}
               onBlur={() => session.current && finish()}
             />
+          </div>
+          <div className="md-jump-all-box" data-everywhere={everywhere ? everywhere.style : "off"}>
+            <label className="md-jump-all-label" title="Every arrow and line in this drawing jumps where it crosses one below it, also arrows added later. Saved in the drawing.">
+              <input
+                type="checkbox"
+                className="md-jump-all"
+                checked={!!everywhere}
+                onChange={(e) => setEverywhere(e.target.checked ? { style: one?.style ?? "arc", size: one?.size ?? JUMP_SIZE_DEFAULT } : null)}
+              />
+              Every crossing in this drawing
+            </label>
+            {everywhere && (
+              <div className="md-seg md-jump-all-styles" role="group" aria-label="Line jumps in this drawing">
+                {(["arc", "gap"] as const).map((st) => (
+                  <button type="button" key={st} className={`md-jump-all-style${everywhere.style === st ? " on" : ""}`} data-style={st} onClick={() => setEverywhere({ ...everywhere, style: st })}>
+                    {st === "arc" ? "Arc" : "Gap"}
+                  </button>
+                ))}
+                <input
+                  key={`all-${everywhere.size}`}
+                  className="md-ft-num md-jump-all-num"
+                  type="number"
+                  min={JUMP_SIZE_MIN}
+                  max={JUMP_SIZE_MAX}
+                  defaultValue={everywhere.size}
+                  aria-label="Jump size in this drawing (px)"
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  }}
+                  onBlur={(e) => {
+                    const v = Number(e.target.value);
+                    if (!Number.isFinite(v) || v === everywhere.size) return;
+                    setEverywhere({ ...everywhere, size: Math.min(JUMP_SIZE_MAX, Math.max(JUMP_SIZE_MIN, v)) });
+                  }}
+                />
+                <span className="md-shadow-unit">px</span>
+              </div>
+            )}
+            {everywhere && <p className="md-jump-note">Arrows with their own pick keep it; None on an arrow keeps it from jumping.</p>}
           </div>
           <p className="md-jump-note">
             Only the arrow higher in the stacking order jumps; crossings near ends and bends are left alone.

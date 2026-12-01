@@ -220,7 +220,7 @@ const server = new McpServer(
       "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
       "Impact and dependency questions (\"what breaks if the DB is down\", \"what depends on X\", \"how does A reach B\"): trace {from, direction down|up|both, depth?, kinds?} or trace {from, to} for the paths between two nodes; read-only, answers with node labels and depths; show: true highlights it in the app (clear_trace ends it).",
       "Network links and ER diagrams: put ports / interfaces / cardinality at the arrow ends with startLabel / endLabel (add_elements, connect, update_elements; build_diagram edge fromLabel / toLabel; CSV columns from_port / to_port); the middle label stays for the link itself (10G, VLAN 20). get_scene shows startLabel / endLabel on arrows.",
-      "Crossing arrows: jump: \"arc\" | \"gap\" (or {style, size 6-16}) on add_elements / connect / update_elements arrows and build_diagram edges (or diagram-wide `jump`) makes the upper arrow hop over (arc) or break at (gap) the arrows below it; use it when build_diagram's quality reports crossings you can't lay out away. get_scene shows `jump` on arrows.",
+      "Crossing arrows: jump: \"arc\" | \"gap\" (or {style, size 6-16}) on add_elements / connect / update_elements arrows and build_diagram edges (or diagram-wide `jump`) makes the upper arrow hop over (arc) or break at (gap) the arrows below it; use it when build_diagram's quality reports crossings you can't lay out away. set_jumps {style: \"arc\"} turns jumps on for EVERY crossing in the drawing (also arrows added later). get_scene shows `jump` on arrows and `jumps` for the drawing.",
       "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
@@ -255,10 +255,10 @@ const ids = z.array(z.string()).describe("Element ids");
 const loose = z.record(z.string(), z.any());
 const badgeList = z.union([z.string(), z.array(z.union([z.string(), loose]))]);
 const jumpArg = z
-  .union([z.enum(["arc", "gap", "none"]), z.object({ style: z.enum(["arc", "gap", "none"]).optional(), size: z.number().min(6).max(16).optional() }), z.null()])
+  .union([z.enum(["arc", "gap", "none", "auto"]), z.object({ style: z.enum(["arc", "gap", "none"]).optional(), size: z.number().min(6).max(16).optional() }), z.null()])
   .optional()
   .describe(
-    "Line jump where this arrow/line crosses arrows and lines BELOW it in the stacking order: arc (a small hop), gap (a break), none/null (off); {style, size} sets the hop width in px (6-16, default 8). Straight and elbow arrows only; curved ones skip it",
+    "Line jump where this arrow/line crosses arrows and lines BELOW it in the stacking order: arc (a small hop), gap (a break), none/null (never, also with set_jumps on), auto (no jump of its own: follows the drawing's set_jumps); {style, size} sets the hop width in px (6-16, default 8). Straight and elbow arrows only; curved ones skip it",
   );
 const shadowArg = z
   .union([z.boolean(), z.enum(["soft", "drop", "lifted", "hard", "glow", "long", "inner", "elevated", "neon", "extrude", "float", "none"]), loose, z.null()])
@@ -675,6 +675,12 @@ tool(
   "Set the drawing's scale, e.g. {px: 100, units: 1, unit: \"m\"} = 100 px on the drawing are 1 m (unit mm|cm|m|in|ft); scale: null removes it. Dimension lines (add_elements type dimension) and the rulers then show real lengths. Saved in the drawing.",
   { drawing, px: z.number().optional(), units: z.number().optional(), unit: z.enum(["mm", "cm", "m", "in", "ft"]).optional(), scale: z.null().optional() },
   call("set_scale"),
+);
+tool(
+  "set_jumps",
+  "Line jumps at EVERY crossing in the drawing (a drawing setting, saved in the file): style arc (the upper arrow hops over the lower one) or gap (it breaks), size 6-16 px (default 8); style none turns it off. Every straight or elbow arrow and line without a jump of its own then jumps where it crosses arrows below it, including arrows added later; an arrow's own jump wins, and jump: \"none\" on an arrow keeps it from ever jumping. get_scene shows `jumps` for the drawing and `jump` {style, auto: true} on the arrows it stamped.",
+  { drawing, style: z.enum(["arc", "gap", "none"]), size: z.number().min(6).max(16).optional() },
+  call("set_jumps"),
 );
 tool(
   "replace_shape",

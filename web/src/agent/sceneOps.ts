@@ -5,7 +5,7 @@ import { badgesOf, BADGES_KEY, normalizeBadges } from "../../../shared/badges";
 import { iconSketchPreset, storedIconSketch, type IconSketch } from "../../../shared/iconSketch";
 import { requireFillStyle } from "../../../shared/fills";
 import { dashPatch, isDashId, requireStrokeStyle, strokeStyleName } from "../../../shared/dash";
-import { describeJump, jumpOf, resolveJumpInput, withJump } from "../../../shared/lineJumps";
+import { describeJumpOf, jumpDataFor, jumpOf } from "../../../shared/lineJumps";
 import { canGradient, gradientOf, gradientPatch, gradientPresetOf, resolveGradientInput } from "../../../shared/gradient";
 import { defaultPattern, patternOf, pinPatternPatch, resolvePatternInput, storedPattern, takesPattern, withPattern } from "../../../shared/fillPattern";
 import { fontIdByName } from "../fontRegistry";
@@ -187,7 +187,7 @@ export function describe(el: El, map: ElMap): Loose {
   const labelShadow = label ? describeShadow(shadowOf(label)) : undefined;
   if (labelShadow) o.labelShadow = labelShadow;
   if (isLinear(el)) {
-    const jump = describeJump(jumpOf(el));
+    const jump = describeJumpOf(el);
     if (jump) o.jump = jump;
     const ends = endLabelsOf(el.id, [...map.values()] as never);
     if (ends.start) o.startLabel = ends.start.text;
@@ -407,7 +407,7 @@ function withDefaults(sk: Loose, st: AppState): Loose {
     // Line jumps at crossings (shared/lineJumps.ts).
     if (sk.type !== "arrow" && sk.type !== "line") throw new Error(`jump applies to arrows and lines, not ${String(sk.type)}`);
     delete out.jump;
-    out.customData = withJump(out.customData as Loose | undefined, resolveJumpInput(sk.jump));
+    out.customData = jumpDataFor(out.customData as Loose | undefined, sk.jump);
   }
   if (sk.strokeStyle !== undefined) {
     // Extra dash styles (shared/dash.ts): strokeStyle keeps the dashed/dotted fallback, the pattern goes in customData.
@@ -1077,7 +1077,7 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     if (u.jump !== undefined) {
       if (!isLinear(el)) throw new Error(`"${id}" is a ${el.type}; jump applies to arrows and lines`);
       const data = (patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined);
-      patch.customData = withJump(data, resolveJumpInput(u.jump, jumpOf(el)));
+      patch.customData = jumpDataFor(data, u.jump, jumpOf(el));
     }
     if (u.pinned !== undefined) {
       // Pinned (shared/pin.ts) goes on the unit's main element: a label or icon image counts as its shape/node.

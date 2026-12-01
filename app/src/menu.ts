@@ -179,6 +179,8 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Data Sources…", click: cmd({ type: "dataSources" }) },
         { label: "Refresh Imported Infrastructure", click: cmd({ type: "refreshInfra" }) },
         { label: "Dimension Line", click: cmd({ type: "dimensionLine" }) },
+        // Per drawing (its meta), so no check mark here; the in-app menu shows the state.
+        { label: "Line Jumps at Every Crossing (on / off)", click: cmd({ type: "toggleJumpsEverywhere" }) },
         { label: "Measure Selected Lines", click: cmd({ type: "measureLines" }) },
         { label: "Pin / Unpin Selection", ...shown("Alt+CmdOrCtrl+Shift+P"), click: cmd({ type: "togglePin" }) },
         { label: "Trace Dependencies", ...shown("Alt+CmdOrCtrl+Shift+T"), click: cmd({ type: "trace" }) },

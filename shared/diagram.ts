@@ -275,7 +275,8 @@ function fillIn(v: unknown, what: string): FillStyleId {
 }
 
 function jumpIn(v: unknown, what: string): Jump | null | undefined {
-  if (v === undefined) return undefined;
+  // "auto" = no jump of its own: the drawing's "line jumps at every crossing" setting decides.
+  if (v === undefined || v === "auto" || v === "default") return undefined;
   try {
     return resolveJumpInput(v);
   } catch (e) {

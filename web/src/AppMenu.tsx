@@ -157,6 +157,8 @@ export interface MenuPanels {
   lint: boolean;
   pinned: boolean;
   minimap: boolean;
+  /** The active drawing has line jumps at every crossing on. */
+  jumps?: boolean;
   code: boolean;
 }
 
@@ -296,6 +298,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "dataSources" })}>Data sources…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "refreshInfra" })}>Refresh imported infrastructure</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>
+        <CheckItem checked={!!panels.jumps} onToggle={run({ type: "toggleJumpsEverywhere" })}>
+          Line jumps at every crossing
+        </CheckItem>
         <MainMenu.Item onSelect={run({ type: "saveStencil" })}>Save selection as stencil…</MainMenu.Item>
       </Section>
       <Section id="layout" label="Layout" icon={<LayoutIcon />} open={openSection === "layout"} onToggle={toggle}>

@@ -19,6 +19,7 @@ import {
   type JumpLine,
 } from "../shared/lineJumps";
 import { segmentCrossing } from "../shared/diagramQuality";
+import { autoJumpChanges, describeJumpOf, jumpDataFor, jumpsFromString, jumpsToString, jumpStateOf, NO_JUMP } from "../shared/lineJumps";
 
 const P = (x: number, y: number) => ({ x, y });
 const line = (id: string, ...pts: [number, number][]): JumpLine => ({ id, points: pts.map(([x, y]) => P(x, y)), width: 2 });
@@ -166,5 +167,50 @@ describe("elements", () => {
     expect(jumpSpansIn({ ...up, customData: {} }, scene)).toHaveLength(0);
     // Curved lines below are not jumped over.
     expect(jumpSpansIn(up, [{ ...low, roundness: { type: 2 } }, up])).toHaveLength(0);
+  });
+});
+
+describe("line jumps everywhere (drawing setting)", () => {
+  const el = (id: string, type: string, customData?: unknown) => ({ id, type, customData });
+  it("reads and writes the setting", () => {
+    expect(jumpsToString({ style: "gap", size: 10 })).toBe("gap:10");
+    expect(jumpsFromString("arc:8")).toEqual({ style: "arc", size: 8 });
+    expect(jumpsFromString("arc")).toEqual({ style: "arc", size: 8 });
+    expect(jumpsFromString("hop:8")).toBeNull();
+    expect(jumpsFromString(undefined)).toBeNull();
+  });
+  it("tells unset, never, automatic and own jumps apart", () => {
+    expect(jumpStateOf({})).toBe("unset");
+    expect(jumpStateOf({ customData: { [JUMP_KEY]: NO_JUMP } })).toBe("none");
+    expect(jumpStateOf({ customData: { [JUMP_KEY]: { style: "arc", size: 8, auto: true } } })).toBe("auto");
+    expect(jumpStateOf({ customData: { [JUMP_KEY]: { style: "gap", size: 8 } } })).toBe("own");
+    expect(jumpOf({ customData: { [JUMP_KEY]: NO_JUMP } })).toBeNull();
+    expect(describeJumpOf({ customData: { [JUMP_KEY]: NO_JUMP } })).toBe("none");
+    expect(describeJumpOf({ customData: { [JUMP_KEY]: { style: "arc", size: 8, auto: true } } })).toEqual({ style: "arc", auto: true });
+  });
+  it("stamps arrows and lines without a jump, follows changes, removes only stamps", () => {
+    const scene = [
+      el("a", "arrow"),
+      el("l", "line", { keep: 1 }),
+      el("r", "rectangle"),
+      el("own", "arrow", { [JUMP_KEY]: { style: "gap", size: 12 } }),
+      el("never", "arrow", { [JUMP_KEY]: NO_JUMP }),
+    ];
+    const on = autoJumpChanges(scene, { style: "arc", size: 8 });
+    expect(on.map((c) => c.el.id)).toEqual(["a", "l"]);
+    expect(on[1].customData).toEqual({ keep: 1, [JUMP_KEY]: { style: "arc", size: 8, auto: true } });
+    const stamped = scene.map((e) => ({ ...e, customData: on.find((c) => c.el.id === e.id)?.customData ?? e.customData }));
+    expect(autoJumpChanges(stamped, { style: "arc", size: 8 })).toEqual([]);
+    expect(autoJumpChanges(stamped, { style: "gap", size: 8 }).map((c) => c.el.id)).toEqual(["a", "l"]);
+    const off = autoJumpChanges(stamped, null);
+    expect(off.map((c) => c.el.id)).toEqual(["a", "l"]);
+    expect(off[1].customData).toEqual({ keep: 1 });
+    expect(autoJumpChanges(stamped, { style: "arc", size: 8 }, new Set(["x"]))).toEqual([]);
+  });
+  it("agent input: auto follows the drawing, none never jumps", () => {
+    expect(jumpDataFor({ [JUMP_KEY]: { style: "arc", size: 8 } }, "auto")).toEqual({});
+    expect(jumpDataFor({}, "none")).toEqual({ [JUMP_KEY]: NO_JUMP });
+    expect(jumpDataFor({}, null)).toEqual({ [JUMP_KEY]: NO_JUMP });
+    expect(jumpDataFor({}, "gap")).toEqual({ [JUMP_KEY]: { style: "gap", size: 8 } });
   });
 });

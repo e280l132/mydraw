@@ -4824,7 +4824,45 @@ await call("new_drawing", { title: "Line jumps built" });
 await call("build_diagram", { jump: "arc", nodes: [{ id: "a" }, { id: "b" }], edges: [{ id: "ab", from: "a", to: "b" }, { id: "ba", from: "b", to: "a", jump: "none" }] });
 const ljBuilt = (await call("get_scene")).elements;
 assert.equal(ljBuilt.find((e) => e.id === "ab").jump, "arc", "build_diagram diagram-wide jump");
-assert.equal(ljBuilt.find((e) => e.id === "ba").jump, undefined, "an edge's own jump none wins");
+assert.equal(ljBuilt.find((e) => e.id === "ba").jump, "none", "an edge's own jump none wins (stored as never)");
+// Line jumps at every crossing (a drawing setting): plain arrows jump, later ones too, None keeps one out.
+await call("new_drawing", { title: "Jumps everywhere" });
+await call("add_elements", {
+  elements: [
+    { type: "arrow", id: "jeV", x: 500, y: 300, points: [[0, 0], [0, 300]] },
+    { type: "arrow", id: "jeH", x: 300, y: 450, points: [[0, 0], [500, 0]] },
+  ],
+});
+assert.ok(!(await ljSvg("everywhere-off.svg")).includes("data-md-jump"), "plain crossing arrows don't jump by default");
+const jeOn = await call("set_jumps", { style: "arc" });
+assert.deepEqual(jeOn.jumps, { style: "arc", size: 8 }, "set_jumps turns it on");
+await waitFor(async () => JSON.stringify((await ljEl("jeH")).jump) === JSON.stringify({ style: "arc", auto: true }), "the arrows get an automatic jump");
+let jeScene = await call("get_scene");
+assert.deepEqual(jeScene.jumps, { style: "arc", size: 8 }, "get_scene shows the drawing setting");
+assert.equal((ljText = await ljSvg("everywhere-on.svg")).match(/data-md-jump-arc/g)?.length, 1, "the upper arrow hops over the lower one");
+// An arrow added later (by the agent) jumps too; one with jump none never does.
+await call("add_elements", { elements: [{ type: "arrow", id: "jeH2", x: 300, y: 380, points: [[0, 0], [500, 0]] }, { type: "arrow", id: "jeH3", x: 300, y: 520, points: [[0, 0], [500, 0]], jump: "none" }] });
+await waitFor(async () => (await ljEl("jeH2")).jump?.auto === true, "an arrow added later gets the automatic jump");
+assert.equal((await ljEl("jeH3")).jump, "none", "jump none keeps an arrow out");
+assert.equal((await ljSvg("everywhere-more.svg")).match(/data-md-jump-arc/g)?.length, 2, "two arcs: the new arrow jumps, the none one doesn't");
+// Saved in the file, flat in the meta block.
+const jeFile = path.join(work, "jumps-everywhere.excalidraw");
+await call("save", { path: jeFile });
+assert.match(fs.readFileSync(jeFile, "utf8"), /"mydraw":\s*\{[^}]*"jumps":"arc:8"/, "the setting is saved in the drawing");
+// Gap via the palette command, then off via the popover checkbox (removes only automatic stamps).
+await t((x) => x.command({ type: "jumpsEverywhere", style: "gap" }));
+await waitFor(async () => (await ljEl("jeH")).jump?.style === "gap", "switching the drawing to gap restamps");
+await call("select", { ids: ["jeH"] });
+await page.locator(".md-jump-open").click();
+await waitFor(async () => (await page.locator('.md-more-pop[data-more-pop="jump"] .md-jump-all').count()) === 1, "the popover has the every-crossing switch");
+assert.ok(await page.locator('.md-more-pop[data-more-pop="jump"] .md-jump-all').isChecked(), "the switch shows it is on");
+await page.locator('.md-more-pop[data-more-pop="jump"] .md-jump-all').click();
+await waitFor(async () => (await ljEl("jeH")).jump === undefined, "turning it off removes the automatic jumps");
+jeScene = await call("get_scene");
+assert.equal(jeScene.jumps, undefined, "the drawing setting is off");
+assert.equal(jeScene.elements.find((e) => e.id === "jeH3").jump, "none", "an explicit none stays");
+await page.locator('.md-more-pop[data-more-pop="jump"] .md-float-close').click();
+
 
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });

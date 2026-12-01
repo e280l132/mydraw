@@ -59,3 +59,14 @@ describe("meta in a file", () => {
     expect(historyIdFromContent(evil)).toBeNull();
   });
 });
+
+describe("line jumps everywhere in the meta", () => {
+  it("writes jumps flat and reads them back; absent = off", () => {
+    const meta = { ...emptyMeta(), jumps: { style: "gap" as const, size: 10 } };
+    const text = withMeta('{"type":"excalidraw","elements":[]}', meta);
+    expect(text).toContain('"jumps":"gap:10"');
+    expect(readMeta(text).jumps).toEqual({ style: "gap", size: 10 });
+    expect(readMeta(withMeta('{"type":"excalidraw","elements":[]}', emptyMeta())).jumps).toBeUndefined();
+    expect(historyIdFromContent(text)).toBe(meta.id);
+  });
+});

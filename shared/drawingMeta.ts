@@ -5,6 +5,7 @@
 // Pure helpers (no Electron, no DOM) used by the renderer, main and tests.
 
 import { normalizeScale, scaleToString, type DrawingScale } from "./scale";
+import { jumpsFromString, jumpsToString, type Jump } from "./lineJumps";
 import { normalizeGuides, type Guide } from "./canvasGuides";
 import { FONTS_KEY, type EmbeddedFonts } from "./fonts";
 import { normalizeRules, type Rule } from "./rules";
@@ -28,6 +29,8 @@ export interface DrawingMeta {
   guides?: Guide[];
   /** Drawing scale (shared/scale.ts), written as "100:m". */
   scale?: DrawingScale | null;
+  /** Line jumps at every crossing (shared/lineJumps.ts), written as "arc:8"; absent = off. */
+  jumps?: Jump | null;
   /** Conditional formatting rules (shared/rules.ts), in the file's "mydrawData" key. */
   rules?: Rule[];
   /** Live data sources (shared/dataLink.ts), in the file's "mydrawData" key. */
@@ -98,7 +101,8 @@ export function normalizeMeta(raw: unknown): DrawingMeta {
   const id = typeof r.id === "string" && HISTORY_ID.test(r.id) ? r.id : newHistoryId();
   const guides = guidesFromFile(r.guides);
   const scale = normalizeScale(r.scale);
-  return { id, palette: normalizePalette(r.palette), ...(guides.length ? { guides } : {}), ...(scale ? { scale } : {}) };
+  const jumps = jumpsFromString(r.jumps);
+  return { id, palette: normalizePalette(r.palette), ...(guides.length ? { guides } : {}), ...(scale ? { scale } : {}), ...(jumps ? { jumps } : {}) };
 }
 
 /** Read the meta of a file's text. Missing or unreadable -> a fresh one. */
@@ -130,7 +134,8 @@ export function historyIdFromContent(content: string): string | null {
 export function withMeta(content: string, meta: DrawingMeta, fonts?: EmbeddedFonts | null): string {
   const guides = meta.guides?.length ? { guides: meta.guides.map((g) => `${g.axis}:${g.at}`) } : {};
   const scale = meta.scale ? { scale: scaleToString(meta.scale) } : {};
-  const block = JSON.stringify({ version: 1, id: meta.id, palette: meta.palette, ...guides, ...scale });
+  const jumps = meta.jumps ? { jumps: jumpsToString(meta.jumps) } : {};
+  const block = JSON.stringify({ version: 1, id: meta.id, palette: meta.palette, ...guides, ...scale, ...jumps });
   const end = content.lastIndexOf("}");
   if (end < 0) return content;
   const head = content.slice(0, end).replace(/\s+$/, "");

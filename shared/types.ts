@@ -202,6 +202,9 @@ export type MenuCommand =
   | { type: "toggleMinimap" }
   | { type: "toggleCodePane" }
   | { type: "togglePageView" }
+  /** Line jumps at every crossing in the active drawing (shared/lineJumps.ts): toggle, or set a style ("none" = off). */
+  | { type: "toggleJumpsEverywhere" }
+  | { type: "jumpsEverywhere"; style: "arc" | "gap" | "none"; size?: number }
   | { type: "toggleRulers" }
   | { type: "clearGuides" }
   | { type: "drawingScale" }

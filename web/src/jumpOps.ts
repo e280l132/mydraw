@@ -4,7 +4,7 @@
 import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { jumpOf, normalizeJump, sameJump, withJump, type Jump } from "../../shared/lineJumps";
+import { jumpOf, jumpStateOf, normalizeJump, sameJump, withJump, withNoJump, type Jump } from "../../shared/lineJumps";
 import type { El } from "./agent/sceneOps";
 import { commitElements, replaceQuietly } from "./uiActions";
 
@@ -50,9 +50,12 @@ function changes(els: readonly El[], change: JumpChange): ExcalidrawElement[] {
   const out: ExcalidrawElement[] = [];
   for (const e of els) {
     const cur = jumpOf(e);
+    const state = jumpStateOf(e);
     const next = normalizeJump(change(cur));
-    if (sameJump(cur, next)) continue;
-    out.push(newElementWith(e as unknown as ExcalidrawElement, { customData: withJump(e.customData, next) } as never));
+    // A pick on an arrow is its own: an automatic stamp becomes its own jump, None = never jump (kept
+    // when the drawing has line jumps at every crossing on; harmless when it is off).
+    if (sameJump(cur, next) && state !== "auto" && (next || state === "none")) continue;
+    out.push(newElementWith(e as unknown as ExcalidrawElement, { customData: next ? withJump(e.customData, next) : withNoJump(e.customData) } as never));
   }
   return out;
 }

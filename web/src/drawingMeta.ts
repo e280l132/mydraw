@@ -1,6 +1,7 @@
 // The per-drawing meta (history id, custom colors) of each open drawing, kept beside its
 // Excalidraw API object and written into the file by `serializeScene` (see shared/drawingMeta.ts).
 import type { DrawingScale } from "../../shared/scale";
+import type { Jump } from "../../shared/lineJumps";
 import { normalizeGuides, type Guide } from "../../shared/canvasGuides";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { addToPalette, emptyMeta, newHistoryId, type DrawingMeta } from "../../shared/drawingMeta";
@@ -34,10 +35,25 @@ export function getMeta(api: ExcalidrawImperativeAPI): DrawingMeta {
 }
 
 export function setMeta(api: ExcalidrawImperativeAPI, meta: DrawingMeta): void {
-  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])] });
+  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])] });
   window.dispatchEvent(new CustomEvent(DATA_EVENT, { detail: api }));
   window.dispatchEvent(new CustomEvent(GUIDES_EVENT));
   window.dispatchEvent(new CustomEvent(RULES_EVENT));
+  window.dispatchEvent(new CustomEvent(JUMPS_EVENT, { detail: api }));
+}
+
+/** Fired when a drawing's "line jumps everywhere" setting changes (detail: its API). */
+export const JUMPS_EVENT = "mydraw-jumps";
+
+/** The drawing's "line jumps everywhere" setting (shared/lineJumps.ts), or null (off). */
+export function getJumps(api: ExcalidrawImperativeAPI): Jump | null {
+  return getMeta(api).jumps ?? null;
+}
+
+/** Set it (saved with the next save; the arrows are stamped by web/src/autoJumps.ts). */
+export function setJumpsMeta(api: ExcalidrawImperativeAPI, jumps: Jump | null): void {
+  getMeta(api).jumps = jumps;
+  window.dispatchEvent(new CustomEvent(JUMPS_EVENT, { detail: api }));
 }
 
 /** Fired when a drawing's rules change (App re-applies them; the rules dialog re-reads them). */

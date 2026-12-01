@@ -107,6 +107,8 @@ import { followZones, type Positions } from "./zoneFollow";
 import { isOverZoneTitle, relockZones, zoneTitleClick } from "./zoneEdit";
 import { ShadowSection } from "./ShadowSection";
 import { JumpSection } from "./JumpSection";
+import { newAutoJumpTracker, setJumpsEverywhere, syncAutoJumps, jumpsLabel, type AutoJumpTracker } from "./autoJumps";
+import { getJumps, JUMPS_EVENT } from "./drawingMeta";
 import { IconStyleSection } from "./IconStyleSection";
 import { newTracker, stampNewShadows, type NewShadowTracker } from "./shadowOps";
 import { newPatternTracker, pinPatterns, type PatternTracker } from "./fillPatternOps";
@@ -409,10 +411,6 @@ export function App() {
       return !v;
     });
   }, []);
-  const menuPanels = useMemo<MenuPanels>(
-    () => ({ stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned, minimap: minimapOpen, code: codeOpen }),
-    [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen, codeOpen],
-  );
   const [addLabels, setAddLabels] = useState(() => localStorage.getItem("mydraw.addLabels") !== "0");
   const [saveSelection, setSaveSelection] = useState<(StencilContent & { suggestedName: string }) | null>(null);
   const [renaming, setRenaming] = useState<LibraryItem | null>(null);
@@ -431,6 +429,7 @@ export function App() {
   const zonePositions = useRef(new Map<string, Positions>());
   // Default shadow for shapes the user draws (Shadow section with nothing selected).
   const shadowTrackers = useRef(new Map<string, NewShadowTracker>());
+  const jumpTrackers = useRef(new Map<string, AutoJumpTracker>());
   const patternTrackers = useRef(new Map<string, PatternTracker>());
   const [selTick, setSelTick] = useState(0);
   // Selection + any change to a selected element (version): fine-tune sliders, Properties section.
@@ -446,6 +445,21 @@ export function App() {
   const activeRef = useRef("");
   const settingsRef = useRef<Settings | null>(null);
   const apis = useRef(new Map<string, ExcalidrawImperativeAPI>());
+  // "Line jumps everywhere" of the active drawing (its meta), for the menu's check row.
+  const [jumpsTick, setJumpsTick] = useState(0);
+  useEffect(() => {
+    const on = () => setJumpsTick((n) => n + 1);
+    window.addEventListener(JUMPS_EVENT, on);
+    return () => window.removeEventListener(JUMPS_EVENT, on);
+  }, []);
+  const menuPanels = useMemo<MenuPanels>(
+    () => {
+      const api = apis.current.get(activeId);
+      return { stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned, minimap: minimapOpen, code: codeOpen, jumps: !!(api && getJumps(api)) };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen, codeOpen, activeId, jumpsTick],
+  );
   const dataLinks = useRef(new Map<string, () => void>());
   const baselines = useRef(new Map<string, string>());
   const timers = useRef(new Map<string, { autosave?: number; recovery?: number }>());
@@ -622,6 +636,9 @@ export function App() {
         let tr = shadowTrackers.current.get(id);
         if (!tr) shadowTrackers.current.set(id, (tr = newTracker()));
         stampNewShadows(zoneApi, tr, elements, appState);
+        let jt = jumpTrackers.current.get(id);
+        if (!jt) jumpTrackers.current.set(id, (jt = newAutoJumpTracker()));
+        syncAutoJumps(zoneApi, jt, elements, appState);
         let pt = patternTrackers.current.get(id);
         if (!pt) patternTrackers.current.set(id, (pt = newPatternTracker()));
         pinPatterns(zoneApi, pt, elements);
@@ -1444,6 +1461,23 @@ export function App() {
           return toggleMinimap();
         case "toggleCodePane":
           return toggleCodePane();
+        case "toggleJumpsEverywhere":
+        case "jumpsEverywhere": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const cur = getJumps(api);
+          const next =
+            cmd.type === "toggleJumpsEverywhere"
+              ? cur
+                ? null
+                : { style: "arc" as const, size: 8 }
+              : cmd.style === "none"
+                ? null
+                : { style: cmd.style, size: cmd.size ?? cur?.size ?? 8 };
+          setJumpsEverywhere(api, next);
+          showToast(next ? `Line jumps at every crossing: ${jumpsLabel(next)}` : "Line jumps at every crossing: off");
+          return;
+        }
         case "togglePageView": {
           const s = settingsRef.current;
           if (s) void bridge.updateSettings({ pageView: { ...s.pageView, enabled: !s.pageView.enabled } });

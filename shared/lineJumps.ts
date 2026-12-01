@@ -75,6 +75,16 @@ export function describeJump(j: Jump | null): string | Jump | undefined {
   return j.size === JUMP_SIZE_DEFAULT ? j.style : { ...j };
 }
 
+/** get_scene's `jump` for an element: its jump, "none" for an explicit never, plus `auto` for a stamp. */
+export function describeJumpOf(el: { customData?: unknown }): string | Jump | Record<string, unknown> | undefined {
+  const state = jumpStateOf(el);
+  if (state === "unset") return undefined;
+  if (state === "none") return "none";
+  const d = describeJump(jumpOf(el));
+  if (state === "own") return d;
+  return { ...(typeof d === "string" ? { style: d } : d), auto: true };
+}
+
 /** Arrows and lines drawn as straight runs (straight or elbow); curved ones neither jump nor are jumped. */
 export function jumpable(el: { type: string; roundness?: unknown; elbowed?: unknown; isDeleted?: boolean }): boolean {
   if (el.isDeleted) return false;
@@ -304,4 +314,78 @@ export function jumpSpansIn<E extends LinearLike & { customData?: unknown }>(el:
   }
   const line = jumpLineOf(el);
   return jumpSpans(line.points, crossingsOf(line, below, { endMargin: endMarginsOf(el) }), jump.size);
+}
+
+// ---------- line jumps at every crossing (a drawing setting) ----------
+// A drawing can turn jumps on for every arrow and line ("Line jumps everywhere"): the drawing meta keeps
+// `jumps` ("arc:8"), and each arrow / line without a jump of its own gets one stamped with `auto: true`
+// (`autoJumpChanges`), so the screen, every export, the CLI and draw.io all follow without knowing the
+// setting. An arrow's own jump stays as it is; `{style: "none"}` (NO_JUMP) is an explicit "never jump".
+// Turning the setting off removes only the `auto` stamps.
+
+export const NO_JUMP = { style: "none" } as const;
+
+export type JumpState = "unset" | "none" | "auto" | "own";
+
+/** What an element's stored jump is: nothing, an explicit "never", an automatic stamp, or its own. */
+export function jumpStateOf(el: { customData?: unknown }): JumpState {
+  const raw = (el.customData as Loose | undefined)?.[JUMP_KEY];
+  if (!raw || typeof raw !== "object") return "unset";
+  const o = raw as Loose;
+  if (o.style === "none") return "none";
+  if (!normalizeJump(o)) return "unset";
+  return o.auto === true ? "auto" : "own";
+}
+
+/** customData with an explicit "never jump" (stays when the drawing jumps everywhere). */
+export const withNoJump = (data: unknown): Loose => ({ ...((data as Loose | undefined) ?? {}), [JUMP_KEY]: { ...NO_JUMP } });
+
+/** The drawing setting as written in the file ("arc:8"), and back (anything invalid = off). */
+export const jumpsToString = (j: Jump) => `${j.style}:${j.size}`;
+export function jumpsFromString(v: unknown): Jump | null {
+  if (typeof v !== "string") return null;
+  const [style, size] = v.split(":");
+  return normalizeJump({ style, size: size === undefined || size === "" ? undefined : Number(size) });
+}
+
+/**
+ * The customData changes that bring `elements` in line with the drawing setting `drawing` (null = off):
+ * arrows and lines without a jump get `{...drawing, auto: true}`, auto stamps follow a new style / size
+ * or go when the setting is off; explicit jumps and NO_JUMP are left alone. `only` limits it to some ids.
+ */
+export function autoJumpChanges<E extends { id: string; type: string; isDeleted?: boolean; customData?: unknown }>(
+  elements: readonly E[],
+  drawing: Jump | null,
+  only?: ReadonlySet<string>,
+): { el: E; customData: Loose }[] {
+  const out: { el: E; customData: Loose }[] = [];
+  for (const el of elements) {
+    if (el.isDeleted || (el.type !== "arrow" && el.type !== "line")) continue;
+    if (only && !only.has(el.id)) continue;
+    const state = jumpStateOf(el);
+    if (state === "own" || state === "none") continue;
+    if (!drawing) {
+      if (state === "auto") out.push({ el, customData: withJump(el.customData, null) });
+      continue;
+    }
+    if (state === "auto") {
+      const cur = jumpOf(el);
+      if (cur && sameJump(cur, drawing)) continue;
+    }
+    const data = withJump(el.customData, drawing);
+    (data[JUMP_KEY] as Loose).auto = true;
+    out.push({ el, customData: data });
+  }
+  return out;
+}
+
+/**
+ * customData after agent / UI jump input: "auto" (or "default") = no jump of its own, so it follows the
+ * drawing; "none" / null / false = never jump (NO_JUMP, kept when the drawing jumps everywhere);
+ * anything else = its own jump (resolveJumpInput).
+ */
+export function jumpDataFor(data: unknown, input: unknown, current: Jump | null = null): Loose {
+  if (input === "auto" || input === "default") return withJump(data, null);
+  const j = resolveJumpInput(input, current);
+  return j ? withJump(data, j) : withNoJump(data);
 }

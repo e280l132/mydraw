@@ -2,6 +2,8 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { JUMP_SIZE_DEFAULT, normalizeJump } from "../../../shared/lineJumps";
+import { setJumpsEverywhere } from "../autoJumps";
 import { specFromScene } from "../../../shared/specFromScene";
 import { diffScene, versionsOf, type ActivityEl } from "../../../shared/agentActivity";
 import { emitActivity, userTouchedSince } from "../activityBus";
@@ -12,7 +14,7 @@ import { getDataSources, getRules, setDataSources, setRules } from "../drawingMe
 import { normalizeSources } from "../../../shared/dataLink";
 import { refreshAll, refreshSource, sourceStatus } from "../dataLinkSync";
 import { formatLength, isScaleUnit, SCALE_UNITS, scaleFrom } from "../../../shared/scale";
-import { getScale, setScale } from "../drawingMeta";
+import { getJumps, getScale, setScale } from "../drawingMeta";
 import { dimensionFields, syncDimensions } from "../dimensionOps";
 import { REPLACE_SHAPES, replaceUnits, type ReplaceWith } from "../replaceShape";
 import { isSelectType, SELECT_TYPES, selectWhere, type SelectType } from "../../../shared/selectWhere";
@@ -660,6 +662,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           drawing: tabSummary(tabId),
           background: st.viewBackgroundColor,
           ...(getScale(api) ? { scale: `${getScale(api)!.pxPerUnit} px = 1 ${getScale(api)!.unit}` } : {}),
+          ...(getJumps(api) ? { jumps: getJumps(api) } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
           bounds: all.length ? boundsOf(all) : null,
           elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => describe(e, map)),
@@ -722,6 +725,18 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         }
         commit(api, r.changed, r.added);
         return { ids: r.ids };
+      }
+
+      case "set_jumps": {
+        // Line jumps at every crossing (a drawing setting, web/src/autoJumps.ts).
+        const { api } = await target(p);
+        const style = p.style ?? (p.on === false ? "none" : undefined);
+        if (style !== "arc" && style !== "gap" && style !== "none") throw new Error('style must be "arc", "gap" or "none" (off)');
+        const size = p.size === undefined ? undefined : Number(p.size);
+        if (size !== undefined && !Number.isFinite(size)) throw new Error("size must be a number of px (6-16)");
+        const jumps = style === "none" ? null : normalizeJump({ style, size: size ?? getJumps(api)?.size ?? JUMP_SIZE_DEFAULT });
+        const changed = setJumpsEverywhere(api, jumps);
+        return { jumps, stamped: changed };
       }
 
       case "connect": {
