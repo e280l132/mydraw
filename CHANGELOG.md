@@ -4,6 +4,10 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.5.1
+
+- Fix: text in Excalifont (and Excalidraw's other built-in fonts: Virgil, Nunito, Comic Shanns, …) drew in a plain fallback font on some Macs, because the app looked for those fonts online instead of using its own copies. They now always load from the app, offline
+
 ## 0.5
 
 - Line jumps at crossings: where arrows cross, the upper one hops over the lower one (Arc) or leaves a small gap (Gap), like draw.io. Pick it in the new Line jumps row of the style panel (size 6-16 px behind the sliders button); with nothing selected it sets the jump for new arrows. Works for straight and elbow arrows and lines, on screen and in every export, and round-trips through draw.io files. Claude can set it with `jump` and uses it when a diagram can't avoid crossings
