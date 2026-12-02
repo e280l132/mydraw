@@ -339,6 +339,11 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <GroupLabel>Flows</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "toggleFlows" })}>Flows…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "playFlow" })}>Play flow</MainMenu.Item>
+        <GroupLabel>Components</GroupLabel>
+        <MainMenu.Item onSelect={run({ type: "createComponent" })}>Create component from selection…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "editComponent" })}>Edit component</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "detachInstance" })}>Detach instance</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "selectInstances" })}>Select all instances</MainMenu.Item>
         <GroupLabel>Measure</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>

@@ -45,6 +45,7 @@ export function helpSections(): Section[] {
         { text: "Recolor icons (with undo) and use the eyedropper to copy any color; icons keep their colors in dark mode" },
         { text: "Hand-drawn icons in eight looks (Pen, Marker, Pencil, Crayon, Ink, Line art, Hatch, Wobble): the button beside the Stencils search box for inserts, the Icon style section and window for selected icons (fill, outline, pen, offset, texture, Redraw)" },
         { text: "Names under icons (Off · Match · Hand · Plain, hand font) in the same popover; Match writes them by hand under hand-drawn icons (Excalifont by default) and follows style changes" },
+        { text: "Components (right-click → Component → Create component…): reusable parts whose copies stay linked. Insert copies from Stencils → This drawing (click or drag). Double-click a copy to edit the component (the rest dims; Done updates every copy, Cancel undoes the edit); double-click a copy's text to change only its own label. Each copy keeps its own label, properties, colours and arrows. Detach makes plain shapes again" },
       ],
     },
     {
