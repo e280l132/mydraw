@@ -1,5 +1,5 @@
 // mydraw's own tools in Excalidraw's shape toolbar (after its shapes, before the extra-tools "⋯"):
-// Table (with a rows × columns picker), Icons & stencils (the library panel) and Dimension line.
+// Table (with a rows × columns picker) and Icons & stencils (the library panel).
 // Excalidraw has no API for toolbar items: a host element is put before
 // `.App-toolbar__extra-tools-trigger` (each tab's toolbar) and kept there by a MutationObserver;
 // the buttons are rendered into it with a portal. See EXCALIDRAW-UPGRADE.md.
@@ -97,13 +97,6 @@ function Buttons({ onCommand }: { onCommand(cmd: MenuCommand): void }) {
             <circle cx="16.5" cy="7.5" r="3.5" />
             <path d="M7.5 13.5l3.5 6h-7z" />
             <rect x="13" y="13" width="7" height="7" rx="3.5" strokeDasharray="2 1.6" />
-          </Icon>
-        </div>
-      </button>
-      <button type="button" className="ToolIcon_type_button ToolIcon md-tb-btn" data-md-tool="dimension" title="Dimension line: draw a line that shows its length" aria-label="Dimension line" onClick={() => onCommand({ type: "dimensionLine" })}>
-        <div className="ToolIcon__icon">
-          <Icon>
-            <path d="M4 7v10M20 7v10M4 12h16M7 9.5L4 12l3 2.5M17 9.5l3 2.5-3 2.5" />
           </Icon>
         </div>
       </button>
