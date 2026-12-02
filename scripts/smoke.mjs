@@ -5257,6 +5257,7 @@ assert.equal((await call("list_components")).components[0].instances, 4, "three 
 const cmScene = async () => t((x) => x.api().getSceneElements().filter((e) => !e.isDeleted).map((e) => ({ id: e.id, type: e.type, x: e.x, y: e.y, width: e.width, height: e.height, text: e.text, fileId: e.fileId, groupIds: e.groupIds, cd: e.customData ?? {} })));
 const cmLabels = async () => (await cmScene()).filter((e) => e.type === "text" && e.cd.mydrawInstance).map((e) => e.text).sort();
 assert.deepEqual(await cmLabels(), ["Router", "edge-1", "edge-2", "edge-3"], "each copy has its own label");
+assert.ok((await t((x) => x.api().getSceneElements().filter((e) => e.customData?.mydrawInstance).every((e) => e.locked === false && e.isDeleted === false))), "copies are drag-selectable (locked: false, isDeleted: false)");
 const cmNode1 = (await call("get_scene")).elements.find((e) => e.id === cmCopies[0].node);
 assert.equal(cmNode1.instanceOf.component, "Router", "get_scene shows instanceOf");
 assert.equal(cmNode1.data?.ip, "10.0.0.1", "place_component sets the copy's own properties");

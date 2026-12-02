@@ -48,6 +48,10 @@ export function cloneElements<T extends CloneEl>(elements: readonly T[], gen: Cl
       version: 1,
       updated: gen.now,
       index: null,
+      // Content that left these out (component definitions) must still be drag-selectable: Excalidraw's
+      // marquee only takes `locked === false`.
+      locked: e.locked === true,
+      isDeleted: false,
       frameId: el.frameId && ids.has(el.frameId) ? ids.get(el.frameId) : null,
       boundElements: el.boundElements?.filter((b) => ids.has(b.id)).map((b) => ({ ...b, id: ids.get(b.id)! })) ?? null,
     };

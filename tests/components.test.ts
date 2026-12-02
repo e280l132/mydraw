@@ -109,6 +109,8 @@ describe("components: instances", () => {
     expect(new Set(els.map((e) => e.groupIds.at(-1))).size).toBe(1);
     expect(box.groupIds[0]).not.toBe("g1");
     expect(placementOf(els, def)).toEqual({ x: 500, y: 600, scale: 2 });
+    // Excalidraw's drag-select only takes elements with locked === false.
+    expect(els.every((e) => e.locked === false && e.isDeleted === false)).toBe(true);
     // Given ids (build_diagram: the main member takes the node's id).
     expect(instantiate(def, { x: 0, y: 0 }, gen(), { ids: { box: "node-a" } }).find((e) => e.id === "node-a")).toBeTruthy();
   });

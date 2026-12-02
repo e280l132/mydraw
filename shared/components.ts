@@ -473,6 +473,9 @@ export function instantiate(def: ComponentDef, at: { x: number; y: number }, gen
     const d = def.elements[i];
     const placed = transform({ ...c, x: d.x, y: d.y } as CompEl, { x: at.x, y: at.y, scale });
     placed.groupIds = [...c.groupIds, group];
+    // Definitions leave these out; Excalidraw needs them set (its drag-select only takes `locked === false`).
+    placed.locked = false;
+    placed.isDeleted = false;
     const o: Overrides = { ...(opts.overrides?.[d.id] ?? {}) };
     if (d.id === label && opts.label !== undefined) o.text = opts.label;
     if (d.id === main && opts.properties) o.props = { ...userProps(d.customData), ...opts.properties };
