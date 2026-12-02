@@ -39,3 +39,7 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 - **Agent**: `flow: true | speed | style | {style, speed} | false | null | "none"` on add_elements, connect, update_elements, build_diagram edges (`DiagramEdge.flow`, an own `false` beats the kind) and `kinds.<name>.flow`; get_scene `flow` ("slow" | "normal" | "fast" for dashes, else `{style, speed}`). A flow on a shape or line is refused.
 - **draw.io**: writer `flowAnimation=1` for any style (draw.io has one animation); reader `ImportEdge.flow` -> `flow: true` (marching dashes, normal) on arrows.
 - Smoke "Flow animation" (every style in the SVG and on the overlay).
+
+## Arrowhead size (follows the stroke width)
+- Excalidraw draws every arrowhead at a fixed size (arrow 25, diamond 12, others 15 px), so a thick arrow had a thin small head. `scripts/excalidrawPatch.mjs` `patchArrowheadSize` multiplies the size in `getArrowheadPoints` by `globalThis.__mydrawHeadScale?.(element) ?? 1` (installed by `web/src/headRender.ts` = `arrowheadScale` in `shared/arrowhead.ts`: 1 up to 2 px, then +30% per extra px, at most 4x). One function feeds canvas, SVG and hit bounds, so exports and the flow overlay (`FlowOverlay.drawHead`, same factor) match. Existing thick arrows get bigger heads when opened; arrows 2 px and thinner are unchanged. Row in `EXCALIDRAW-UPGRADE.md`, smoke "Arrowhead size".
+

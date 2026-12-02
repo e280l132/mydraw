@@ -8,6 +8,7 @@
 // Every flow style (shared/flow.ts) is drawn here from the arrow flattened to a polyline.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { breatheAlpha, dashOffsetAt, drawProgress, flattenPath, flowDashArray, flowOf, flowPeriod, measure, offsetPath, packetsAt, pointAt, slicePath, slicesAt, stillTime } from "../../shared/flow";
+import { arrowheadScale } from "../../shared/arrowhead";
 import { THEME_FILTER } from "./darkImages";
 import { flowOverlayMounted } from "./flowRender";
 import type { GridViewRef } from "./GridOverlay";
@@ -48,6 +49,7 @@ const HEAD_SIZE: Record<string, number> = { arrow: 25, bar: 15, dot: 15, circle:
 
 /** An arrowhead at `tip`, pointing along (dx, dy) (from the previous point to the tip). */
 function drawHead(ctx: CanvasRenderingContext2D, kind: string, tip: Pt, from: Pt, width: number) {
+  const scale = arrowheadScale({ strokeWidth: width });
   const dx = tip[0] - from[0];
   const dy = tip[1] - from[1];
   const len = Math.hypot(dx, dy);
@@ -55,7 +57,7 @@ function drawHead(ctx: CanvasRenderingContext2D, kind: string, tip: Pt, from: Pt
   const ux = dx / len;
   const uy = dy / len;
   // Short arrows get smaller heads (Excalidraw does the same).
-  const size = Math.min(HEAD_SIZE[kind] ?? 25, len * 0.5 + width);
+  const size = Math.min((HEAD_SIZE[kind] ?? 25) * scale, len * (kind.startsWith("diamond") ? 0.25 : 0.5));
   const nx = -uy;
   const ny = ux;
   const at = (back: number, side: number): Pt => [tip[0] - ux * back + nx * side, tip[1] - uy * back + ny * side];

@@ -196,6 +196,32 @@ export function patchPinNudge(code) {
   return `${code.slice(0, at)}${dragFilter(m[0][1])}${code.slice(at)}`;
 }
 
+// ---------- arrowhead size follows the stroke width ----------
+// Excalidraw draws every arrowhead at a fixed size (arrow 25, diamond 12, others 15 scene px) however thick
+// the line is, so a heavy arrow gets a thin little head. `getArrowheadPoints(element, shape, position,
+// arrowhead)` takes `size = getArrowheadSize(arrowhead)`; mydraw multiplies it by
+// `globalThis.__mydrawHeadScale?.(element) ?? 1` (shared/arrowhead.ts). The same function feeds canvas,
+// SVG and bounds, so every export follows. See EXCALIDRAW-UPGRADE.md ("Arrowhead size").
+// dev:  var getArrowheadPoints = (element, shape, position, arrowhead) => {\n  if (shape.length < 1) {  ...  const size = getArrowheadSize(arrowhead);\n  let length = 0;\n  {\n    const [cx, cy]
+// prod: Tm=(e,t,n,r)=>{if(t.length<1)return null; ...  w=km(r),I=0;{let[V,ce]=
+const HEAD_FN = /=\s*\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\)\s*=>\s*\{\s*if\s*\(\s*\2\.length\s*<\s*1\s*\)/g;
+const HEAD_SIZE = /(\w+)\s*=\s*(\w+)\(\s*(\w+)\s*\)\s*[;,]\s*(?:let\s+)?\w+\s*=\s*0\s*[;,]\s*\{\s*(?:const|let)\s*\[/g;
+
+/** Returns the patched source, or null unless both spots are found exactly once. */
+export function patchArrowheadSize(code) {
+  const fn = [...code.matchAll(HEAD_FN)];
+  if (fn.length !== 1) return null;
+  const el = fn[0][1];
+  const rest = code.slice(fn[0].index);
+  const size = [...rest.matchAll(HEAD_SIZE)];
+  if (!size.length) return null;
+  const m = size[0];
+  // `size = getArrowheadSize(arrowhead)` -> `... * (globalThis.__mydrawHeadScale?.(element) ?? 1)`
+  const call = m[0].slice(0, m[0].indexOf(m[2] + "(")) + `${m[2]}(${m[3]})`;
+  const at = fn[0].index + m.index + call.length;
+  return `${code.slice(0, at)}*(globalThis.__mydrawHeadScale?.(${el})??1)${code.slice(at)}`;
+}
+
 // ---------- opacity stays on the selection ----------
 // Excalidraw's `changeOpacity` action also writes `currentItemOpacity`, so dimming one shape made every
 // shape drawn after it dim too. mydraw keeps the default while something is selected (or text is being
@@ -262,7 +288,11 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
     if (patterned === null) {
       throw new Error(`mydraw: Excalidraw's fillWeight / hachureGap options not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Fill pattern").`);
     }
-    const out = patchPinDrag(patterned);
+    const headed = patchArrowheadSize(patterned);
+    if (headed === null) {
+      throw new Error(`mydraw: Excalidraw's arrowhead size (getArrowheadPoints) not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Arrowhead size").`);
+    }
+    const out = patchPinDrag(headed);
     if (out === null) {
       throw new Error(`mydraw: Excalidraw's dragSelectedElements not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pinned units").`);
     }

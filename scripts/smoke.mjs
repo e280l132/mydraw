@@ -4915,6 +4915,21 @@ assert.equal(jeScene.elements.find((e) => e.id === "jeH3").jump, "none", "an exp
 await page.locator('.md-more-pop[data-more-pop="jump"] .md-float-close').click();
 
 
+step("Arrowhead size: the head grows with the stroke width (patched getArrowheadPoints), in exports too");
+const ahHeight = async (title, width) => {
+  await call("new_drawing", { title });
+  await call("add_elements", { elements: [{ type: "arrow", id: "ahA", x: 300, y: 400, points: [[0, 0], [400, 0]], strokeWidth: width, endArrowhead: "arrow", roughness: 0 }] });
+  const f = path.join(work, `head-${width}.svg`);
+  await call("export", { path: f, padding: 20 });
+  // How far the drawn paths reach sideways of the (horizontal) arrow: the head's spread.
+  const ys = [...fs.readFileSync(f, "utf8").matchAll(/<path[^>]* d="([^"]+)"/g)].flatMap((m) => (m[1].match(/-?\d+(\.\d+)?/g) ?? []).filter((_, i) => i % 2 === 1).map(Number));
+  return Math.max(...ys) - Math.min(...ys);
+};
+const ahThin = await ahHeight("Head thin", 2);
+const ahThick = await ahHeight("Head thick", 10);
+assert.ok(ahThin > 6 && ahThin < 30, `a 2 px arrow keeps Excalidraw's head (${ahThin} px wide)`);
+assert.ok(ahThick > 2 * ahThin, `a 10 px arrow has a much bigger head (${ahThick} vs ${ahThin} px wide)`);
+
 step("Flow animation (item 27): SVG export animates, screen overlay moves the dashes, panel + palette + MCP + draw.io, presentation slides are inline SVG");
 await call("new_drawing", { title: "Flow" });
 await call("add_elements", {

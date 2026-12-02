@@ -10,6 +10,8 @@ import "./shadowRender";
 import "./jumpRender";
 // Registers flow animation (shared/flow.ts): hides the static copy on screen, marks SVG paths.
 import "./flowRender";
+// Installs the arrowhead-size hook: heads grow with the stroke width (shared/arrowhead.ts).
+import "./headRender";
 // Registers data badges (shared/badges.ts) as an `after` stage of the pipeline.
 import "./badgeRender";
 // Installs the dash-pattern hook (extra stroke styles) Excalidraw's patched generator options call.
