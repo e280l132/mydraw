@@ -8,7 +8,7 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import { borderAt, fillFrom, fromDelimited, insertRow, moveTarget, resizeCol, resizeRow, type CellMove, type TableParts } from "../../shared/table";
 import type { El } from "./agent/sceneOps";
 import { visibleElements } from "./elementPipeline";
-import { cellOf, insertTable, partsOf, selectedTableCell, tablesIn, updateTable, type TEl } from "./tableOps";
+import { cellOf, ensureCellText, insertTable, partsOf, selectedTableCell, tablesIn, updateTable, type TEl } from "./tableOps";
 
 
 const visible = (api: ExcalidrawImperativeAPI) => visibleElements(api.getSceneElements()) as El[];
@@ -39,6 +39,7 @@ let synthetic = false;
  * double-click it would get on the cell itself (it has no API to start text editing).
  */
 export function editCell(api: ExcalidrawImperativeAPI, cellId: string): void {
+  ensureCellText(api, cellId);
   const cell = api.getSceneElements().find((e) => e.id === cellId);
   if (!cell) return;
   api.updateScene({

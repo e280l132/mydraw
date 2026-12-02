@@ -23,6 +23,7 @@ import {
   insertCols,
   insertRows,
   rangeOf,
+  setCell,
   setHeader,
   type CellRange,
   toCsv,
@@ -352,6 +353,30 @@ export function updateTable(api: ExcalidrawImperativeAPI, id: string, fn: (m: Ta
   const r = buildTable(next, parts, { restyle: opts.restyle, looks: opts.looks });
   commitTable(api, r, opts.capture ?? "now", opts.appState);
   return storedModel(next);
+}
+
+/**
+ * Before typing into an empty cell: give it an empty text in the table's style (the cell's own look
+ * or the table's), so the editor opens in that font and colour instead of Excalidraw's defaults for
+ * new text. No undo step; an editor closed with nothing typed removes it again.
+ */
+export function ensureCellText(api: ExcalidrawImperativeAPI, cellId: string): void {
+  const els = api.getSceneElements() as El[];
+  const cell = els.find((e) => e.id === cellId);
+  const hit = cellOf(els, cell);
+  if (!cell || !hit || cell.boundElements?.some((b) => b.type === "text")) return;
+  const parts = partsOf(els, hit.table.id);
+  if (!parts) return;
+  const base = { ...(modelFromScene(parts) ?? parts.model), ids: idsOf(parts) };
+  const r = buildTable(setCell(base, hit.r, hit.c, "x"), parts);
+  const text = r.added.find((e) => e.type === "text" && (e as El & { containerId?: string | null }).containerId === cellId);
+  const newCell = r.changed.find((e) => e.id === cellId);
+  if (!text || !newCell) return;
+  const empty = { ...text, text: "", originalText: "" } as El;
+  api.updateScene({
+    elements: [...api.getSceneElementsIncludingDeleted().map((e) => (e.id === cellId ? newCell : e)), empty],
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
 }
 
 // ---------- reading hand edits back (App onChange) ----------

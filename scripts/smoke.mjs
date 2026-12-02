@@ -5341,8 +5341,14 @@ const tbEditing = () => t((x) => { const st = x.api().getAppState(); const id = 
 await call("select", { ids: [] });
 const tbC00 = await tbBox(tbT.cellIds[0][0]);
 const tbAt00 = await screenOf(tbC00.x + tbC00.w / 2, tbC00.y + tbC00.h / 2);
+const tbPrevItem = await t((x) => { const st = x.api().getAppState(); return { currentItemStrokeColor: st.currentItemStrokeColor, currentItemFontFamily: st.currentItemFontFamily }; });
+await t((x) => x.api().updateScene({ appState: { currentItemStrokeColor: "#e64980", currentItemFontFamily: 5 } }));
 await page.mouse.dblclick(tbAt00.x, tbAt00.y);
 await waitFor(async () => (await tbEditing()) === tbT.cellIds[0][0], "a double-click on a cell types into it (one double-click, even with the table not entered)");
+// The editor opens in the table's text style, not Excalidraw's defaults for new text.
+const tbNewText = await t(() => { const ta = document.querySelector('.md-drawing:not([style*="display: none"]) textarea.excalidraw-wysiwyg'); return ta ? { color: getComputedStyle(ta).color, font: ta.style.fontFamily } : null; });
+assert.ok(tbNewText && !/230, 73, 128/.test(tbNewText.color) && !/Excalifont/.test(tbNewText.font), `typing into an empty cell uses the table's style (${JSON.stringify(tbNewText)})`);
+await t((x, v) => x.api().updateScene({ appState: v }), tbPrevItem);
 await page.keyboard.type("Host");
 await page.keyboard.press("Tab");
 await waitFor(async () => (await tbEditing()) === tbT.cellIds[0][1], "Tab moves the typing to the next cell");
@@ -5442,7 +5448,7 @@ assert.notEqual((await tbEl(tbH.cellIds[0][0])).fill, tbFillNow, "...and no othe
 await tbSwatch("text", tbNames[3].name);
 await waitFor(async () => { const e = await tbEl(tbH.cellIds[1][0]); return !!e.look?.textColor && e.color === e.look.textColor && e.border !== e.color; }, "Text colours only the cell text");
 await tbSwatch("stroke", tbNames[5].name);
-await waitFor(async () => { const e = await tbEl(tbH.cellIds[1][0]); return !!e.look?.border && e.border === e.look.border && e.color === e.look.textColor; }, "Stroke colours the cell borders, not the text");
+await waitFor(async () => { const e = await tbEl(tbH.cellIds[1][0]); return !!e.look?.border && e.border === e.look.border && e.color === e.border; }, "Stroke colours the cell borders and their text");
 // The whole table selected: Fill goes to every cell, the frame stays transparent; undo restores.
 await call("select", { ids: [tbH.id] });
 await tbSwatch("fill", tbNames[10].name);

@@ -657,7 +657,10 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
       // Table members get the colour as a cell look; the rest of the selection as usual.
       const inTable = (e: { id: string; customData?: Record<string, unknown>; containerId?: string | null }) => isTableCell(e) || isTableContainer(e) || isTableCellText(a, e);
       if (hasTable && (style.backgroundColor || style.strokeColor)) {
-        styleCells(a, lookTargets(a), style.backgroundColor ? { fill: resolveColor(style.backgroundColor) ?? style.backgroundColor } : { border: resolveColor(style.strokeColor!) ?? style.strokeColor! });
+        // Stroke = borders and text, like any shape with a label; while a cell's text is being typed, only that text.
+        const stroke = style.strokeColor ? resolveColor(style.strokeColor) ?? style.strokeColor : null;
+        const typing = !!a.getAppState().editingTextElement;
+        styleCells(a, lookTargets(a), style.backgroundColor ? { fill: resolveColor(style.backgroundColor) ?? style.backgroundColor } : typing ? { textColor: stroke! } : { border: stroke!, textColor: stroke! });
       }
       const rest = hasTable ? styleable.filter((e) => !inTable(e as never)) : styleable;
       if (!rest.length) return;
@@ -769,7 +772,7 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
             className={`md-chip md-target${target === "text" ? " on" : ""}`}
             data-target="text"
             onClick={() => setTarget("text")}
-            title="Swatches set the text colour of the selected table cells (Stroke sets their borders)"
+            title="Swatches set only the text colour of the selected table cells (Stroke sets borders and text)"
           >
             <Well color={tableLook?.textColor ?? null} /> Text
           </button>
