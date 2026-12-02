@@ -110,6 +110,7 @@ import { addDrawingColor, COMPONENTS_EVENT, DATA_EVENT, FLOWS_EVENT, getComponen
 import type { DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
+import { TableCellSection } from "./TableCellSection";
 import { followZones, type Positions } from "./zoneFollow";
 import { pinDragStats, setPinDragScenes } from "./pinDrag";
 import { isOverZoneTitle, relockZones, zoneTitleClick } from "./zoneEdit";
@@ -127,8 +128,8 @@ import { COMPONENT_DRAG_TYPE, STENCIL_DRAG_TYPE, StencilPanel } from "./library/
 import { ComponentEditBar, ComponentNameDialog } from "./ComponentEdit";
 import { createComponent, deleteComponent, detachInstances, dropEdit, instancesOfIds, placeComponent, renameComponent, selectAllInstances, selectedIds as selectedIdList, startEdit, stencilCopy } from "./componentOps";
 import { findComponent } from "../../shared/components";
-import { insertTable, syncTables, tableOp, tableOfElement, tableText, modelOf, type CellTarget } from "./tableOps";
-import { cellAtPoint, pasteTable, tableBorderCursor, tableBorderDown, tableDoubleClick, tableEditKey } from "./tableEdit";
+import { insertTable, syncTables, tableOp, tableOfElement, tableText, modelOf, selectedCells, type CellTarget } from "./tableOps";
+import { cellAtPoint, pasteTable, tableBorderCursor, tableBorderDown, tableDoubleClick, tableEditKey, tableCellDown } from "./tableEdit";
 import { inventoryEntries } from "../../shared/inventory";
 import { extractGraph } from "../../shared/sceneGraph";
 import { applyPanelPinned, loadPanelPinned } from "./panelPin";
@@ -828,7 +829,8 @@ export function App() {
       if (!(e.target instanceof HTMLCanvasElement)) return;
       const api = apis.current.get(activeRef.current);
       // Tables (item 20): a press on a column / row border drags it.
-      if (!api || !(zoneTitleClick(api, e) || tableBorderDown(api, e, root))) return;
+      // A press on a cell of an entered table highlights cells (drag / ⇧-click).
+      if (!api || !(zoneTitleClick(api, e) || tableBorderDown(api, e, root) || tableCellDown(api, e))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -1209,7 +1211,18 @@ export function App() {
         // Tables (item 20): row / column ops on the right-clicked cell.
         const els = api.getSceneElements() as El[];
         const selTable = selectedIdList(api).map((id) => tableOfElement(els, els.find((e) => e.id === id))).find(Boolean);
-        const tcell = ctxTableCell.current && selTable && ctxTableCell.current.table.id === selTable.id ? ctxTableCell.current : selTable ? { table: selTable, r: null, c: null } : null;
+        let tcell: CellTarget | null = ctxTableCell.current && selTable && ctxTableCell.current.table.id === selTable.id ? ctxTableCell.current : selTable ? { table: selTable, r: null, c: null } : null;
+        // Several cells highlighted and one of them right-clicked: act on all the rows / columns they span.
+        const hl = selectedCells(api);
+        if (tcell && hl && api.getAppState().editingGroupId && hl.table.id === tcell.table.id && hl.cells.length > 1) {
+          const g = hl.range;
+          if (tcell.r === null || tcell.c === null || (tcell.r >= g.r0 && tcell.r <= g.r1 && tcell.c >= g.c0 && tcell.c <= g.c1)) tcell = { ...tcell, r: g.r0, c: g.c0, range: g };
+        }
+        const span = tcell?.range;
+        const nr = span ? span.r1 - span.r0 + 1 : 1;
+        const nc = span ? span.c1 - span.c0 + 1 : 1;
+        const rowsWord = nr > 1 ? `${nr} rows` : "row";
+        const colsWord = nc > 1 ? `${nc} columns` : "column";
         const tmodel = tcell ? modelOf(els, tcell.table.id) : null;
         const top = (op: Parameters<typeof tableOp>[1]) => () => {
           const r = tableOp(api, op, tcell);
@@ -1222,12 +1235,12 @@ export function App() {
         const tableSub =
           tcell && tmodel
             ? ctxSubmenu(menu, "md-ctx-tablesub", "Table", [
-                make("md-ctx-table-rowabove", "Insert row above", "", top("rowAbove")),
-                make("md-ctx-table-rowbelow", "Insert row below", "", top("rowBelow")),
-                make("md-ctx-table-colleft", "Insert column left", "", top("colLeft")),
-                make("md-ctx-table-colright", "Insert column right", "", top("colRight")),
+                make("md-ctx-table-rowabove", `Insert ${rowsWord} above`, "", top("rowAbove")),
+                make("md-ctx-table-rowbelow", `Insert ${rowsWord} below`, "", top("rowBelow")),
+                make("md-ctx-table-colleft", `Insert ${colsWord} left`, "", top("colLeft")),
+                make("md-ctx-table-colright", `Insert ${colsWord} right`, "", top("colRight")),
                 "sep",
-                ...(tcell.r !== null ? [make("md-ctx-table-delrow", "Delete row", "", top("deleteRow")), make("md-ctx-table-delcol", "Delete column", "", top("deleteCol"))] : []),
+                ...(tcell.r !== null ? [make("md-ctx-table-delrow", `Delete ${rowsWord}`, "", top("deleteRow")), make("md-ctx-table-delcol", `Delete ${colsWord}`, "", top("deleteCol"))] : []),
                 make(`md-ctx-table-header${tmodel.header ? " md-ctx-checked" : ""}`, `${tmodel.header ? "✓ " : ""}Header row`, "", top("toggleHeader")),
                 "sep",
                 make("md-ctx-table-csv", "Copy as CSV", "", copyT("csv")),
@@ -2640,7 +2653,7 @@ export function App() {
             onGridHealth={onGridHealth}
           />
         ))}
-        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><JumpSection key={`jump-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><FlowSection key={`flow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
+        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><TableCellSection key={`tablecells-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><JumpSection key={`jump-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><FlowSection key={`flow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
         <FineTune api={apis.current.get(activeId)} tick={tuneTick} hosts={ftHosts} />
         <StyleMore api={apis.current.get(activeId)} tick={tuneTick} hosts={moreHosts} />
         <TextStyle api={apis.current.get(activeId)} tick={tuneTick} host={textStyleHost} onToast={showToast} />

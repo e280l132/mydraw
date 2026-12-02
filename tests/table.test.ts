@@ -264,3 +264,31 @@ describe("tables in lint and exports", () => {
     expect(extractGraph(els as never).nodes).toEqual([]);
   });
 });
+
+describe("ranges and cell looks", () => {
+  it("inserts and deletes several rows and columns at once", async () => {
+    const t = await import("../shared/table");
+    const m = t.tableFromCells([["a", "b"], ["c", "d"], ["e", "f"]]);
+    expect(t.insertRows(m, 1, 2).cells).toEqual([["a", "b"], ["", ""], ["", ""], ["c", "d"], ["e", "f"]]);
+    expect(t.insertCols(m, 2, 3).cols).toBe(5);
+    expect(t.deleteRows(m, 0, 1).cells).toEqual([["e", "f"]]);
+    expect(t.deleteRows(m, 0, 2).rows).toBe(1);
+    expect(t.deleteCols(m, 0, 1).cols).toBe(1);
+  });
+
+  it("spans a range of cells", async () => {
+    const t = await import("../shared/table");
+    const r = t.rangeOf([{ r: 2, c: 1 }, { r: 0, c: 3 }])!;
+    expect(r).toEqual({ r0: 0, r1: 2, c0: 1, c1: 3 });
+    expect(t.cellsIn({ r0: 0, r1: 1, c0: 0, c1: 0 })).toEqual([{ r: 0, c: 0 }, { r: 1, c: 0 }]);
+    expect(t.rangeOf([])).toBeNull();
+  });
+
+  it("patches cell looks (null = back to default)", async () => {
+    const t = await import("../shared/table");
+    expect(t.normalizeCellLook({ fill: "#ffc9c9", fontSize: 300, align: "x", fontFamily: 5 })).toEqual({ fill: "#ffc9c9", fontSize: 120, fontFamily: 5 });
+    const p = t.normalizeLookPatch({ fill: null, textColor: "#e03131" });
+    expect(p).toEqual({ fill: null, textColor: "#e03131" });
+    expect(t.patchLook({ fill: "#fff", align: "right" }, p)).toEqual({ align: "right", textColor: "#e03131" });
+  });
+});

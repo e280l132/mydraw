@@ -591,3 +591,108 @@ export function borderAt(
 export function tableSummary(m: TableModel): string {
   return `${m.rows} x ${m.cols} table${m.header ? " (header)" : ""}: ${m.cells[0].join(" | ")}`;
 }
+
+// ---------- several rows / columns at once, cell looks (item 20 follow-up) ----------
+
+/** `n` new empty rows before row `at`. */
+export function insertRows(m: TableModel, at: number, n: number): TableModel {
+  let out = m;
+  for (let i = 0; i < Math.max(1, Math.min(MAX_ROWS, Math.round(n))); i++) out = insertRow(out, at);
+  return out;
+}
+
+/** `n` new empty columns before column `at`, as wide as the column there. */
+export function insertCols(m: TableModel, at: number, n: number): TableModel {
+  let out = m;
+  for (let i = 0; i < Math.max(1, Math.min(MAX_COLS, Math.round(n))); i++) out = insertCol(out, at);
+  return out;
+}
+
+/** Rows `from`..`to` (inclusive) removed; at least one row stays. */
+export function deleteRows(m: TableModel, from: number, to: number): TableModel {
+  let out = m;
+  for (let r = Math.min(to, m.rows - 1); r >= Math.max(0, from); r--) out = deleteRow(out, r);
+  return out;
+}
+
+/** Columns `from`..`to` (inclusive) removed; at least one column stays. */
+export function deleteCols(m: TableModel, from: number, to: number): TableModel {
+  let out = m;
+  for (let c = Math.min(to, m.cols - 1); c >= Math.max(0, from); c--) out = deleteCol(out, c);
+  return out;
+}
+
+export interface CellRange {
+  r0: number;
+  r1: number;
+  c0: number;
+  c1: number;
+}
+
+/** The rows and columns a set of cells spans (null for none). */
+export function rangeOf(cells: readonly { r: number; c: number }[]): CellRange | null {
+  if (!cells.length) return null;
+  return {
+    r0: Math.min(...cells.map((x) => x.r)),
+    r1: Math.max(...cells.map((x) => x.r)),
+    c0: Math.min(...cells.map((x) => x.c)),
+    c1: Math.max(...cells.map((x) => x.c)),
+  };
+}
+
+/** The cells of a range, row by row. */
+export function cellsIn(range: CellRange): { r: number; c: number }[] {
+  const out: { r: number; c: number }[] = [];
+  for (let r = range.r0; r <= range.r1; r++) for (let c = range.c0; c <= range.c1; c++) out.push({ r, c });
+  return out;
+}
+
+/**
+ * A cell's own look, chosen for that cell (Table cells section, MCP cellStyle), kept in the cell's
+ * customData.mydrawCellLook: it wins over the table style and survives every re-layout.
+ */
+export const CELL_LOOK_KEY = "mydrawCellLook";
+/** Marks a cell text the table has laid out (a text without it was just typed into an empty cell). */
+export const CELL_TEXT_KEY = "mydrawCellText";
+
+export interface CellLook {
+  fill?: string;
+  textColor?: string;
+  fontSize?: number;
+  fontFamily?: number;
+  align?: CellAlign;
+}
+
+/** A look change: a value sets it, null takes the cell back to the table's default. */
+export type CellLookPatch = { [K in keyof CellLook]?: CellLook[K] | null };
+
+/** A cell look from untrusted input (customData, agent). */
+export function normalizeCellLook(raw: unknown): CellLook {
+  const out: CellLook = {};
+  if (!raw || typeof raw !== "object") return out;
+  const r = raw as Record<string, unknown>;
+  if (isColor(r.fill)) out.fill = r.fill;
+  if (isColor(r.textColor)) out.textColor = r.textColor;
+  if (typeof r.fontSize === "number" && Number.isFinite(r.fontSize)) out.fontSize = clampInt(r.fontSize, 6, 120);
+  if (typeof r.fontFamily === "number" && Number.isInteger(r.fontFamily) && r.fontFamily > 0) out.fontFamily = r.fontFamily;
+  if (r.align === "left" || r.align === "center" || r.align === "right") out.align = r.align;
+  return out;
+}
+
+/** A patch from untrusted input: valid values, and null for "back to default". */
+export function normalizeLookPatch(raw: unknown): CellLookPatch {
+  const out: CellLookPatch = { ...normalizeCellLook(raw) };
+  if (raw && typeof raw === "object") for (const k of ["fill", "textColor", "fontSize", "fontFamily", "align"] as const) if ((raw as Record<string, unknown>)[k] === null) out[k] = null;
+  return out;
+}
+
+/** `look` with `patch` applied (null removes a field). */
+export function patchLook(look: CellLook, patch: CellLookPatch): CellLook {
+  const out: Record<string, unknown> = { ...look };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    if (v === null) delete out[k];
+    else out[k] = v;
+  }
+  return out as CellLook;
+}

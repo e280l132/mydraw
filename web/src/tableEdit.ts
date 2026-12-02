@@ -255,3 +255,89 @@ export function pasteTable(api: ExcalidrawImperativeAPI, text: string, at?: { x:
   const made = insertTable(api, block, { header, ...(at ? { center: at } : {}) });
   return { created: made.id };
 }
+
+// ---------- highlighting cells ----------
+
+/** Where the last cell highlight started (⇧-click extends from it), per table. */
+let anchor: { table: string; r: number; c: number } | null = null;
+
+/** Select the cells r0..r1 × c0..c1 of a table, inside its group (no undo step). */
+export function selectCellRange(api: ExcalidrawImperativeAPI, tableId: string, a: { r: number; c: number }, b: { r: number; c: number }): string[] {
+  const p = partsOf(api.getSceneElements() as El[], tableId);
+  if (!p) return [];
+  const ids: string[] = [];
+  for (let r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++) {
+    for (let c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) {
+      const cell = p.cells[r]?.[c];
+      if (cell) ids.push(cell.id);
+    }
+  }
+  if (!ids.length) return ids;
+  const g = p.container.groupIds[0] ?? null;
+  api.updateScene({
+    appState: { editingGroupId: g, selectedElementIds: Object.fromEntries(ids.map((id) => [id, true])), selectedGroupIds: {} } as Partial<AppState> as AppState,
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
+  return ids;
+}
+
+/**
+ * A press on a table cell (capture pointerdown). Inside a table (a cell already selected): press
+ * and drag highlights a block of cells, ⇧-click extends it from the last one; Excalidraw never
+ * sees the press, so cells are not dragged out of the table. On a selected (not entered) table a
+ * plain click without dragging selects the cell under it, a drag still moves the table.
+ * Returns true when it took the press.
+ */
+export function tableCellDown(api: ExcalidrawImperativeAPI, e: PointerEvent): boolean {
+  if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey) return false;
+  const st = api.getAppState();
+  if (st.activeTool.type !== "selection" || st.viewModeEnabled || st.editingTextElement) return false;
+  const pt = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, st);
+  const hit = cellAtPoint(api, pt.x, pt.y);
+  if (!hit || hit.parts.container.locked) return false;
+  const tableId = hit.parts.container.id;
+  const g = hit.parts.container.groupIds[0];
+  const inside = !!g && st.editingGroupId === g;
+  if (!inside) {
+    // A selected table: a click (no drag) selects the cell.
+    const groupSelected = !!g && hit.parts.container.groupIds.some((x) => st.selectedGroupIds[x]);
+    if (!groupSelected || e.shiftKey) return false;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointerup", up, true);
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4) return;
+      // After Excalidraw's own pointerup has settled its selection.
+      window.setTimeout(() => {
+        anchor = { table: tableId, r: hit.r, c: hit.c };
+        selectCellRange(api, tableId, hit, hit);
+      }, 0);
+    };
+    window.addEventListener("pointerup", up, true);
+    return false;
+  }
+  const from = e.shiftKey && anchor?.table === tableId ? { r: anchor.r, c: anchor.c } : { r: hit.r, c: hit.c };
+  if (!e.shiftKey || anchor?.table !== tableId) anchor = { table: tableId, r: hit.r, c: hit.c };
+  selectCellRange(api, tableId, from, hit);
+  let last = `${hit.r},${hit.c}`;
+  const onMove = (ev: PointerEvent) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const q = viewportCoordsToSceneCoords({ clientX: ev.clientX, clientY: ev.clientY }, api.getAppState());
+    const h = cellAtPoint(api, q.x, q.y);
+    if (!h || h.parts.container.id !== tableId) return;
+    const k = `${h.r},${h.c}`;
+    if (k === last) return;
+    last = k;
+    selectCellRange(api, tableId, from, h);
+  };
+  const onUp = (ev: PointerEvent) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    window.removeEventListener("pointermove", onMove, true);
+    window.removeEventListener("pointerup", onUp, true);
+  };
+  window.addEventListener("pointermove", onMove, true);
+  window.addEventListener("pointerup", onUp, true);
+  return true;
+}

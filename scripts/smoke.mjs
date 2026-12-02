@@ -5326,7 +5326,7 @@ assert.ok((await cmLabels()).includes("core-rtr"), "...with its own label");
 assert.ok((await call("get_scene")).elements.some((e) => e.type === "arrow" && e.from === "cmA" && e.to === "cmB"), "...and the edge is bound to it");
 await call("save", { path: cmPath });
 
-step("Tables (item 20): insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells, build_diagram tables");
+step("Tables (item 20): insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Table cells section fill / text colour / size, kept through a header toggle, reset + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");
 await t((x) => x.command({ type: "insertTable" }));
@@ -5395,6 +5395,69 @@ const tbBack = await tbTables();
 assert.equal(tbBack.length, 1, "the .drawio opens with a table");
 assert.deepEqual(tbBack[0].cells[0], ["Host", "IP", "", ""], "...keeping its cells");
 assert.equal(tbBack[0].rows, 3, "...and rows");
+// Highlight a block of cells with the mouse: click the table, click a cell (enters it), drag to another cell.
+await call("zoom_to_fit", {});
+await call("select", { ids: [] });
+let tbH = tbBack[0];
+const tbCenter = async (r, c) => { const b = await tbBox(tbH.cellIds[r][c]); return screenOf(b.x + b.w / 2, b.y + b.h / 2); };
+const tbSelCells = () => t((x) => { const st = x.api().getAppState(); return Object.keys(st.selectedElementIds).filter((k) => st.selectedElementIds[k]).sort(); });
+const tbA = await tbCenter(1, 0);
+await page.mouse.click(tbA.x, tbA.y);
+await sleep(700);
+await page.mouse.click(tbA.x, tbA.y);
+await waitFor(async () => (await tbSelCells()).join() === tbH.cellIds[1][0], "a click on a cell of the selected table selects that cell");
+await sleep(700);
+const tbB = await tbCenter(2, 1);
+await page.mouse.move(tbA.x, tbA.y);
+await page.mouse.down();
+await page.mouse.move((tbA.x + tbB.x) / 2, (tbA.y + tbB.y) / 2, { steps: 4 });
+await page.mouse.move(tbB.x, tbB.y, { steps: 4 });
+await page.mouse.up();
+const tbBlock = [tbH.cellIds[1][0], tbH.cellIds[1][1], tbH.cellIds[2][0], tbH.cellIds[2][1]].sort();
+await waitFor(async () => (await tbSelCells()).join() === tbBlock.join(), "dragging from cell to cell highlights the block (2 rows x 2 columns)");
+assert.deepEqual(await tbBox(tbH.cellIds[1][0]).then((b) => Math.round(b.x)), await tbBox(tbH.cellIds[0][0]).then((b) => Math.round(b.x)), "...without dragging a cell out of the table");
+// Right-click a highlighted cell: the menu inserts as many rows as are highlighted.
+await page.mouse.click(tbB.x, tbB.y, { button: "right" });
+await page.hover(".context-menu .md-ctx-tablesub");
+assert.equal((await page.locator(".context-menu .md-ctx-table-rowbelow").innerText()).trim(), "Insert 2 rows below", "the menu offers as many rows as are highlighted");
+assert.equal((await page.locator(".context-menu .md-ctx-table-colright").innerText()).trim(), "Insert 2 columns right", "...and as many columns");
+await page.locator(".context-menu .md-ctx-table-rowbelow").click();
+await waitFor(async () => (await tbTables())[0]?.rows === 5, "Insert 2 rows below adds two rows");
+assert.deepEqual((await tbTables())[0].cells.slice(3).map((r) => r.join("")), ["", ""], "...after the highlighted rows");
+// Table cells section: fill the highlighted cells, then text colour and size.
+await waitFor(async () => (await tbSelCells()).join() === tbBlock.join(), "the block stays highlighted");
+await page.waitForSelector('.md-tablecells[data-tc-count="4"]');
+await page.click('.md-tablecells .md-tc-fills [data-tc-color="#ffc9c9"]');
+const tbEl = (id) => t((x, a) => { const e = x.api().getSceneElements().find((el) => el.id === a); const tid = e?.boundElements?.find((b) => b.type === "text")?.id; const tx = tid ? x.api().getSceneElements().find((el) => el.id === tid) : null; return e ? { fill: e.backgroundColor, look: e.customData?.mydrawCellLook ?? null, color: tx?.strokeColor ?? null, size: tx?.fontSize ?? null } : null; }, id);
+await waitFor(async () => (await Promise.all(tbBlock.map(tbEl))).every((e) => e.fill === "#ffc9c9"), "the fill swatch colours every highlighted cell");
+assert.equal((await tbEl(tbH.cellIds[0][0])).fill === "#ffc9c9", false, "...and no other cell");
+await page.click('.md-tablecells .md-tc-texts [data-tc-color="#e03131"]');
+await waitFor(async () => (await tbEl(tbH.cellIds[1][0])).color === "#e03131", "the text colour swatch colours the cell text");
+const tbRowH = (await tbBox(tbH.cellIds[1][0])).h;
+await page.click('.md-tablecells [data-tc-size="28"]');
+await waitFor(async () => (await tbEl(tbH.cellIds[1][0])).size === 28, "XL sets the cells' font size");
+assert.ok((await tbBox(tbH.cellIds[1][0])).h >= tbRowH, "...and the row fits the bigger text");
+// Header off and on again (restyles the table) keeps the cells' own look.
+await call("update_table", { id: tbH.id, header: false });
+await call("update_table", { id: tbH.id, header: true });
+assert.equal((await tbEl(tbH.cellIds[1][0])).fill, "#ffc9c9", "a cell's own fill survives a header toggle");
+// The whole table selected: the section styles every cell; Reset gives the table style back.
+await call("select", { ids: [tbH.id] });
+await page.waitForSelector('.md-tablecells .md-head-badge >> text=Whole table');
+await page.click(".md-tablecells .md-tc-reset");
+await waitFor(async () => (await tbEl(tbH.cellIds[1][0])).look === null && (await tbEl(tbH.cellIds[1][0])).fill !== "#ffc9c9", "Reset to table style drops the cells' own look");
+await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
+await page.keyboard.press(`${MOD}+Z`);
+await waitFor(async () => (await tbEl(tbH.cellIds[1][0])).fill === "#ffc9c9", "undo brings the look back");
+// MCP: several rows at once, a block of cells styled.
+const tbMcp = await call("update_table", { id: tbH.id, insertCol: -1, count: 2, cellStyle: [{ r: 0, c: 0, toC: 1, fill: "#a5d8ff", textColor: "#1971c2", align: "center", font: "Excalifont" }] });
+assert.equal(tbMcp.cols, 6, "update_table count inserts several columns");
+const tbM0 = await tbEl(tbH.cellIds[0][1]);
+assert.equal(tbM0.fill, "#a5d8ff", "update_table cellStyle fills a block of cells");
+assert.equal(tbM0.color, "#1971c2", "...and colours their text");
+await call("undo", {});
+assert.equal((await tbTables())[0].cols, 4, "update_table with cellStyle is one undo step");
+
 // build_diagram tables: laid out as a node, edges bound to it.
 await call("new_drawing", { title: "Table diagram" });
 await call("build_diagram", { nodes: [{ id: "tbSw", label: "core switch" }], tables: [{ id: "tbVlans", rows: [["VLAN", "Name"], ["10", "mgmt"], ["20", "servers"]] }], edges: [{ from: "tbSw", to: "tbVlans" }], x: 300, y: 400, zoom: false });

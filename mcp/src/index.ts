@@ -1177,7 +1177,7 @@ tool(
 );
 tool(
   "update_table",
-  "Change a table (id = the table, or any of its cells) in one undo step. Applied in this order: rows (replace all cell texts; the table takes their size), insertRow / deleteRow / insertCol / deleteCol (index, 0 = first; -1 inserts at the end), set (cell texts), columnWidths, header, align, style. Cells keep their ids, colours and arrows where they still exist. Returns the cells and the table as Markdown.",
+  "Change a table (id = the table, or any of its cells) in one undo step. Applied in this order: rows (replace all cell texts; the table takes their size), insertRow / deleteRow / insertCol / deleteCol (index, 0 = first; -1 inserts at the end; count = how many), set (cell texts), columnWidths, header, align, style, cellStyle (per-cell fill, text colour, font size, font, alignment). Cells keep their ids, colours and arrows where they still exist. Returns the cells and the table as Markdown.",
   {
     drawing,
     id: z.string().describe("The table's id (or one of its cells)"),
@@ -1186,11 +1186,28 @@ tool(
     deleteRow: z.number().int().optional(),
     insertCol: z.number().int().optional(),
     deleteCol: z.number().int().optional(),
+    count: z.number().int().min(1).optional().describe("How many rows / columns insertRow, insertCol, deleteRow and deleteCol add or remove (default 1)"),
     set: z.array(z.object({ r: z.number().int(), c: z.number().int(), text: z.union([z.string(), z.number()]) })).optional().describe("Cell texts to set, by row r and column c (0-based)"),
     columnWidths: z.array(z.number()).optional(),
     header: z.boolean().optional(),
     align: alignArg.optional(),
     style: tableStyleArg.optional(),
+    cellStyle: z
+      .array(
+        z.object({
+          r: z.number().int(),
+          c: z.number().int(),
+          toR: z.number().int().optional().describe("Last row of a block (default r)"),
+          toC: z.number().int().optional().describe("Last column of a block (default c)"),
+          fill: z.string().nullable().optional().describe("Cell fill colour (#rrggbb)"),
+          textColor: z.string().nullable().optional(),
+          fontSize: z.number().nullable().optional(),
+          font: z.string().nullable().optional().describe("Font name (list_fonts)"),
+          align: z.enum(["left", "center", "right"]).nullable().optional(),
+        }),
+      )
+      .optional()
+      .describe("A look of their own for cells or blocks of cells (null = back to the table's). Kept through re-layouts, header toggles and style changes; rows regrow for a bigger font."),
   },
   call("update_table"),
 );

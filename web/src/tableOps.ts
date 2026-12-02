@@ -8,11 +8,20 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import type { TableOpId } from "../../shared/types";
 import {
   CELL_KEY,
-  deleteCol,
-  deleteRow,
-  insertCol,
-  insertRow,
+  CELL_LOOK_KEY,
+  CELL_TEXT_KEY,
+  cellRefOf,
+  normalizeCellLook,
+  patchLook,
+  type CellLook,
+  type CellLookPatch,
+  deleteCols,
+  deleteRows,
+  insertCols,
+  insertRows,
+  rangeOf,
   setHeader,
+  type CellRange,
   toCsv,
   toMarkdown,
   cellFill,
@@ -111,7 +120,7 @@ export function measureCell(text: string, width: number, font: Font): number {
 export interface BuildOptions {
   /** Where the table's top-left goes (default: the container's, else 0, 0). */
   at?: { x: number; y: number };
-  /** Fills and borders from the model's style for every cell (header toggle, MCP style). */
+  /** Every cell without a look of its own takes the model's fills, borders and text style again. */
   restyle?: boolean;
   /** Defaults for a new table's texts. */
   fontFamily?: number;
@@ -119,6 +128,8 @@ export interface BuildOptions {
   id?: string;
   /** Extra customData for a new container (e.g. a diagram id). */
   data?: Loose;
+  /** Look changes per cell element id (Table cells section, MCP cellStyle); null = back to default. */
+  looks?: Record<string, CellLookPatch>;
 }
 
 export interface BuildResult {
@@ -127,46 +138,83 @@ export interface BuildResult {
   added: El[];
 }
 
+interface TextStyle {
+  fontSize: number;
+  fontFamily: number;
+  strokeColor: string;
+  textAlign: CellAlign;
+}
+
 /**
  * Elements for `model`: the existing table's (`parts`) updated in place, keeping ids where a cell
- * still exists (model.ids, else the scene's), their style (colours, fonts set by hand) and arrows
- * bound to cells; new cells get the style of their column's neighbour or the model's.
+ * still exists (model.ids, else the scene's) and arrows bound to cells. Looks: a cell's own look
+ * (customData.mydrawCellLook) wins; else a fill / border / text style still at the old table
+ * default follows the model (header toggle, zebra, style change), and one set by hand is kept.
  */
 export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opts: BuildOptions = {}): BuildResult {
   const old = parts?.container;
+  const oldModel = parts?.model;
   const ids = model.ids ?? (parts ? idsOf(parts) : undefined);
   const oldById = new Map<string, TEl>();
   for (const e of parts?.members ?? []) oldById.set(e.id, e);
-  const textOf = (cell: TEl | undefined): TEl | undefined => {
+  const textOf = (cell: TEl | undefined): (TEl & Loose) | undefined => {
     const ref = cell?.boundElements?.find((b) => b.type === "text");
-    return ref ? oldById.get(ref.id) : undefined;
+    return ref ? (oldById.get(ref.id) as TEl & Loose | undefined) : undefined;
   };
-  const anyText = parts?.members.find((e) => e.type === "text") as (TEl & Loose) | undefined;
-  const baseFont: Font = {
-    fontSize: model.style.fontSize,
-    fontFamily: (anyText?.fontFamily as number | undefined) ?? opts.fontFamily ?? 6,
-  };
+  // Tables made before cell texts were marked: every text counts as laid out.
+  const legacy = !!parts && !parts.members.some((e) => e.type === "text" && (e.customData as Loose | undefined)?.[CELL_TEXT_KEY]);
+  const marked = (t: (TEl & Loose) | undefined) => !!t && (legacy || !!t.customData?.[CELL_TEXT_KEY]);
+  const anyText = parts?.members.find((e) => e.type === "text" && marked(e as TEl & Loose) && !normalizeCellLook(cellOfText(e)?.customData?.[CELL_LOOK_KEY]).fontFamily) as (TEl & Loose) | undefined;
+  function cellOfText(t: TEl): TEl | undefined {
+    return t.containerId ? oldById.get(t.containerId) : undefined;
+  }
+  const baseFamily = (anyText?.fontFamily as number | undefined) ?? opts.fontFamily ?? 6;
   const cellAt = (r: number, c: number) => {
     const id = ids?.[r]?.[c];
     return id ? oldById.get(id) : undefined;
   };
-  /** The element whose look a new cell copies: same column, nearest row (header rows only copy header rows). */
-  const neighbour = (r: number, c: number): TEl | undefined => {
-    for (let d = 1; d < model.rows; d++) {
-      for (const rr of [r - d, r + d]) {
-        if (rr < 0 || rr >= model.rows) continue;
-        if (model.header && (rr === 0) !== (r === 0)) continue;
-        const e = cellAt(rr, c);
-        if (e) return e;
-      }
+  const defaultText = (c: number): TextStyle => ({ fontSize: model.style.fontSize, fontFamily: baseFamily, strokeColor: model.style.textColor, textAlign: model.align?.[c] ?? "left" });
+  const lookOf = (prev: TEl | undefined): CellLook => {
+    const own = normalizeCellLook(prev?.customData?.[CELL_LOOK_KEY]);
+    const patch = prev ? opts.looks?.[prev.id] : undefined;
+    return patch ? patchLook(own, patch) : own;
+  };
+  const cleared = (prev: TEl | undefined, k: keyof CellLook) => !!prev && opts.looks?.[prev.id]?.[k] === null;
+  const textStyleAt = (r: number, c: number): TextStyle => {
+    const prev = cellAt(r, c);
+    const t = textOf(prev);
+    const def = defaultText(c);
+    const oldDef = oldModel ? { fontSize: oldModel.style.fontSize, strokeColor: oldModel.style.textColor, textAlign: oldModel.align?.[c] ?? "left" } : null;
+    let st: TextStyle = def;
+    if (t && marked(t) && !opts.restyle) {
+      // Each field set by hand stays; one still at the old default follows the new default.
+      st = {
+        fontSize: oldDef && t.fontSize === oldDef.fontSize ? def.fontSize : (t.fontSize as number),
+        fontFamily: t.fontFamily as number,
+        strokeColor: oldDef && t.strokeColor === oldDef.strokeColor ? def.strokeColor : (t.strokeColor as string),
+        textAlign: oldDef && t.textAlign === oldDef.textAlign ? def.textAlign : (t.textAlign as CellAlign),
+      };
     }
-    return undefined;
+    if (cleared(prev, "fontSize")) st = { ...st, fontSize: def.fontSize };
+    if (cleared(prev, "fontFamily")) st = { ...st, fontFamily: def.fontFamily };
+    if (cleared(prev, "textColor")) st = { ...st, strokeColor: def.strokeColor };
+    if (cleared(prev, "align")) st = { ...st, textAlign: def.textAlign };
+    const look = lookOf(prev);
+    return {
+      fontSize: look.fontSize ?? st.fontSize,
+      fontFamily: look.fontFamily ?? st.fontFamily,
+      strokeColor: look.textColor ?? st.strokeColor,
+      textAlign: look.align ?? st.textAlign,
+    };
   };
-  const fontAt = (r: number, c: number): Font => {
-    const t = (textOf(cellAt(r, c)) ?? textOf(neighbour(r, c))) as (TEl & Loose) | undefined;
-    return t ? { fontSize: t.fontSize as number, fontFamily: t.fontFamily as number } : baseFont;
+  const styles = new Map<string, TextStyle>();
+  const styleAt = (r: number, c: number) => {
+    const k = `${r},${c}`;
+    let v = styles.get(k);
+    if (!v) styles.set(k, (v = textStyleAt(r, c)));
+    return v;
   };
-  const layout = tableLayout(model, (text, w, r, c) => measureCell(text, w, fontAt(r, c)));
+  const layout = tableLayout(model, (text, w, r, c) => measureCell(text, w, styleAt(r, c)));
   const origin = opts.at ?? (old ? { x: old.x, y: old.y } : { x: 0, y: 0 });
   const tableId = old?.id ?? opts.id ?? randomId();
   const groupIds = old?.groupIds.length ? [...old.groupIds] : [randomId()];
@@ -176,9 +224,10 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
   const added: El[] = [];
 
   const kData = { ...(old?.customData ?? {}), ...(opts.data ?? {}), [TABLE_KEY]: storedModel(model) };
+  const borderFollows = (stroke: string) => opts.restyle || !oldModel || stroke === oldModel.style.border;
   let container: El;
   if (old) {
-    container = newElementWith(old as El, { x: origin.x, y: origin.y, width: layout.width, height: layout.height, customData: kData, ...live, ...(opts.restyle ? { strokeColor: model.style.border } : {}) } as never);
+    container = newElementWith(old as El, { x: origin.x, y: origin.y, width: layout.width, height: layout.height, customData: kData, ...live, ...(borderFollows(old.strokeColor) ? { strokeColor: model.style.border } : {}) } as never);
     changed.push(container);
   } else {
     const [made] = convertToExcalidrawElements([
@@ -192,21 +241,24 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
   for (const b of layout.cells) {
     const { r, c } = b;
     const prev = cellAt(r, c);
-    const like = prev ?? neighbour(r, c);
-    const prevText = textOf(prev) as (TEl & Loose) | undefined;
-    const likeText = (prevText ?? textOf(like)) as (TEl & Loose) | undefined;
+    const prevText = textOf(prev);
     const text = model.cells[r][c];
     const cellId = prev?.id ?? randomId();
     keep.add(cellId);
-    const fill = opts.restyle || !like || model.style.stripe ? cellFill(model, r) : (like.backgroundColor as string);
-    const stroke = opts.restyle || !like ? model.style.border : like.strokeColor;
-    const look: Loose = like && !opts.restyle
-      ? { strokeColor: stroke, backgroundColor: fill, fillStyle: like.fillStyle, strokeWidth: like.strokeWidth, strokeStyle: like.strokeStyle, roughness: like.roughness, opacity: like.opacity }
+    const look = lookOf(prev);
+    let fill: string;
+    if (look.fill) fill = look.fill;
+    else if (!prev || opts.restyle || cleared(prev, "fill")) fill = cellFill(model, r);
+    else {
+      const oldR = cellRefOf(prev.customData)?.r;
+      const oldDefault = oldModel && oldR !== undefined && oldR < oldModel.rows ? cellFill(oldModel, oldR) : undefined;
+      fill = prev.backgroundColor === oldDefault ? cellFill(model, r) : prev.backgroundColor;
+    }
+    const stroke = !prev || borderFollows(prev.strokeColor) ? model.style.border : prev.strokeColor;
+    const shape: Loose = prev
+      ? { strokeColor: stroke, backgroundColor: fill, fillStyle: prev.fillStyle, strokeWidth: prev.strokeWidth, strokeStyle: prev.strokeStyle, roughness: prev.roughness, opacity: prev.opacity }
       : { strokeColor: stroke, backgroundColor: fill, fillStyle: "solid", strokeWidth: 1, roughness: 0 };
-    const font = fontAt(r, c);
-    const labelStyle: Loose = likeText
-      ? { fontSize: likeText.fontSize, fontFamily: likeText.fontFamily, strokeColor: likeText.strokeColor, textAlign: prevText ? prevText.textAlign : (model.align?.[c] ?? likeText.textAlign), verticalAlign: "middle" }
-      : { fontSize: font.fontSize, fontFamily: font.fontFamily, strokeColor: model.style.textColor, textAlign: (model.align?.[c] ?? "left") as CellAlign, verticalAlign: "middle" };
+    const ts = styleAt(r, c);
     const skeleton: Loose = {
       type: "rectangle",
       id: cellId,
@@ -215,26 +267,29 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
       width: b.width,
       height: b.height,
       roundness: null,
-      ...look,
-      ...(text ? { label: { text, ...labelStyle } } : {}),
+      ...shape,
+      ...(text ? { label: { text, ...ts, verticalAlign: "middle" } } : {}),
     };
     const made = convertToExcalidrawElements([skeleton as never], { regenerateIds: false });
     const madeCell = made.find((e) => e.id === cellId)!;
     const madeText = made.find((e) => e.type === "text") as (El & Loose) | undefined;
-    const cellData = { ...((prev?.customData as Loose | undefined) ?? {}), [CELL_KEY]: { table: tableId, r, c } };
+    const cellData: Loose = { ...((prev?.customData as Loose | undefined) ?? {}), [CELL_KEY]: { table: tableId, r, c } };
+    if (Object.keys(look).length) cellData[CELL_LOOK_KEY] = look;
+    else delete cellData[CELL_LOOK_KEY];
     // Arrows bound to the cell stay bound; the text entry is set below.
     const otherBound = (prev?.boundElements ?? []).filter((x) => x.type !== "text");
     let textEl: El | undefined;
     if (madeText) {
-      const { id: _id, version: _v, versionNonce: _n, ...rest } = madeText;
+      const { id: _id, version: _v, versionNonce: _n, customData: _cd, ...rest } = madeText;
+      const textData = { ...((prevText?.customData as Loose | undefined) ?? {}), [CELL_TEXT_KEY]: true };
       textEl = prevText
-        ? newElementWith(prevText as El, { ...rest, containerId: cellId, groupIds, frameId, ...live } as never)
-        : ({ ...madeText, containerId: cellId, groupIds, frameId, ...live } as El);
+        ? newElementWith(prevText as El, { ...rest, customData: textData, containerId: cellId, groupIds, frameId, ...live } as never)
+        : ({ ...madeText, customData: textData, containerId: cellId, groupIds, frameId, ...live } as El);
       keep.add(textEl.id);
     }
     const bound = [...otherBound, ...(textEl ? [{ id: textEl.id, type: "text" as const }] : [])];
-    const geo = { x: madeCell.x, y: madeCell.y, width: b.width, height: b.height, groupIds, frameId, customData: cellData, boundElements: bound, ...live };
-    if (prev) changed.push(newElementWith(prev as El, { ...geo, ...(opts.restyle || model.style.stripe ? { backgroundColor: fill, ...(opts.restyle ? { strokeColor: stroke } : {}) } : {}) } as never));
+    const geo = { x: madeCell.x, y: madeCell.y, width: b.width, height: b.height, groupIds, frameId, customData: cellData, boundElements: bound, backgroundColor: fill, strokeColor: stroke, ...live };
+    if (prev) changed.push(newElementWith(prev as El, geo as never));
     else added.push({ ...madeCell, ...geo } as El);
     if (textEl) (prevText ? changed : added).push(textEl);
   }
@@ -281,12 +336,12 @@ export function insertTable(api: ExcalidrawImperativeAPI, cells: readonly (reado
  * Change a table through its model (`fn` gets the model with the scene's cell ids and texts). One
  * undo step. Returns the new model, or null when `id` is not part of a table.
  */
-export function updateTable(api: ExcalidrawImperativeAPI, id: string, fn: (m: TableModel) => TableModel, opts: { restyle?: boolean; capture?: "now" | "join"; appState?: Partial<AppState> } = {}): TableModel | null {
+export function updateTable(api: ExcalidrawImperativeAPI, id: string, fn: (m: TableModel) => TableModel, opts: { restyle?: boolean; capture?: "now" | "join"; appState?: Partial<AppState>; looks?: Record<string, CellLookPatch> } = {}): TableModel | null {
   const parts = partsOf(api.getSceneElements(), id);
   if (!parts) return null;
   const base = { ...(modelFromScene(parts) ?? parts.model), ids: idsOf(parts) };
   const next = fn(base);
-  const r = buildTable(next, parts, { restyle: opts.restyle });
+  const r = buildTable(next, parts, { restyle: opts.restyle, looks: opts.looks });
   commitTable(api, r, opts.capture ?? "now", opts.appState);
   return storedModel(next);
 }
@@ -365,7 +420,113 @@ export function textsOfTable(p: TableParts): string[] {
 
 export { tableModelOf };
 
-export type CellTarget = { table: El; r: number | null; c: number | null };
+export type CellTarget = { table: El; r: number | null; c: number | null; range?: CellRange | null };
+
+/** The cells selected inside one table (after entering it), with the rows / columns they span. */
+export function selectedCells(api: ExcalidrawImperativeAPI): { table: El; cells: { id: string; r: number; c: number }[]; range: CellRange } | null {
+  const st = api.getAppState();
+  const els = api.getSceneElements() as El[];
+  const byId = new Map(els.map((e) => [e.id, e]));
+  let table: El | null = null;
+  const cells: { id: string; r: number; c: number }[] = [];
+  for (const id of Object.keys(st.selectedElementIds)) {
+    if (!st.selectedElementIds[id]) continue;
+    let el = byId.get(id);
+    if (el?.type === "text" && (el as El & { containerId?: string | null }).containerId) el = byId.get((el as El & { containerId: string }).containerId);
+    const hit = cellOf(els, el);
+    if (!hit) continue;
+    if (table && table.id !== hit.table.id) return null;
+    table = hit.table;
+    if (!cells.some((x) => x.id === el!.id)) cells.push({ id: el!.id, r: hit.r, c: hit.c });
+  }
+  const range = rangeOf(cells);
+  return table && range ? { table, cells, range } : null;
+}
+
+/** The selection as a table op target: the highlighted cells' range, else the selected cell or table. */
+export function selectionTarget(api: ExcalidrawImperativeAPI): CellTarget | null {
+  const sel = selectedCells(api);
+  if (sel && api.getAppState().editingGroupId) {
+    const { r0, c0 } = sel.range;
+    return { table: sel.table, r: r0, c: c0, range: sel.range };
+  }
+  return selectedTableCell(api);
+}
+
+/**
+ * The cells a look applies to: the selected cells of a table, else every cell of the selected
+ * table(s). Keyed by table id.
+ */
+export function lookTargets(api: ExcalidrawImperativeAPI): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const sel = selectedCells(api);
+  if (sel && api.getAppState().editingGroupId) {
+    out.set(sel.table.id, sel.cells.map((x) => x.id));
+    return out;
+  }
+  const st = api.getAppState();
+  const els = api.getSceneElements() as El[];
+  const byId = new Map(els.map((e) => [e.id, e]));
+  for (const id of Object.keys(st.selectedElementIds)) {
+    if (!st.selectedElementIds[id]) continue;
+    const t = tableOfElement(els, byId.get(id));
+    if (!t || out.has(t.id)) continue;
+    const p = partsOf(els, t.id);
+    if (p) out.set(t.id, p.cells.flat().filter((x): x is TEl => !!x).map((x) => x.id));
+  }
+  return out;
+}
+
+/** The common look of cells (a field is set only when every cell has the same value). */
+export function commonLook(api: ExcalidrawImperativeAPI, targets: Map<string, string[]>): { fill?: string; textColor?: string; fontSize?: number; fontFamily?: number; align?: CellAlign; custom: boolean } {
+  const els = api.getSceneElements() as El[];
+  const byId = new Map(els.map((e) => [e.id, e]));
+  const vals: Record<string, Set<unknown>> = { fill: new Set(), textColor: new Set(), fontSize: new Set(), fontFamily: new Set(), align: new Set() };
+  let custom = false;
+  for (const ids of targets.values()) {
+    for (const id of ids) {
+      const cell = byId.get(id);
+      if (!cell) continue;
+      if (Object.keys(normalizeCellLook(cell.customData?.[CELL_LOOK_KEY])).length) custom = true;
+      vals.fill.add(cell.backgroundColor);
+      const tid = cell.boundElements?.find((b) => b.type === "text")?.id;
+      const t = tid ? (byId.get(tid) as (El & Loose) | undefined) : undefined;
+      if (t) {
+        vals.textColor.add(t.strokeColor);
+        vals.fontSize.add(t.fontSize);
+        vals.fontFamily.add(t.fontFamily);
+        vals.align.add(t.textAlign);
+      }
+    }
+  }
+  const one = <T,>(k: string): T | undefined => (vals[k].size === 1 ? ([...vals[k]][0] as T) : undefined);
+  return { fill: one("fill"), textColor: one("textColor"), fontSize: one("fontSize"), fontFamily: one("fontFamily"), align: one("align"), custom };
+}
+
+/** Give cells a look of their own (null fields go back to the table's default). One undo step. */
+export function styleCells(api: ExcalidrawImperativeAPI, targets: Map<string, string[]>, patch: CellLookPatch | ((cellId: string) => CellLookPatch | undefined), capture: "now" | "join" = "now"): number {
+  let n = 0;
+  const st = api.getAppState();
+  const keep = { selectedElementIds: st.selectedElementIds, selectedGroupIds: st.selectedGroupIds, editingGroupId: st.editingGroupId } as Partial<AppState>;
+  const changed: El[] = [];
+  const added: El[] = [];
+  for (const [tableId, ids] of targets) {
+    const parts = partsOf(api.getSceneElements() as El[], tableId);
+    if (!parts) continue;
+    const looks: Record<string, CellLookPatch> = {};
+    for (const id of ids) {
+      const p = typeof patch === "function" ? patch(id) : patch;
+      if (p) looks[id] = p;
+    }
+    const base = { ...(modelFromScene(parts) ?? parts.model), ids: idsOf(parts) };
+    const r = buildTable(base, parts, { looks });
+    changed.push(...r.changed);
+    added.push(...r.added);
+    n += ids.length;
+  }
+  if (changed.length || added.length) commitTable(api, { container: changed[0], changed, added }, capture, keep);
+  return n;
+}
 
 /**
  * A row / column op on `target` (a right-clicked cell) or the selection's cell / table. With the
@@ -373,33 +534,37 @@ export type CellTarget = { table: El; r: number | null; c: number | null };
  * Returns a message for a toast (warn when nothing happened).
  */
 export function tableOp(api: ExcalidrawImperativeAPI, op: TableOpId, target?: CellTarget | null): { message: string; warn?: boolean } {
-  const t = target ?? selectedTableCell(api);
+  const t: CellTarget | null = target ?? selectionTarget(api);
   if (!t) return { message: "Select a table or one of its cells first", warn: true };
   const m = modelOf(api.getSceneElements() as El[], t.table.id);
   if (!m) return { message: "Select a table or one of its cells first", warn: true };
   const r = t.r;
   const c = t.c;
-  if ((op === "deleteRow" || op === "deleteCol") && (r === null || c === null)) return { message: "Right-click the cell whose row or column to delete (or select it inside the table)", warn: true };
-  if (op === "deleteRow" && m.rows <= 1) return { message: "A table keeps at least one row", warn: true };
-  if (op === "deleteCol" && m.cols <= 1) return { message: "A table keeps at least one column", warn: true };
+  // Several cells highlighted: as many rows / columns as they span, next to them.
+  const g = t.range ?? (r !== null && c !== null ? { r0: r, r1: r, c0: c, c1: c } : null);
+  const nr = g ? g.r1 - g.r0 + 1 : 1;
+  const nc = g ? g.c1 - g.c0 + 1 : 1;
+  if ((op === "deleteRow" || op === "deleteCol") && !g) return { message: "Right-click the cell whose row or column to delete (or select it inside the table)", warn: true };
+  if (op === "deleteRow" && nr >= m.rows) return { message: "A table keeps at least one row", warn: true };
+  if (op === "deleteCol" && nc >= m.cols) return { message: "A table keeps at least one column", warn: true };
   const fn: Record<TableOpId, (x: TableModel) => TableModel> = {
-    rowAbove: (x) => insertRow(x, r ?? 0),
-    rowBelow: (x) => insertRow(x, r === null ? x.rows : r + 1),
-    colLeft: (x) => insertCol(x, c ?? 0),
-    colRight: (x) => insertCol(x, c === null ? x.cols : c + 1),
-    deleteRow: (x) => deleteRow(x, r!),
-    deleteCol: (x) => deleteCol(x, c!),
+    rowAbove: (x) => insertRows(x, g ? g.r0 : 0, nr),
+    rowBelow: (x) => insertRows(x, g ? g.r1 + 1 : x.rows, nr),
+    colLeft: (x) => insertCols(x, g ? g.c0 : 0, nc),
+    colRight: (x) => insertCols(x, g ? g.c1 + 1 : x.cols, nc),
+    deleteRow: (x) => deleteRows(x, g!.r0, g!.r1),
+    deleteCol: (x) => deleteCols(x, g!.c0, g!.c1),
     toggleHeader: (x) => setHeader(x, !x.header),
   };
   const next = updateTable(api, t.table.id, fn[op], { restyle: op === "toggleHeader" });
   if (!next) return { message: "That table could not be changed", warn: true };
   const messages: Record<TableOpId, string> = {
-    rowAbove: "Row inserted",
-    rowBelow: "Row inserted",
-    colLeft: "Column inserted",
-    colRight: "Column inserted",
-    deleteRow: "Row deleted",
-    deleteCol: "Column deleted",
+    rowAbove: nr > 1 ? `${nr} rows inserted` : "Row inserted",
+    rowBelow: nr > 1 ? `${nr} rows inserted` : "Row inserted",
+    colLeft: nc > 1 ? `${nc} columns inserted` : "Column inserted",
+    colRight: nc > 1 ? `${nc} columns inserted` : "Column inserted",
+    deleteRow: nr > 1 ? `${nr} rows deleted` : "Row deleted",
+    deleteCol: nc > 1 ? `${nc} columns deleted` : "Column deleted",
     toggleHeader: next.header ? "Header row on" : "Header row off",
   };
   return { message: `${messages[op]} (${next.rows} × ${next.cols})` };

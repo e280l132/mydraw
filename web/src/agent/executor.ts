@@ -13,8 +13,8 @@ import { matchCount } from "../rulesSync";
 import { getComponents, getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
 import { componentSummary, elementBounds, findComponent, instanceRef, labelKey, mainKey, type CompEl } from "../../../shared/components";
 import { addComponentFilesFor, createComponent, instanceElements, updateComponentFrom } from "../componentOps";
-import { modelOf, partsOf, sizeTableNodes, swapTableNodes, tableElements, updateTable } from "../tableOps";
-import { deleteCol, deleteRow, insertCol, insertRow, normalizeStyle as normalizeTableStyle, rectangular, resizeCol, setCell, tableFromCells, toMarkdown, type CellAlign, type TableModel } from "../../../shared/table";
+import { modelOf, partsOf, sizeTableNodes, styleCells, swapTableNodes, tableElements, updateTable } from "../tableOps";
+import { normalizeStyle as normalizeTableStyle, rectangular, resizeCol, setCell, tableFromCells, toMarkdown, type CellAlign, type TableModel, insertRows, insertCols, deleteRows, deleteCols, normalizeLookPatch, type CellLookPatch } from "../../../shared/table";
 import { findFlow, flowFromStepBadges, flowSummary, normalizeFlows, upsertFlow, type Flow, type FlowStep } from "../../../shared/flows";
 import { endFlow, flowGo, getFlowPlay, playFlow, withFlowExport } from "../flowPlay";
 import { stepView } from "../../../shared/flows";
@@ -809,10 +809,11 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
             return { ...fresh, colWidths: keepW, ids, ...(m.align ? { align: rows[0].map((_, c) => m.align![c] ?? "left") } : {}) };
           });
         }
-        if (p.insertRow !== undefined) ops.push((m) => insertRow(m, p.insertRow === -1 ? m.rows : idx(p.insertRow, "insertRow")));
-        if (p.deleteRow !== undefined) ops.push((m) => deleteRow(m, idx(p.deleteRow, "deleteRow")));
-        if (p.insertCol !== undefined) ops.push((m) => insertCol(m, p.insertCol === -1 ? m.cols : idx(p.insertCol, "insertCol")));
-        if (p.deleteCol !== undefined) ops.push((m) => deleteCol(m, idx(p.deleteCol, "deleteCol")));
+        const count = typeof p.count === "number" && p.count >= 1 ? Math.floor(p.count) : 1;
+        if (p.insertRow !== undefined) ops.push((m) => insertRows(m, p.insertRow === -1 ? m.rows : idx(p.insertRow, "insertRow"), count));
+        if (p.deleteRow !== undefined) ops.push((m) => { const r = idx(p.deleteRow, "deleteRow"); if (count >= m.rows) throw new Error("a table keeps at least one row"); return deleteRows(m, r, r + count - 1); });
+        if (p.insertCol !== undefined) ops.push((m) => insertCols(m, p.insertCol === -1 ? m.cols : idx(p.insertCol, "insertCol"), count));
+        if (p.deleteCol !== undefined) ops.push((m) => { const c = idx(p.deleteCol, "deleteCol"); if (count >= m.cols) throw new Error("a table keeps at least one column"); return deleteCols(m, c, c + count - 1); });
         if (Array.isArray(p.set)) {
           for (const raw of p.set as Record<string, unknown>[]) {
             const r = idx(raw?.r, "set[].r");
@@ -827,11 +828,44 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         if (typeof p.header === "boolean") ops.push((m) => ({ ...m, header: p.header as boolean }));
         if (Array.isArray(p.align)) ops.push((m) => ({ ...m, align: Array.from({ length: m.cols }, (_, c) => ((p.align as string[])[c] === "center" || (p.align as string[])[c] === "right" ? (p.align as CellAlign[])[c] : "left")) }));
         if (p.style !== undefined) ops.push((m) => ({ ...m, style: normalizeTableStyle(p.style, m.style) }));
-        if (!ops.length) throw new Error("nothing to change: give rows, set, insertRow, deleteRow, insertCol, deleteCol, columnWidths, header, align or style");
+        // Cell looks: [{r, c, toR?, toC?, fill, textColor, fontSize, font, align}] (null = back to the table's).
+        const cellStyles: { r0: number; r1: number; c0: number; c1: number; patch: CellLookPatch }[] = [];
+        if (Array.isArray(p.cellStyle)) {
+          for (const raw of p.cellStyle as Record<string, unknown>[]) {
+            const r = idx(raw?.r, "cellStyle[].r");
+            const c = idx(raw?.c, "cellStyle[].c");
+            const toR = raw.toR === undefined ? r : idx(raw.toR, "cellStyle[].toR");
+            const toC = raw.toC === undefined ? c : idx(raw.toC, "cellStyle[].toC");
+            const look: Record<string, unknown> = { ...raw };
+            if (typeof raw.font === "string") {
+              const f = fontIdOf(raw.font);
+              if (f === undefined) throw new Error(`cellStyle: unknown font "${raw.font}" (list_fonts lists them)`);
+              look.fontFamily = f;
+            } else if (raw.font === null) look.fontFamily = null;
+            const patch = normalizeLookPatch(look);
+            if (!Object.keys(patch).length) throw new Error("cellStyle: give fill, textColor, fontSize, font or align (null = back to the table's)");
+            cellStyles.push({ r0: Math.min(r, toR), r1: Math.max(r, toR), c0: Math.min(c, toC), c1: Math.max(c, toC), patch });
+          }
+        }
+        if (!ops.length && !cellStyles.length) throw new Error("nothing to change: give rows, set, insertRow, deleteRow, insertCol, deleteCol, columnWidths, header, align, style or cellStyle");
         const restyle = p.style !== undefined || typeof p.header === "boolean";
-        const next = updateTable(api, id, (m) => ops.reduce((acc, f) => f(acc), m), { restyle });
+        const next = ops.length ? updateTable(api, id, (m) => ops.reduce((acc, f) => f(acc), m), { restyle }) : modelOf(api.getSceneElements() as El[], id);
         if (!next) throw new Error(`"${id}" is not a table`);
         const tableId = partsOf(api.getSceneElements() as El[], id)!.container.id;
+        if (cellStyles.length) {
+          const parts = partsOf(api.getSceneElements() as El[], tableId)!;
+          const byCell = new Map<string, CellLookPatch>();
+          for (const s of cellStyles) {
+            for (let r = s.r0; r <= s.r1; r++) {
+              for (let c = s.c0; c <= s.c1; c++) {
+                const cell = parts.cells[r]?.[c];
+                if (!cell) throw new Error(`cellStyle: no cell (${r}, ${c}) in a ${parts.model.rows} x ${parts.model.cols} table`);
+                byCell.set(cell.id, { ...(byCell.get(cell.id) ?? {}), ...s.patch });
+              }
+            }
+          }
+          styleCells(api, new Map([[tableId, [...byCell.keys()]]]), (cid) => byCell.get(cid), ops.length ? "join" : "now");
+        }
         return { id: tableId, rows: next.rows, cols: next.cols, cells: next.cells, markdown: toMarkdown(modelOf(api.getSceneElements() as El[], tableId) ?? next) };
       }
 

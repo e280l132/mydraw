@@ -6201,3 +6201,42 @@ input.md-is-range {
   height: 2px;
   margin-top: -1px;
 }
+
+/* Table cells section (item 20 follow-up) */
+.md-tablecells .md-tc-label {
+  font-size: 0.75rem;
+  color: var(--color-gray-60, #666);
+  margin: 4px 0 2px;
+}
+.md-tablecells .md-tc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.md-tablecells .md-tc-swatch {
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+}
+.md-tablecells .md-tc-custom {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+.md-tablecells .md-tc-size-num {
+  width: 48px;
+}
+.md-tablecells .md-tc-font {
+  width: 100%;
+  font: inherit;
+  padding: 3px 4px;
+}
+.md-tablecells .md-chip.on {
+  outline: 2px solid var(--color-primary, #6965db);
+}
