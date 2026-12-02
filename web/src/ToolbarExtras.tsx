@@ -1,5 +1,5 @@
 // mydraw's own tools in Excalidraw's shape toolbar (after its shapes, before the extra-tools "⋯"):
-// Table (with a rows × columns picker) and Icons & stencils (the library panel).
+// Table (with a rows × columns picker).
 // Excalidraw has no API for toolbar items: a host element is put before
 // `.App-toolbar__extra-tools-trigger` (each tab's toolbar) and kept there by a MutationObserver;
 // the buttons are rendered into it with a portal. See EXCALIDRAW-UPGRADE.md.
@@ -87,16 +87,6 @@ function Buttons({ onCommand }: { onCommand(cmd: MenuCommand): void }) {
           <Icon>
             <rect x="3.5" y="4.5" width="17" height="15" rx="1.5" />
             <path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15M15 4.5v15" />
-          </Icon>
-        </div>
-      </button>
-      <button type="button" className="ToolIcon_type_button ToolIcon md-tb-btn" data-md-tool="stencils" title="Icons & stencils (AWS, Azure, GCP, Kubernetes, network…)" aria-label="Icons and stencils" onClick={() => onCommand({ type: "toggleStencils" })}>
-        <div className="ToolIcon__icon">
-          <Icon>
-            <rect x="4" y="4" width="7" height="7" rx="1.5" />
-            <circle cx="16.5" cy="7.5" r="3.5" />
-            <path d="M7.5 13.5l3.5 6h-7z" />
-            <rect x="13" y="13" width="7" height="7" rx="3.5" strokeDasharray="2 1.6" />
           </Icon>
         </div>
       </button>

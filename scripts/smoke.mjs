@@ -5327,7 +5327,7 @@ assert.ok((await cmLabels()).includes("core-rtr"), "...with its own label");
 assert.ok((await call("get_scene")).elements.some((e) => e.type === "arrow" && e.from === "cmA" && e.to === "cmB"), "...and the edge is bound to it");
 await call("save", { path: cmPath });
 
-step("Tables (item 20): toolbar Table picker (+ Icons button), insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
+step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");
 // The toolbar's Table button: a rows x columns picker.
@@ -5336,7 +5336,6 @@ await page.waitForSelector(tbTool);
 await sleep(300);
 assert.equal(await page.locator('.md-drawing:not([style*="display: none"]) .App-toolbar .md-toolbar-extras-divider').count(), 1, "the toolbar gets one divider before mydraw's tools (not one per re-render)");
 assert.equal(await page.locator('.md-drawing:not([style*="display: none"]) .App-toolbar .md-toolbar-extras').count(), 1, "...and one group of mydraw's tools");
-assert.ok(await page.locator('.md-drawing:not([style*="display: none"]) .App-toolbar [data-md-tool="stencils"]').count(), "the toolbar has Icons & stencils");
 await page.click(tbTool);
 await page.hover('.md-table-picker-cell[data-r="2"][data-c="4"]');
 assert.match(await page.locator(".md-table-picker-label").innerText(), /2 × 4/, "the picker shows the size under the pointer");
