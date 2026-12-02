@@ -1,5 +1,5 @@
 // Builds the list of things the command palette can run, from the current app state.
-import { HIGHLIGHT_LABELS, HIGHLIGHTS } from "../../shared/askClaude";
+import { ASK_MODEL_LABELS, ASK_MODELS, HIGHLIGHT_LABELS, HIGHLIGHTS } from "../../shared/askClaude";
 import { SELECT_PICKS } from "../../shared/selectWhere";
 import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import { EXTRA_FILLS } from "../../shared/fills";
@@ -87,7 +87,7 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("View", "Remove all guide lines", { type: "clearGuides" }, { keywords: "guides delete clear rulers" });
   cmd("View", "Diagram as code (on / off)", { type: "toggleCodePane" }, { hint: sc("codePane"), keywords: "code yaml mermaid text editor spec d2 structurizr pane source" });
   cmd("View", "Minimap (on / off)", { type: "toggleMinimap" }, { hint: sc("minimap"), keywords: "overview navigator thumbnail map pan zoom whole drawing" });
-  cmd("View", "Pin / unpin style panel", { type: "togglePinPanel" }, { keywords: "colors styles sidebar keep open always show stroke fill panel" });
+  cmd("View", "Keep style panel open (on / off)", { type: "togglePinPanel" }, { keywords: "pin unpin colors styles sidebar keep open always show stroke fill panel" });
   cmd("Text", "Bold (selected text and labels)", { type: "toggleBold" }, { hint: sc("bold"), keywords: "font weight strong heavy b" });
   cmd("Text", "Italic (selected text and labels)", { type: "toggleItalic" }, { hint: sc("italic"), keywords: "font slant oblique i" });
   cmd("View", "Show / hide grid", { type: "toggleGrid" }, { hint: sc("grid"), keywords: "layout align lines dots guide snap background" });
@@ -104,38 +104,38 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
       }
     }, { hint: a.keys || undefined, keywords: "align distribute arrange line up space evenly layout" });
   }
-  cmd("Edit", "Tidy (keep the arrangement: line up, even gaps, fix overlaps)", { type: "tidyLayout" }, { keywords: "tidy clean up straighten line up align rows columns overlap neat selection" });
-  cmd("Edit", "Re-layout (fresh automatic layout, only if cleaner)", { type: "relayout" }, { keywords: "auto layout arrange rearrange organize elk layout again selection" });
+  cmd("Arrange", "Tidy (keep the arrangement: line up, even gaps, fix overlaps)", { type: "tidyLayout" }, { keywords: "tidy clean up straighten line up align rows columns overlap neat selection" });
+  cmd("Arrange", "Re-layout (fresh automatic layout, only if cleaner)", { type: "relayout" }, { keywords: "auto layout arrange rearrange organize elk layout again selection" });
   for (const p of SELECT_PICKS) cmd("Select", p.label, { type: "selectWhere", pick: p.id }, { keywords: "select by type all every filter find pick choose" });
   cmd("Edit", "Replace selection with…", { type: "replaceShape" }, { keywords: "change shape swap icon convert turn into keep connections arrows" });
   cmd("Style", "Edit style of the selected element (JSON)…", { type: "editStyle" }, { keywords: "raw json style fields stroke fill width opacity font shadow gradient advanced" });
   cmd("Arrange", "Same width as the largest selected shape", { type: "matchSize", dimension: "width" }, { keywords: "make same size match width equal resize" });
   cmd("Arrange", "Same height as the largest selected shape", { type: "matchSize", dimension: "height" }, { keywords: "make same size match height equal resize" });
   cmd("Arrange", "Same size as the largest selected shape", { type: "matchSize", dimension: "both" }, { keywords: "make same size match equal resize dimensions" });
-  for (const k of LAYOUT_KINDS) cmd("Layout", `Layout: ${k.label.toLowerCase()}`, { type: "layoutAs", kind: k.id }, { keywords: `arrange auto layout re-layout selection ${k.keywords}` });
-  cmd("Edit", "Show IP under label", { type: "labelProperty", key: "ip" }, { keywords: "placeholder %ip% address label template property value data" });
-  cmd("Edit", "Show hostname under label", { type: "labelProperty", key: "hostname" }, { keywords: "placeholder %hostname% host label template property value data" });
+  for (const k of LAYOUT_KINDS) cmd("Arrange", `Layout: ${k.label.toLowerCase()}`, { type: "layoutAs", kind: k.id }, { keywords: `lay out as arrange auto layout re-layout selection ${k.keywords}` });
+  cmd("Diagram", "Show IP under label", { type: "labelProperty", key: "ip" }, { keywords: "placeholder %ip% address label template property value data" });
+  cmd("Diagram", "Show hostname under label", { type: "labelProperty", key: "hostname" }, { keywords: "placeholder %hostname% host label template property value data" });
   cmd("Diagram", "Trace dependencies (what it reaches / what reaches it)", { type: "trace" }, { hint: sc("trace"), keywords: "trace path upstream downstream depends dependency dependencies impact blast radius reach reaches what breaks highlight dim" });
   cmd("Diagram", "Trace path between the two selected nodes", { type: "tracePath" }, { keywords: "trace path paths route between connection how connected from to" });
-  cmd("Edit", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
-  cmd("Edit", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
-  cmd("Edit", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });
-  cmd("Diagram", "Document this diagram… (Claude explains it: flows, dependencies, single points of failure)", { type: "documentDiagram" }, { keywords: "ai claude document explain describe docs markdown readme write up spof single point failure dependencies flows read only" });
-  cmd("Export", "Export as document (no Claude)", { type: "exportDoc" }, { keywords: "document markdown md doc readme template inventory svg explain" });
-  cmd("Edit", "Polish with Claude (colours by role, fills, strokes, shadows, arrow kinds)", { type: "polishWithClaude" }, { keywords: "ai claude polish restyle pretty beautify design colors colours shadow style look nicer agent selection" });
-  cmd("Edit", "Snap selection to grid", { type: "snapToGrid" }, { keywords: "align layout line up round position" });
+  cmd("Arrange", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
+  cmd("Claude", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
+  cmd("Claude", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });
+  cmd("Claude", "Document this diagram… (Claude explains it: flows, dependencies, single points of failure)", { type: "documentDiagram" }, { keywords: "ai claude document explain describe docs markdown readme write up spof single point failure dependencies flows read only" });
+  cmd("Claude", "Document without Claude (export as document)", { type: "exportDoc" }, { keywords: "document markdown md doc readme template inventory svg explain" });
+  cmd("Claude", "Polish with Claude (colours by role, fills, strokes, shadows, arrow kinds)", { type: "polishWithClaude" }, { keywords: "ai claude polish restyle pretty beautify design colors colours shadow style look nicer agent selection" });
+  cmd("Arrange", "Snap selection to grid", { type: "snapToGrid" }, { keywords: "align layout line up round position" });
   add("Edit", "Link selection to a drawing…", c.linkSelection, { keywords: "hyperlink drill down open diagram" });
   add("Edit", "Remove links from selection", c.clearLinks, { keywords: "hyperlink unlink" });
   cmd("View", "Start presentation (frames as slides)", { type: "present" }, { hint: sc("present"), keywords: "slides fullscreen present show pages" });
   cmd("File", "Version history…", { type: "versionHistory" }, { hint: sc("versionHistory"), keywords: "snapshots restore previous older undo save compare diff scrub" });
   cmd("File", "Save named version…", { type: "saveNamedVersion" }, { hint: sc("saveNamedVersion"), keywords: "snapshot milestone checkpoint tag label version history keep" });
-  cmd("Edit", "Fonts…", { type: "fonts" }, { keywords: "font typeface handwriting hand drawn cartoon comic professional serif sans mono download google install" }),
-  cmd("Edit", "Quick connect shortcuts…", { type: "quickConnectSettings" }, { keywords: "keyboard modifiers option command shift click handle plus arrow link rebind settings preferences" });
-  cmd("File", "Import diagram from text (CSV / YAML / Mermaid)…", { type: "importText" }, { hint: sc("importText"), keywords: "paste hosts list diagram as code build generate" });
-  cmd("Edit", "Inventory table…", { type: "inventory" }, { hint: sc("inventory"), keywords: "nodes hosts ip hostname properties grid spreadsheet" });
+  cmd("Preferences", "Fonts…", { type: "fonts" }, { keywords: "font typeface handwriting hand drawn cartoon comic professional serif sans mono download google install" }),
+  cmd("Preferences", "Quick connect shortcuts…", { type: "quickConnectSettings" }, { keywords: "keyboard modifiers option command shift click handle plus arrow link rebind settings preferences" });
+  cmd("Diagram", "Import diagram from text (CSV / YAML / Mermaid)…", { type: "importText" }, { hint: sc("importText"), keywords: "paste hosts list diagram as code build generate" });
+  cmd("Diagram", "Inventory table…", { type: "inventory" }, { hint: sc("inventory"), keywords: "nodes hosts ip hostname properties grid spreadsheet" });
   cmd("Edit", "Find and replace…", { type: "findReplace" }, { hint: sc("findReplace"), keywords: "search text rename" });
   cmd("Help", "mydraw features and shortcuts…", { type: "help" }, { keywords: "help guide manual shortcuts keys docs what can it do" });
-  cmd("Help", "Command line & Claude Code setup…", { type: "setup" }, { keywords: "install cli terminal mydraw command claude code mcp connect register applications move" });
+  cmd("Claude", "Command line & Claude Code setup…", { type: "setup" }, { keywords: "install cli terminal mydraw command claude code mcp connect register applications move" });
   cmd("Help", "Check for updates…", { type: "checkUpdates" }, { keywords: "update upgrade new version release download install about" });
   add("Help", "Excalidraw keyboard shortcuts (drawing tools and editing)…", () => c.api?.updateScene({ appState: { openDialog: { name: "help" } } as never, captureUpdate: CaptureUpdateAction.NEVER }), {
     hint: "?",
@@ -150,13 +150,13 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Export", "Copy as Mermaid", { type: "copyAs", format: "mermaid" }, { keywords: "clipboard" });
 
   // ----- style brush -----
-  cmd("Style", "Copy look (style brush)", { type: "copyLook" }, { hint: sc("copyLook"), keywords: "format painter paste styles fill gradient pattern" });
-  cmd("Style", "Paste look onto the selection", { type: "pasteLook" }, { keywords: "format painter paste styles fill gradient" });
+  cmd("Edit", "Copy look (style brush)", { type: "copyLook" }, { hint: sc("copyLook"), keywords: "format painter paste styles fill gradient pattern" });
+  cmd("Edit", "Paste look onto the selection", { type: "pasteLook" }, { keywords: "format painter paste styles fill gradient" });
 
   // ----- stencils panel -----
-  cmd("Stencils", "Show / hide stencils panel", { type: "toggleStencils" }, { hint: sc("stencils") });
-  cmd("Stencils", "Save selection as stencil…", { type: "saveStencil" });
-  cmd("Stencils", "Quick save selection as stencil", { type: "quickSaveStencil" }, { hint: sc("quickSaveStencil") });
+  cmd("View", "Show / hide stencils panel", { type: "toggleStencils" }, { hint: sc("stencils") });
+  cmd("Diagram", "Save selection as stencil…", { type: "saveStencil" });
+  cmd("Diagram", "Quick save selection as stencil", { type: "quickSaveStencil" }, { hint: sc("quickSaveStencil") });
 
   // ----- preferences -----
   const s = c.settings;
@@ -175,15 +175,18 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
       if (s.captionFont !== captionFont) add("Preferences", `New icon names: ${label}`, () => c.onSettings({ captionFont }), { keywords: "caption label font excalifont stencil" });
     }
     add("Preferences", s.autosave ? "Turn autosave off" : "Turn autosave on", () => c.onSettings({ autosave: !s.autosave }));
-    add("Preferences", s.askClaude.showActivity ? "Show what Claude changes: turn off" : "Show what Claude changes: turn on", () => c.onSettings({ askClaude: { ...s.askClaude, showActivity: !s.askClaude.showActivity } }), {
+    add("Claude", s.askClaude.showActivity ? "Show what Claude changes: turn off" : "Show what Claude changes: turn on", () => c.onSettings({ askClaude: { ...s.askClaude, showActivity: !s.askClaude.showActivity } }), {
       keywords: "claude agent ai flash highlight outline activity mcp",
     });
     for (const h of HIGHLIGHTS) {
-      if (s.askClaude.highlight !== h) add("Preferences", `Highlight Claude's changes for: ${HIGHLIGHT_LABELS[h].toLowerCase()}`, () => c.onSettings({ askClaude: { ...s.askClaude, highlight: h } }), { keywords: "claude agent ai flash highlight outline activity duration time seconds" });
+      if (s.askClaude.highlight !== h) add("Claude", `Highlight Claude's changes for: ${HIGHLIGHT_LABELS[h].toLowerCase()}`, () => c.onSettings({ askClaude: { ...s.askClaude, highlight: h } }), { keywords: "claude agent ai flash highlight outline activity duration time seconds" });
     }
-    add("Preferences", s.askClaude.follow ? "Follow Claude's changes: turn off" : "Follow Claude's changes: turn on", () => c.onSettings({ askClaude: { ...s.askClaude, follow: !s.askClaude.follow } }), {
+    add("Claude", s.askClaude.follow ? "Follow Claude's changes: turn off" : "Follow Claude's changes: turn on", () => c.onSettings({ askClaude: { ...s.askClaude, follow: !s.askClaude.follow } }), {
       keywords: "claude agent ai scroll zoom view follow activity mcp",
     });
+    for (const m of ASK_MODELS) {
+      if (s.askClaude.model !== m) add("Claude", `Claude model: ${ASK_MODEL_LABELS[m]}`, () => c.onSettings({ askClaude: { ...s.askClaude, model: m } }), { keywords: "ai model sonnet opus haiku ask claude" });
+    }
   }
 
   // ----- drawing themes and style presets -----

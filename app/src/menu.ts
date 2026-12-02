@@ -1,5 +1,6 @@
 import { SELECT_PICKS } from "../../shared/selectWhere";
 import { LAYOUT_KINDS } from "../../shared/layoutKinds";
+import { ASK_MODEL_LABELS, ASK_MODELS } from "../../shared/askClaude";
 import { Menu, app, type MenuItemConstructorOptions } from "electron";
 import path from "node:path";
 import type { MenuCommand, Settings } from "../../shared/types";
@@ -27,7 +28,8 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
   // not registered, so they keep reaching the page and never fire twice.
   const shown = (accelerator: string) => ({ accelerator, registerAccelerator: false });
 
-  // Same grouping as the in-app menu (web/src/AppMenu.tsx): File, Edit, View, Diagram, Window, Help.
+  // Same grouping as the in-app menu (web/src/AppMenu.tsx): File, Edit, View, Arrange, Diagram,
+  // Claude, Window, Help.
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -67,6 +69,8 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
           checked: settings.autosave,
           click: (item) => h.updateSettings({ autosave: item.checked }),
         },
+        { label: "Save Named Version…", ...shown("Alt+CmdOrCtrl+Shift+S"), click: cmd({ type: "saveNamedVersion" }) },
+        { label: "Version History…", ...shown("Alt+CmdOrCtrl+V"), click: cmd({ type: "versionHistory" }) },
         { type: "separator" },
         { label: "Export…", accelerator: "CmdOrCtrl+Shift+E", click: cmd({ type: "export" }) },
         {
@@ -95,14 +99,6 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { role: "paste" },
         { role: "selectAll", registerAccelerator: false },
         { label: "Select", submenu: SELECT_PICKS.map((p) => ({ label: p.label.replace(/^Select /, "").replace(/^./, (c) => c.toUpperCase()), click: cmd({ type: "selectWhere", pick: p.id }) })) },
-        {
-          label: "Make Same Size",
-          submenu: [
-            { label: "Same Width", click: cmd({ type: "matchSize", dimension: "width" }) },
-            { label: "Same Height", click: cmd({ type: "matchSize", dimension: "height" }) },
-            { label: "Same Size", click: cmd({ type: "matchSize", dimension: "both" }) },
-          ],
-        },
         { type: "separator" },
         { label: "Copy Look", ...shown("Alt+CmdOrCtrl+C"), click: cmd({ type: "copyLook" }) },
         { label: "Paste Look", click: cmd({ type: "pasteLook" }) },
@@ -121,7 +117,7 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Diagram as Code", ...shown("Alt+CmdOrCtrl+E"), click: cmd({ type: "toggleCodePane" }) },
         { label: "Page View", type: "checkbox", checked: settings.pageView.enabled, click: cmd({ type: "togglePageView" }) },
         { label: "Rulers", type: "checkbox", checked: settings.rulers, click: cmd({ type: "toggleRulers" }) },
-        { label: "Pin Style Panel", click: cmd({ type: "togglePinPanel" }) },
+        { label: "Keep Style Panel Open", click: cmd({ type: "togglePinPanel" }) },
         { type: "separator" },
         {
           label: "Grid",
@@ -166,33 +162,42 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
       ],
     },
     {
+      label: "Arrange",
+      submenu: [
+        { label: "Tidy", click: cmd({ type: "tidyLayout" }) },
+        { label: "Re-layout", click: cmd({ type: "relayout" }) },
+        { label: "Lay Out As", submenu: LAYOUT_KINDS.map((k) => ({ label: k.label, click: cmd({ type: "layoutAs", kind: k.id }) })) },
+        { type: "separator" },
+        { label: "Pin / Unpin Selection", ...shown("Alt+CmdOrCtrl+Shift+P"), click: cmd({ type: "togglePin" }) },
+        { label: "Snap Selection to Grid", click: cmd({ type: "snapToGrid" }) },
+        {
+          label: "Make Same Size",
+          submenu: [
+            { label: "Same Width", click: cmd({ type: "matchSize", dimension: "width" }) },
+            { label: "Same Height", click: cmd({ type: "matchSize", dimension: "height" }) },
+            { label: "Same Size", click: cmd({ type: "matchSize", dimension: "both" }) },
+          ],
+        },
+      ],
+    },
+    {
       label: "Diagram",
       submenu: [
         { label: "Inventory Table…", ...shown("Alt+CmdOrCtrl+T"), click: cmd({ type: "inventory" }) },
         { label: "Import Diagram from Text…", ...shown("Alt+CmdOrCtrl+U"), click: cmd({ type: "importText" }) },
-        { label: "Version History…", ...shown("Alt+CmdOrCtrl+V"), click: cmd({ type: "versionHistory" }) },
-        { label: "Save Named Version…", ...shown("Alt+CmdOrCtrl+Shift+S"), click: cmd({ type: "saveNamedVersion" }) },
-        { label: "Tidy", click: cmd({ type: "tidyLayout" }) },
-        { label: "Re-layout", click: cmd({ type: "relayout" }) },
-        { label: "Drawing Scale…", click: cmd({ type: "drawingScale" }) },
-        { label: "Conditional Formatting…", click: cmd({ type: "conditionalFormatting" }) },
         { label: "Data Sources…", click: cmd({ type: "dataSources" }) },
+        { label: "Conditional Formatting…", click: cmd({ type: "conditionalFormatting" }) },
         { label: "Refresh Imported Infrastructure", click: cmd({ type: "refreshInfra" }) },
-        { label: "Dimension Line", click: cmd({ type: "dimensionLine" }) },
-        // Per drawing (its meta), so no check mark here; the in-app menu shows the state.
-        { label: "Line Jumps at Every Crossing (on / off)", click: cmd({ type: "toggleJumpsEverywhere" }) },
-        { label: "Measure Selected Lines", click: cmd({ type: "measureLines" }) },
-        { label: "Pin / Unpin Selection", ...shown("Alt+CmdOrCtrl+Shift+P"), click: cmd({ type: "togglePin" }) },
-        { label: "Trace Dependencies", ...shown("Alt+CmdOrCtrl+Shift+T"), click: cmd({ type: "trace" }) },
-        { label: "Trace Path Between", click: cmd({ type: "tracePath" }) },
-        { label: "Layout", submenu: LAYOUT_KINDS.map((k) => ({ label: k.label, click: cmd({ type: "layoutAs", kind: k.id }) })) },
-        { label: "Ask Claude…", ...shown("Alt+CmdOrCtrl+J"), click: cmd({ type: "askClaude" }) },
-        { label: "Tidy with Claude", click: cmd({ type: "tidyWithClaude" }) },
-        { label: "Polish with Claude", click: cmd({ type: "polishWithClaude" }) },
-        { label: "Document This Diagram…", click: cmd({ type: "documentDiagram" }) },
-        { label: "Export as Document (No Claude)", click: cmd({ type: "exportDoc" }) },
-        { label: "Snap Selection to Grid", click: cmd({ type: "snapToGrid" }) },
         { type: "separator" },
+        { label: "Trace Dependencies", ...shown("Alt+CmdOrCtrl+Shift+T"), click: cmd({ type: "trace" }) },
+        { label: "Trace Path Between Two Nodes", click: cmd({ type: "tracePath" }) },
+        { type: "separator" },
+        { label: "Drawing Scale…", click: cmd({ type: "drawingScale" }) },
+        { label: "Dimension Line", click: cmd({ type: "dimensionLine" }) },
+        { label: "Measure Selected Lines", click: cmd({ type: "measureLines" }) },
+        { type: "separator" },
+        // Per drawing (its meta), so no check mark here; the in-app menu shows the state.
+        { label: "Line Jumps at Every Crossing (On / Off)", click: cmd({ type: "toggleJumpsEverywhere" }) },        { type: "separator" },
         { label: "Save Selection as Stencil…", click: cmd({ type: "saveStencil" }) },
         { label: "Quick Save as Stencil", accelerator: "Alt+CmdOrCtrl+S", click: cmd({ type: "quickSaveStencil" }) },
         ...(isMac
@@ -202,6 +207,40 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
               { label: "Quick Connect Shortcuts…", click: cmd({ type: "quickConnectSettings" }) },
               { label: "Fonts…", click: cmd({ type: "fonts" }) },
             ]),
+      ],
+    },
+    {
+      label: "Claude",
+      submenu: [
+        { label: "Ask Claude…", ...shown("Alt+CmdOrCtrl+J"), click: cmd({ type: "askClaude" }) },
+        { label: "Tidy with Claude", click: cmd({ type: "tidyWithClaude" }) },
+        { label: "Polish with Claude", click: cmd({ type: "polishWithClaude" }) },
+        { label: "Document This Diagram…", click: cmd({ type: "documentDiagram" }) },
+        { label: "Document Without Claude", click: cmd({ type: "exportDoc" }) },
+        { type: "separator" },
+        {
+          label: "Model",
+          submenu: ASK_MODELS.map((m) => ({
+            label: ASK_MODEL_LABELS[m],
+            type: "radio" as const,
+            checked: settings.askClaude.model === m,
+            click: () => h.updateSettings({ askClaude: { ...settings.askClaude, model: m } }),
+          })),
+        },
+        {
+          label: "Show What Claude Changes",
+          type: "checkbox",
+          checked: settings.askClaude.showActivity,
+          click: (item) => h.updateSettings({ askClaude: { ...settings.askClaude, showActivity: item.checked } }),
+        },
+        {
+          label: "Follow Claude's Changes",
+          type: "checkbox",
+          checked: settings.askClaude.follow,
+          click: (item) => h.updateSettings({ askClaude: { ...settings.askClaude, follow: item.checked } }),
+        },
+        { type: "separator" },
+        { label: "Command Line & Claude Code…", click: cmd({ type: "setup" }) },
       ],
     },
     {

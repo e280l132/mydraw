@@ -23,7 +23,8 @@ export function normalizePanelOrder(raw: unknown): string[] {
 
 /**
  * Native order of the shown sections, as mydraw presents them without a saved order: Excalidraw's
- * DOM order, except that its Align section sits just above Edges (it is far below otherwise).
+ * DOM order, except that its Align section sits just above Edges (it is far below otherwise), our
+ * effect / arrow / layout sections join their kin, and Properties goes last.
  */
 export function nativeOrder(present: readonly string[]): string[] {
   const out = [...present];
@@ -66,6 +67,13 @@ export function nativeOrder(present: readonly string[]): string[] {
       const after = Math.max(out.indexOf("shadow"), out.indexOf("edges"));
       out.splice(after >= 0 ? after + 1 : out.length, 0, "layout");
     }
+  }
+  // Properties (our inventory fields: hostname, IP, ...) is data, not style: last, after Actions,
+  // so it never pushes the style rows down.
+  const pr = out.indexOf("properties");
+  if (pr >= 0 && pr < out.length - 1) {
+    out.splice(pr, 1);
+    out.push("properties");
   }
   return out;
 }

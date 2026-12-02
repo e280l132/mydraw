@@ -8,6 +8,8 @@ under "What's new" when it offers the update.
 
 - Flow animation: select arrows and pick a style in the new Flow animation dropdown of the style panel, then a speed (Slow / Normal / Fast; also "Animate arrows (flow)" and "Flow style: …" in the command palette). Styles: marching dashes, reverse dashes, both ways, packets, pulse, comet, breathe and draw on. It runs on screen (paused while the window is hidden, still with reduced motion), in presentation mode and in SVG / HTML exports; PNG, PDF and PowerPoint show a still arrow. Claude can set it with `flow` on arrows and arrow kinds; draw.io files keep it as `flowAnimation=1`.
 - Presentation mode shows slides as SVG instead of PNG images, so they stay sharp at any window size and can animate.
+- Shorter right-click menu: Pin in place / Unpin comes first; Copy as, Arrange (layers and flip), Link and Stencil open as submenus.
+- Tidier menus: the main menu and the menu bar have new Edit, Arrange and Claude sections (Diagram was one long list), short titled groups inside each section, and the command palette uses the same category names. The style panel's Properties fields start collapsed and sit at the bottom, below the style rows.
 - Arrowheads grow with the stroke width: a thick arrow no longer ends in a thin little head (arrows 2 px and thinner look as before).
 
 ## 0.5.1

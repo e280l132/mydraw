@@ -719,6 +719,12 @@ li[data-testid="addToLibrary"] {
   height: 2rem;
 }
 
+/* Sections made mostly of check-mark rows (View, Preferences): plain rows line up with the check
+   rows' text, not the box. */
+.excalidraw .dropdown-menu :is([data-section-body="view"], [data-section-body="preferences"]) .dropdown-menu-item:not(:has(.dropdown-menu-item__icon)) {
+  padding-left: calc(0.5rem + 26px);
+}
+
 .excalidraw .dropdown-menu .md-menu-section-body .dropdown-menu-item-custom {
   margin-top: 4px;
 }
@@ -726,6 +732,32 @@ li[data-testid="addToLibrary"] {
 /* Excalidraw's Canvas background row: line its label up with Theme / Drawing style. */
 .excalidraw .dropdown-menu .md-menu-section-body .dropdown-menu-item-custom:not(.md-menu-row) {
   padding-left: 8px;
+}
+
+/* Group title inside a section ("Panels", "Canvas"): small caps-like muted label, not clickable. */
+.excalidraw .dropdown-menu .md-menu-section-body .dropdown-menu-item-custom.md-menu-group-label {
+  margin-top: 8px;
+  padding: 0 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--md-muted);
+  cursor: default;
+  pointer-events: none;
+}
+
+.excalidraw .dropdown-menu .md-menu-section-body .dropdown-menu-item-custom.md-menu-group-label:first-child {
+  margin-top: 2px;
+}
+
+/* A chip row inside a section ("Size  Width Height Both"): label in the item text column. */
+.md-menu-section-body .md-menu-row-inline .md-menu-row-label {
+  padding-left: 0;
+}
+
+.md-menu-section-body .md-menu-row-inline.dropdown-menu-item-custom {
+  padding-left: 0.5rem;
 }
 
 .excalidraw .dropdown-menu .dropdown-menu-item.md-menu-muted {
@@ -5107,6 +5139,46 @@ input.md-is-range {
 .context-menu li[data-testid="copyStyles"],
 .context-menu li[data-testid="pasteStyles"] {
   display: none;
+}
+
+/* Right-click submenus (web/src/ctxMenu.ts): Excalidraw's folded originals stay hidden in place. */
+.context-menu > .md-ctx-folded {
+  display: none;
+}
+.context-menu > li.md-ctx-sub {
+  position: relative;
+}
+.md-ctx-sub .md-ctx-chevron {
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0.7;
+}
+/* The row whose submenu is open stays highlighted like Excalidraw's hovered row. */
+.md-ctx-sub.open > .context-menu-item {
+  color: var(--popup-bg-color);
+  background-color: var(--select-highlight-color);
+}
+.context-menu.md-ctx-submenu {
+  display: none;
+  position: absolute;
+  top: -6px;
+  left: calc(100% - 4px);
+  z-index: 2;
+  min-width: 11rem;
+  margin: 0;
+  white-space: nowrap;
+}
+.context-menu.md-ctx-submenu.md-ctx-left {
+  left: auto;
+  right: calc(100% - 4px);
+}
+.md-ctx-sub.open > .md-ctx-submenu {
+  display: block;
+}
+/* Pin in place / Unpin heads the menu: the accent makes it easy to spot. */
+.context-menu > .md-ctx-pin .context-menu-item__label {
+  color: var(--md-accent);
+  font-weight: 600;
 }
 
 /* Zone titles are clickable (they select the locked zone: web/src/zoneEdit.ts). */

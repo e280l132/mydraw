@@ -52,8 +52,9 @@ export function PropertiesSection({ api, tick }: Props) {
     const changed = PROPERTY_FIELDS.filter((f) => stored[f.key] !== prev.stored[f.key]).map((f) => f.key);
     if (changed.length) setDraft((d) => ({ ...d, ...Object.fromEntries(changed.map((k) => [k, stored[k]])) }));
   }, [stored, target?.id]);
-  // Collapsed state is a UI preference: kept across restarts.
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
+  // Collapsed state is a UI preference: kept across restarts. Collapsed until first opened: most
+  // shapes carry no inventory data, and the fields are long.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) !== "0");
   const toggle = () =>
     setCollapsed((c) => {
       localStorage.setItem(COLLAPSED_KEY, c ? "0" : "1");

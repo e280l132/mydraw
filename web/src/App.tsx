@@ -1,3 +1,4 @@
+import { CTX_MARK, ctxItem, ctxSeparator, ctxSubmenu, tidySeparators } from "./ctxMenu";
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -1036,64 +1037,45 @@ export function App() {
     return () => mo.disconnect();
   }, [spellOn]);
 
-  // Excalidraw 0.18 has no API for context-menu items, so add ours to its menu when it opens.
+  // Excalidraw 0.18 has no API for context-menu items, so add ours to its menu when it opens and
+  // fold its long runs (copy as, layers + flip, links, view toggles) into submenus (web/src/ctxMenu.ts).
   useEffect(() => {
-    const make = (cls: string, label: string, hint: string, run: () => void) => {
-      const li = document.createElement("li");
-      li.className = `md-ctx-stencil ${cls}`;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "context-menu-item";
-      const l = document.createElement("div");
-      l.className = "context-menu-item__label";
-      l.textContent = label;
-      const k = document.createElement("kbd");
-      k.className = "context-menu-item__shortcut";
-      k.textContent = hint;
-      btn.append(l, k);
-      li.append(btn);
-      li.addEventListener("click", () => {
-        // Excalidraw closes its menu on a pointerdown outside it, so send it one, then act.
-        document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-        run();
-      });
-      return li;
-    };
+    const make = (cls: string, label: string, hint: string, run: () => void) => ctxItem({ cls, label, hint, run });
+    const at = (menu: Element, testid: string) => menu.querySelector(`:scope > li[data-testid="${testid}"]`);
     const augment = (menu: Element) => {
-      if (menu.querySelector(".md-ctx-stencil")) return;
-      const anchor = menu.querySelector('li[data-testid="duplicateSelection"]');
+      if (menu.querySelector(`.${CTX_MARK}`)) return;
       const api = apis.current.get(activeRef.current);
-      if (!anchor || !api || !Object.keys(api.getAppState().selectedElementIds).length) return;
-      const hr = document.createElement("hr");
-      hr.className = "context-menu-item-separator md-ctx-stencil";
-      // Pin / Unpin: automation (Tidy, Re-layout, align, snap, Claude) leaves pinned units in place.
+      if (!api) return;
+      const selected = Object.keys(api.getAppState().selectedElementIds).length > 0;
+      // Both menus: Copy to clipboard as PNG / SVG -> Copy as ›.
+      const copyAs = ctxSubmenu(menu, "md-ctx-copyas", "Copy as", [
+        { testid: "copyAsPng", label: "PNG" },
+        { testid: "copyAsSvg", label: "SVG" },
+      ]);
+      // Beside Cut / Copy / Paste when there are (selection menu), else where it was.
+      if (copyAs) (at(menu, "paste")?.nextElementSibling?.matches("hr") ? at(menu, "paste")!.after(copyAs) : at(menu, "copyAsPng")?.before(copyAs));
+      if (!selected) {
+        // Canvas menu: Excalidraw's view toggles -> View ›.
+        const view = ctxSubmenu(menu, "md-ctx-view", "View", [{ testid: "gridMode" }, { testid: "objectsSnapMode" }, { testid: "zenMode" }, { testid: "viewMode" }, { testid: "stats" }]);
+        if (view) at(menu, "gridMode")?.before(view);
+        tidySeparators(menu);
+        return;
+      }
+      // Pin / Unpin first: automation (Tidy, Re-layout, align, snap, Claude) leaves pinned units in place.
       const pinState = selectionPinState(api);
-      const pinItems = pinState === "none" ? [] : [make(`md-ctx-pin${pinState === "pinned" ? " md-ctx-unpin" : ""}`, pinState === "pinned" ? "Unpin" : "Pin in place", sc("pin"), () => {
-        const r = togglePinSelection(api);
-        showToast(r.message, r.warn);
-      })];
-      const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
-      // Path tracing (item 28): one or more nodes -> dependencies; exactly two -> paths between them.
-      const traceNodes = selectedTraceNodes(api);
-      const traceItems = traceNodes.length
-        ? [
-            make("md-ctx-trace", "Trace dependencies", sc("trace"), () => void onCommandRef.current({ type: "trace" })),
-            ...(traceNodes.length === 2 ? [make("md-ctx-tracepath", "Trace path between", "", () => void onCommandRef.current({ type: "tracePath" }))] : []),
-          ]
-        : [];
-      anchor.before(
-        ...traceItems,
-        ...replaceItems,
-        make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
-        make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
-        ...pinItems,
-        hr,
-      );
-      // Copy look / Paste look replace Excalidraw's Copy styles / Paste styles (hidden in CSS),
-      // which drop gradients, dashes, shadows and outlines.
-      const styles = menu.querySelector('li[data-testid="copyStyles"]');
+      if (pinState !== "none") {
+        const pin = make(`md-ctx-pin${pinState === "pinned" ? " md-ctx-unpin" : ""}`, pinState === "pinned" ? "Unpin" : "Pin in place", sc("pin"), () => {
+          const r = togglePinSelection(api);
+          showToast(r.message, r.warn);
+        });
+        menu.prepend(pin, ctxSeparator());
+      }
+      // Copy look / Paste look / Edit style replace Excalidraw's Copy styles / Paste styles (hidden in
+      // CSS), which drop gradients, dashes, shadows and outlines.
+      const styles = at(menu, "copyStyles");
       if (styles) {
         const items = [make("md-ctx-copylook", "Copy look", "⌥⌘C", copyLook)];
+        if (loadedLook()) items.push(make("md-ctx-pastelook", "Paste look", "", pasteLook));
         if (typeof editStyleTarget(api) !== "string") {
           items.push(
             make("md-ctx-editstyle", "Edit style…", "", () => {
@@ -1102,9 +1084,43 @@ export function App() {
             }),
           );
         }
-        if (loadedLook()) items.push(make("md-ctx-pastelook", "Paste look", "", pasteLook));
         styles.before(...items);
       }
+      // Layers and flips -> Arrange ›; Add link / Copy link to object -> Link ›.
+      const arrange = ctxSubmenu(menu, "md-ctx-arrange", "Arrange", [
+        { testid: "bringToFront" },
+        { testid: "bringForward" },
+        { testid: "sendBackward" },
+        { testid: "sendToBack" },
+        "sep",
+        { testid: "flipHorizontal" },
+        { testid: "flipVertical" },
+      ]);
+      const link = ctxSubmenu(menu, "md-ctx-link", "Link", [{ testid: "hyperlink" }, { testid: "copyElementLink" }]);
+      // Together with Wrap selection in frame (the folded originals leave only separators behind,
+      // which tidySeparators merges).
+      const wrap = at(menu, "wrapSelectionInFrame");
+      if (arrange) (wrap ?? at(menu, "sendBackward") ?? at(menu, "flipHorizontal"))?.before(arrange);
+      if (link) (wrap ?? at(menu, "hyperlink") ?? at(menu, "copyElementLink"))?.before(link);
+      // Ours, above Duplicate / Lock / Delete.
+      const anchor = at(menu, "duplicateSelection");
+      if (anchor) {
+        // Path tracing (item 28): one or more nodes -> dependencies; exactly two -> paths between them.
+        const traceNodes = selectedTraceNodes(api);
+        const traceItems = traceNodes.length
+          ? [
+              make("md-ctx-trace", "Trace dependencies", sc("trace"), () => void onCommandRef.current({ type: "trace" })),
+              ...(traceNodes.length === 2 ? [make("md-ctx-tracepath", "Trace path between", "", () => void onCommandRef.current({ type: "tracePath" }))] : []),
+            ]
+          : [];
+        const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
+        const stencil = ctxSubmenu(menu, "md-ctx-stencilsub", "Stencil", [
+          make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
+          make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
+        ])!;
+        anchor.before(...traceItems, ...replaceItems, stencil, ctxSeparator());
+      }
+      tidySeparators(menu);
     };
     const mo = new MutationObserver((records) => {
       for (const r of records) {

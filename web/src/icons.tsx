@@ -50,6 +50,37 @@ export const LayoutIcon = () => (
   </Icon>
 );
 
+export const EditIcon = () => (
+  <Icon>
+    <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z" />
+    <path d="M14 8l3 3" />
+  </Icon>
+);
+
+/** Arrange: shapes lining up on a guide. */
+export const ArrangeIcon = () => (
+  <Icon>
+    <path d="M4 3v18" />
+    <rect x="7" y="5" width="12" height="5" rx="1" />
+    <rect x="7" y="14" width="7" height="5" rx="1" />
+  </Icon>
+);
+
+/** Claude: the same sparkles as the tab bar's Ask Claude button. */
+export const SparkleIcon = () => (
+  <Icon>
+    <path d="M10 3l1.6 4.6L16 9.2l-4.4 1.6L10 15.4 8.4 10.8 4 9.2l4.4-1.6z" />
+    <path d="M17.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+  </Icon>
+);
+
+export const HistoryIcon = () => (
+  <Icon>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5M12 7v5l3 2" />
+  </Icon>
+);
+
 export const SettingsIcon = () => (
   <Icon>
     <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />

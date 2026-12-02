@@ -272,7 +272,7 @@ const menuShape = await page.evaluate((sel) => {
   const items = [...m.querySelectorAll(".dropdown-menu-item")];
   return { sections, bodies: m.querySelectorAll(".md-menu-section-body").length, last: items[items.length - 1]?.textContent.trim() };
 }, MENU);
-assert.deepEqual(menuShape.sections, ["recent", "view", "diagram", "layout", "preferences"], `menu sections: ${menuShape.sections}`);
+assert.deepEqual(menuShape.sections, ["recent", "edit", "view", "arrange", "diagram", "claude", "preferences"], `menu sections: ${menuShape.sections}`);
 assert.equal(menuShape.bodies, 0, "sections collapsed by default");
 assert.match(menuShape.last, /reset the canvas/i, `last item: ${menuShape.last}`);
 assert.ok(await page.isVisible(`${MENU} .md-menu-row-inline [aria-label="Copy as"] >> text=Mermaid`), "copy as chip row");
@@ -282,7 +282,8 @@ assert.ok(await page.$(MENU), "menu stays open after expanding a section");
 // One section open at a time; View check marks follow the panels and keep the menu open.
 await openSection("view");
 assert.ok(!(await page.$(`${MENU} [data-section-body="recent"]`)), "opening View closes Open recent");
-const pagesItem = `${MENU} [role=menuitemcheckbox]:has-text("Pages panel")`;
+assert.ok(await page.isVisible(`${MENU} [data-section-body="view"] .md-menu-group-label >> text=Panels`), "View groups its rows under titles");
+const pagesItem = `${MENU} [role=menuitemcheckbox]:has-text("Pages")`;
 assert.equal(await page.getAttribute(pagesItem, "aria-checked"), "false", "pages unchecked");
 await page.click(pagesItem);
 await page.waitForSelector(".md-pages");
@@ -853,9 +854,39 @@ await page.mouse.click(ctxAt.x, ctxAt.y, { button: "right" });
 await waitFor(async () => (await page.locator(".context-menu .md-ctx-quick").count()) === 1, "context menu offers Quick save as stencil");
 assert.equal(await page.locator(".context-menu .md-ctx-save").count(), 1, "...and Save as stencil…");
 assert.equal(await page.locator('.context-menu li[data-testid="addToLibrary"]:visible').count(), 0, "...but not Add to library");
+// Short menu: Pin in place first, Excalidraw's long runs folded into submenus (Copy as, Arrange, Link, Stencil).
+const ctxShape = await page.evaluate(() => {
+  const m = document.querySelector(".context-menu");
+  const shown = [...m.children].filter((c) => getComputedStyle(c).display !== "none");
+  return {
+    first: shown[0]?.textContent.trim(),
+    subs: [...m.querySelectorAll(":scope > .md-ctx-sub")].map((e) => e.querySelector(".context-menu-item__label").textContent),
+    foldedShown: [...m.querySelectorAll(':scope > li[data-testid="bringToFront"], :scope > li[data-testid="copyAsPng"]')].some((e) => getComputedStyle(e).display !== "none"),
+    doubleSep: shown.some((c, i) => c.matches("hr") && (i === 0 || i === shown.length - 1 || shown[i - 1].matches("hr"))),
+  };
+});
+assert.match(ctxShape.first, /^Pin in place/, `context menu starts with Pin in place: ${ctxShape.first}`);
+assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Stencil"], `context submenus: ${ctxShape.subs}`);
+assert.equal(ctxShape.foldedShown, false, "folded Excalidraw items are hidden");
+assert.equal(ctxShape.doubleSep, false, "no stray separators");
+await page.hover(".context-menu .md-ctx-stencilsub");
 await page.locator(".context-menu .md-ctx-quick").click();
 await waitFor(async () => (await stencilCount()) === beforeCtx + 1, "context-menu quick save adds a stencil");
 await waitFor(async () => (await page.locator(".context-menu").count()) === 0, "context menu closes after the click");
+// A submenu row runs Excalidraw's own item: Arrange › Bring to front, then Send to back, move the
+// element under the pointer.
+const selIndex = () => t((x) => {
+  const els = x.api().getSceneElements();
+  const id = Object.keys(x.api().getAppState().selectedElementIds)[0];
+  return { i: els.findIndex((e) => e.id === id), n: els.length };
+});
+for (const [action, want] of [["bringToFront", (r) => r.i >= r.n - 2], ["sendToBack", (r) => r.i === 0]]) {
+  await page.mouse.click(ctxAt.x, ctxAt.y, { button: "right" });
+  await page.hover(".context-menu .md-ctx-arrange");
+  await page.click(`.context-menu .md-ctx-arrange [data-proxy="${action}"]`);
+  await waitFor(async () => want(await selIndex()), `Arrange › ${action} moves the selection`);
+  await waitFor(async () => (await page.locator(".context-menu").count()) === 0, "context menu closes after a submenu click");
+}
 
 step("icon packs: button by the title, nothing pre-ticked, search, sort, remove");
 const fakePack = path.join(libraryDir, "Network");
@@ -3646,6 +3677,15 @@ await call("add_elements", {
 });
 await call("select", { ids: ["p1"] });
 const propInput = (key) => `.md-props [data-prop="${key}"]`;
+// Properties starts collapsed and sits last in the panel (data, not style).
+await page.waitForSelector(".md-props.md-collapsed", { timeout: 10000 });
+assert.equal(await page.evaluate(() => {
+  const col = document.querySelector('.md-drawing:not([style*="display: none"]) .App-menu__left');
+  const shown = [...col.querySelectorAll("fieldset")].filter((f) => f.offsetParent && !f.parentElement.closest("fieldset"));
+  shown.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+  return shown[shown.length - 1]?.classList.contains("md-props");
+}), true, "Properties is the last panel section");
+await page.click(".md-props legend .md-legend-text");
 await page.waitForSelector(propInput("ip"), { timeout: 10000 });
 await page.fill(propInput("ip"), "10.0.0.1");
 await page.fill(propInput("hostname"), "core-1");
@@ -4267,7 +4307,7 @@ assert.ok(lkEls.every((a, i) => lkEls.slice(i + 1).every((b) => !lkHit(a, b))), 
 assert.equal(lkScene.elements.find((e) => e.id === "lkA").from, "lk1", "arrows stay bound");
 await call("undo");
 assert.deepEqual(await lkBoxes(), lkStart, "Layout undoes as one step");
-// The Diagram menu's Layout section: Circle, with lk4 pinned (it stays put).
+// The menu's Arrange section: Lay out as Circle, with lk4 pinned (it stays put).
 await call("pin", { ids: ["lk4"] });
 const lk4At = (await lkBoxes())[3];
 await call("select", { ids: [] });
@@ -4275,8 +4315,8 @@ await call("select", { ids: [] });
 const LIVE = ".md-drawing:not([style*='none'])";
 await page.click(`${LIVE} [data-testid="main-menu-trigger"]`);
 await page.waitForSelector(`${LIVE} ${MENU}`);
-if (!(await page.$(`${LIVE} ${MENU} .md-menu-section[data-section="layout"].open`))) await page.click(`${LIVE} ${MENU} .md-menu-section[data-section="layout"]`);
-await page.click(`${LIVE} ${MENU} [data-section-body="layout"] >> text=Circle`);
+if (!(await page.$(`${LIVE} ${MENU} .md-menu-section[data-section="arrange"].open`))) await page.click(`${LIVE} ${MENU} .md-menu-section[data-section="arrange"]`);
+await page.click(`${LIVE} ${MENU} [data-section-body="arrange"] [data-layout="circle"]`);
 await waitFor(async () => JSON.stringify(await lkBoxes()) !== JSON.stringify(lkStart), "menu Layout → Circle moved the nodes");
 assert.deepEqual((await lkBoxes())[3], lk4At, "a pinned node stays put in a layout command");
 // MCP: circle and orgchart, with a bad algorithm refused.
