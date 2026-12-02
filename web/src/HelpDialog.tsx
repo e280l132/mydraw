@@ -61,7 +61,7 @@ export function helpSections(): Section[] {
         { text: "The … button after the Stroke style buttons: short dash, long dash, dash dot, dash dot dot, dense and sparse dots" },
         { keys: sc("copyLook"), text: "Copy look (style brush, also the brush button in Colors & styles and the right-click menu): click shapes to paint the fill, gradient or pattern onto them, drag to paint many, ⌥-click picks up another look, Esc ends. Chips add Stroke, Shadow and Text. Right-click → Paste look paints the selection" },
         { text: "Presets and Themes tabs: built-in and your own, saved globally; apply to the selection or the whole drawing" },
-        { text: "Slider buttons next to stroke width, sloppiness, edges and font size set values beyond the presets (with nothing selected they set the next shape or text you draw)" },
+        { text: "Slider buttons next to stroke width, sloppiness, edges and font size set values beyond the presets (with nothing selected they set the next shape or text you draw). Font size also applies to the text you are typing in and to a selected zone's title" },
       ],
     },
     {
