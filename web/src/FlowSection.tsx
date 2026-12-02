@@ -13,6 +13,8 @@ interface Props {
 }
 
 const SPEED_LABEL: Record<FlowSpeed, string> = { slow: "Slow", normal: "Normal", fast: "Fast" };
+/** One chevron per speed step: keeps the row on one line. */
+const SPEED_MARK: Record<FlowSpeed, string> = { slow: "›", normal: "››", fast: "›››" };
 
 export function FlowSection({ api, tick }: Props) {
   if (!api) return null;
@@ -48,10 +50,11 @@ export function FlowSection({ api, tick }: Props) {
             className={`md-flow-speed${speed === s ? " on" : ""}`}
             data-speed={s}
             aria-pressed={speed === s}
+            aria-label={`${SPEED_LABEL[s]} flow`}
             title={`${SPEED_LABEL[s]} flow`}
             onClick={() => set(() => ({ speed: s }))}
           >
-            {SPEED_LABEL[s]}
+            {SPEED_MARK[s]}
           </button>
         ))}
       </div>

@@ -5859,7 +5859,15 @@ input.md-is-range {
 .md-flow-row {
   width: 100%;
   display: flex;
+  flex-wrap: nowrap;
   gap: 0.25rem;
+}
+.excalidraw .buttonList button.md-flow-speed {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  letter-spacing: -0.05em;
+  font-weight: 700;
 }
 .excalidraw .buttonList button.md-flow-row-btn,
 .excalidraw .buttonList button.md-flow,
