@@ -407,6 +407,10 @@ const svgShadow: Hook = {
       else (top.querySelector("defs") ?? top).prepend(sym);
     }
     const color = renderConfig.exportWithDarkMode ? preDarkColor(s.color) : s.color;
+    // offsetX / offsetY are the element's own SVG position (Excalidraw passes el.x + the export
+    // offset); drawnBox is in scene coordinates, so convert with the scene -> SVG offset.
+    const ox = offsetX - el.x;
+    const oy = offsetY - el.y;
     const { dx, dy } = shadowOffset(s);
     const b = drawnBox(el);
     const ext = shadowExtent(s);
@@ -414,8 +418,8 @@ const svgShadow: Hook = {
     const filter = doc.createElementNS(SVG_NS, "filter");
     filter.setAttribute("id", id);
     filter.setAttribute("filterUnits", "userSpaceOnUse");
-    filter.setAttribute("x", `${b.x + offsetX - ext}`);
-    filter.setAttribute("y", `${b.y + offsetY - ext}`);
+    filter.setAttribute("x", `${b.x + ox - ext}`);
+    filter.setAttribute("y", `${b.y + oy - ext}`);
     filter.setAttribute("width", `${b.width + 2 * ext}`);
     filter.setAttribute("height", `${b.height + 2 * ext}`);
     filter.setAttribute("color-interpolation-filters", "sRGB");
@@ -431,7 +435,7 @@ const svgShadow: Hook = {
     } else {
       buildFilter(doc, filter, s, color);
     }
-    if (kind === "contact") svgRoot.appendChild(contactSvg(doc, el, s, color, offsetX, offsetY));
+    if (kind === "contact") svgRoot.appendChild(contactSvg(doc, el, s, color, ox, oy));
     g.setAttribute("filter", `url(#${id})`);
     svgRoot.appendChild(filter);
     svgRoot.appendChild(g);

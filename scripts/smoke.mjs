@@ -5190,6 +5190,18 @@ assert.ok(flHtmlText.includes('data-play="0"') && flHtmlText.includes('data-play
 assert.equal((flHtmlText.match(/class="md-step"/g) ?? []).length, 7, "...and a picture per step (3 + 4)");
 assert.ok(/opacity="0\.18"/.test(flHtmlText) && flHtmlText.includes("API reads the DB") && flHtmlText.includes('id="player-next"'), "...dimmed like the step, with captions and prev / next");
 assert.ok(!/opacity="0\.18"/.test(flHtmlText.slice(0, flHtmlText.indexOf('id="flows"'))), "the main picture is not dimmed");
+// SVG shadows sit on their shape wherever it is (the filter box used to be off by the shape's x / y,
+// which clipped shadowed shapes out of SVG exports and presentation slides), and so do badges.
+await call("update_elements", { updates: [{ id: "flC", shadow: "soft" }] });
+const flShSvg = path.join(work, "flows-shadow.svg");
+await call("export", { path: flShSvg });
+{
+  const svg = fs.readFileSync(flShSvg, "utf8");
+  const f = /<filter id="md-sh-flC"[^>]*\bx="([-\d.]+)"[^>]*\by="([-\d.]+)"[^>]*\bwidth="([-\d.]+)"[^>]*\bheight="([-\d.]+)"[\s\S]*?<g filter="url\(#md-sh-flC\)"><g[^>]*transform="translate\(([-\d.]+) ([-\d.]+)\)/.exec(svg);
+  assert.ok(f, "the shadowed shape has a filter in the SVG");
+  const [fx, fy, fw, fh, tx, ty] = f.slice(1).map(Number);
+  assert.ok(fx <= tx && fy <= ty && fx + fw >= tx + 140 && fy + fh >= ty + 70, `the shadow filter covers its shape (filter ${fx},${fy} ${fw}x${fh}, shape at ${tx},${ty})`);
+}
 // Presentation of a flow: a slide per step with its caption.
 await page.locator(".md-flows-pick").selectOption(flSet.flow.id);
 await page.locator(".md-flows-present").click();
@@ -5303,6 +5315,12 @@ const cfSvg = path.join(work, "rules.svg");
 await call("export", { path: cfSvg });
 const cfSvgText = fs.readFileSync(cfSvg, "utf8");
 assert.match(cfSvgText, /data-md-badges="cf2"/, "badges are in the SVG export");
+{
+  // cf2 is the rightmost shape: its corner dot sits at the right edge of the picture, not past it.
+  const vbW = Number(/viewBox="[-\d.]+ [-\d.]+ ([\d.]+)/.exec(cfSvgText)[1]);
+  const cx = Number(/data-md-badges="cf2"[^>]*>\s*<circle[^>]*\bcx="([-\d.]+)"/.exec(cfSvgText)?.[1]);
+  assert.ok(cx > vbW - 60 && cx < vbW, `the status dot sits on its shape in the SVG (cx ${cx}, picture ${vbW} wide)`);
+}
 assert.match(cfSvgText, />DOWN</, "the rule's text badge is in the SVG export");
 // An icon badge drawn from a stencil (the library's TestRouter icon).
 const cfIcon = (await call("search_stencils", { query: "testrouter" })).items[0];

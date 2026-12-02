@@ -12,6 +12,7 @@ under "What's new" when it offers the update.
 - Shorter right-click menu: Pin in place / Unpin comes first; Copy as, Arrange (layers and flip), Link and Stencil open as submenus.
 - Tidier menus: the main menu and the menu bar have new Edit, Arrange and Claude sections (Diagram was one long list), short titled groups inside each section, and the command palette uses the same category names. The style panel's Properties fields start collapsed and sit at the bottom, below the style rows.
 - Arrowheads grow with the stroke width: a thick arrow no longer ends in a thin little head (arrows 2 px and thinner look as before).
+- Fix: shapes with a shadow disappeared from presentation slides and SVG / HTML exports (the shadow was placed away from its shape and clipped it), and data badges landed off their shape in SVG / HTML exports
 
 ## 0.5.1
 

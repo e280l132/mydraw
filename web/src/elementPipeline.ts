@@ -28,7 +28,7 @@ export interface CanvasInfo {
   appState: unknown;
 }
 
-/** What an SVG `after` stage gets: the group Excalidraw appends to and the export offset. */
+/** What an SVG `after` stage gets: the group Excalidraw appends to and the scene -> SVG offset (draw scene point (x, y) at (x + offsetX, y + offsetY)). */
 export interface SvgInfo {
   root: SVGElement;
   offsetX: number;
@@ -218,7 +218,9 @@ globalThis.__mydrawSvgRender = {
       const [, , , root, , offsetX, offsetY, renderConfig] = a as [unknown, unknown, unknown, SVGElement, unknown, number, number, unknown];
       for (const s of afterSvg) {
         try {
-          s.after!.svg!(el, { root, offsetX, offsetY, renderConfig });
+          // Excalidraw passes the element's own SVG position (el.x + export offset); stages get the
+          // scene -> SVG offset, like `scrollX` on canvas, so they can draw at `sceneX + offsetX`.
+          s.after!.svg!(el, { root, offsetX: offsetX - ((el as { x?: number }).x ?? 0), offsetY: offsetY - ((el as { y?: number }).y ?? 0), renderConfig });
           stats.svgAfter++;
         } catch (e) {
           console.warn(`mydraw: pipeline stage "${s.id}" failed`, e);
