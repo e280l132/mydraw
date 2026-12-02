@@ -10,7 +10,9 @@ import { emitActivity, userTouchedSince } from "../activityBus";
 import { specToMermaid, specToYaml } from "../../../shared/specWriter";
 import { normalizeRules } from "../../../shared/rules";
 import { matchCount } from "../rulesSync";
-import { getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
+import { getComponents, getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
+import { componentSummary, elementBounds, findComponent, instanceRef, labelKey, mainKey, type CompEl } from "../../../shared/components";
+import { addComponentFilesFor, createComponent, instanceElements, updateComponentFrom } from "../componentOps";
 import { findFlow, flowFromStepBadges, flowSummary, normalizeFlows, upsertFlow, type Flow, type FlowStep } from "../../../shared/flows";
 import { endFlow, flowGo, getFlowPlay, playFlow, withFlowExport } from "../flowPlay";
 import { stepView } from "../../../shared/flows";
@@ -93,6 +95,7 @@ import {
   randomId,
   withGroupsAndLabels,
   rerouteAround,
+  reroute,
   type El,
   type ElMap,
 } from "./sceneOps";
@@ -157,6 +160,55 @@ function commit(api: ExcalidrawImperativeAPI, changed: readonly El[], added: rea
   // re-derive them from the array order.
   const placed = at >= 0 ? [...current.slice(0, at), ...added.map((e) => ({ ...e, index: null }) as El), ...current.slice(at)] : [...current, ...added];
   api.updateScene({ elements: keepBadgesOnArrows(keepLabelsOnArrows(placed, [...changed, ...added]), [...changed, ...added]), captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+}
+
+/** get_scene / get_selection: `instanceOf` on component instance members (item 19). */
+function withInstanceOf(api: ExcalidrawImperativeAPI, el: El, o: Record<string, unknown>): Record<string, unknown> {
+  const ref = instanceRef(el as unknown as CompEl);
+  if (!ref) return o;
+  const def = findComponent(getComponents(api), ref.component);
+  return { ...o, instanceOf: { component: def?.name ?? ref.component, id: ref.component, version: def?.version ?? ref.version, ...(ref.overrides ? { overrides: Object.keys(ref.overrides) } : {}) } };
+}
+
+/**
+ * build_diagram nodes with `component` (item 19): the node built as a plain box is swapped for a
+ * linked instance whose main member takes the node's id (arrows stay bound), with the node's label
+ * and data as the instance's own; arrows to it are routed again.
+ */
+function swapComponentNodes(api: ExcalidrawImperativeAPI, added: El[], spec: DiagramSpec): El[] {
+  const want = spec.nodes.filter((n) => n.component);
+  if (!want.length) return added;
+  const defs = getComponents(api);
+  let out = [...added];
+  const swapped = new Set<string>();
+  for (const n of want) {
+    const def = findComponent(defs, n.component!);
+    const node = out.find((e) => e.id === n.id);
+    if (!def || !node) continue;
+    const label = out.find((e) => e.type === "text" && (e as El & { containerId?: string | null }).containerId === n.id);
+    const b = elementBounds(def.elements);
+    const scale = Math.min(node.width / (b.width || 1), node.height / (b.height || 1)) || 1;
+    const at = { x: node.x + (node.width - b.width * scale) / 2, y: node.y + (node.height - b.height * scale) / 2 };
+    const props = n.data ? Object.fromEntries(Object.entries(n.data).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) : undefined;
+    const main = mainKey(def);
+    const keep = Object.fromEntries(Object.entries(node.customData ?? {}).filter(([k]) => k === "mydrawDiagram" || k === "mydrawZoneId" || k === "mydrawDiagramSpec"));
+    const els = instanceElements(def, at, { scale, label: n.label, properties: props, ids: { [main]: n.id } }).map((e) => {
+      const base = { ...e, frameId: node.frameId, customData: { ...e.customData, ...(e.id === n.id ? keep : Object.fromEntries(Object.entries(keep).filter(([k]) => k !== "mydrawDiagramSpec"))) } } as El;
+      if (e.id !== n.id) return base;
+      const arrows = (node.boundElements ?? []).filter((x) => x.type === "arrow");
+      return { ...base, boundElements: [...(e.boundElements ?? []), ...arrows] } as El;
+    });
+    out = [...out.filter((e) => e.id !== n.id && e.id !== label?.id), ...els];
+    swapped.add(n.id);
+  }
+  if (!swapped.size) return out;
+  const map: ElMap = new Map(out.map((e) => [e.id, e]));
+  for (const a of out) {
+    const x = a as El & { startBinding?: { elementId: string } | null; endBinding?: { elementId: string } | null };
+    if (a.type !== "arrow" || !(swapped.has(x.startBinding?.elementId ?? "") || swapped.has(x.endBinding?.elementId ?? ""))) continue;
+    for (const r of reroute(map.get(a.id)!, map)) map.set(r.id, r);
+  }
+  return out.map((e) => map.get(e.id) ?? e);
 }
 
 /** Numbered step badges follow the arrows this change touched (shared/stepBadges.ts). */
@@ -668,10 +720,57 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           ...(getScale(api) ? { scale: `${getScale(api)!.pxPerUnit} px = 1 ${getScale(api)!.unit}` } : {}),
           ...(getJumps(api) ? { jumps: getJumps(api) } : {}),
           ...(getFlows(api).length ? { flows: getFlows(api).map((f) => ({ id: f.id, name: f.name, steps: f.steps.length })) } : {}),
+          ...(getComponents(api).length ? { components: getComponents(api).map((c) => ({ id: c.id, name: c.name, version: c.version })) } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
           bounds: all.length ? boundsOf(all) : null,
-          elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => describe(e, map)),
+          elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => withInstanceOf(api, e, describe(e, map))),
         };
+      }
+
+      // ---------- components (item 19) ----------
+      case "list_components": {
+        const { api } = await target(p);
+        const scene = api.getSceneElements() as unknown as CompEl[];
+        return { components: getComponents(api).map((c) => componentSummary(c, scene)) };
+      }
+
+      case "create_component": {
+        const { api } = await target(p);
+        const name = String(p.name ?? "").trim();
+        if (!name) throw new Error("name is required");
+        const { def, members } = createComponent(api, strArray(p.ids, "ids"), name);
+        const main = members.find((m) => instanceRef(m as unknown as CompEl)?.key === mainKey(def));
+        return { component: componentSummary(def, api.getSceneElements() as unknown as CompEl[]), ids: members.map((m) => m.id), node: main?.id ?? null, hint: `place copies with place_component {name: "${def.name}"}; edit one and call update_component to change them all` };
+      }
+
+      case "place_component": {
+        const { api } = await target(p);
+        const def = findComponent(getComponents(api), String(p.name ?? ""));
+        if (!def) throw new Error(`no component "${String(p.name ?? "")}" (see list_components; create_component makes one)`);
+        if (p.properties !== undefined && (!p.properties || typeof p.properties !== "object" || Array.isArray(p.properties))) throw new Error("properties must be an object like {ip: \"10.0.0.5\"}");
+        const scale = typeof p.scale === "number" && p.scale > 0 ? p.scale : 1;
+        const opts = { scale, label: typeof p.label === "string" ? p.label : undefined, properties: p.properties as Record<string, unknown> | undefined };
+        const probe = instanceElements(def, { x: 0, y: 0 }, opts);
+        const main = probe.find((e) => instanceRef(e as unknown as CompEl)?.key === mainKey(def)) ?? probe[0];
+        const at = placement(api, p, boundsOf(probe), boxOf(main));
+        const els = probe.map((e) => ({ ...e, x: e.x + at.dx, y: e.y + at.dy, frameId: at.frameId ?? e.frameId, ...(at.zone ? { customData: { ...e.customData, mydrawZoneId: at.zone } } : {}) }) as El);
+        commit(api, [], els);
+        addComponentFilesFor(api, def);
+        const lk = labelKey(def);
+        return {
+          ids: els.map((e) => e.id),
+          node: main.id,
+          label: els.find((e) => instanceRef(e as unknown as CompEl)?.key === lk)?.id ?? null,
+          component: { id: def.id, name: def.name, version: def.version },
+          bounds: boundsOf(els),
+          hint: `connect arrows to the node id "${main.id}"`,
+        };
+      }
+
+      case "update_component": {
+        const { api } = await target(p);
+        const r = updateComponentFrom(api, String(p.name ?? ""), strArray(p.ids, "ids"));
+        return { component: componentSummary(r.component, api.getSceneElements() as unknown as CompEl[]), instancesUpdated: r.instances };
       }
 
       case "get_selection": {
@@ -680,7 +779,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         const map = liveMap(api);
         return listable(api.getSceneElements())
           .filter((e) => sel[e.id])
-          .map((e) => describe(e, map));
+          .map((e) => withInstanceOf(api, e, describe(e, map)));
       }
 
       case "get_element": {
@@ -1511,6 +1610,20 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           keep = true;
         }
         if (p.renameOnClash) spec = uniquifySpec(spec, new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id)));
+        // Component nodes (item 19): laid out at the component's size, as a plain box swapped after the build.
+        if (spec.nodes.some((n) => n.component)) {
+          const defs = getComponents(api);
+          spec = {
+            ...spec,
+            nodes: spec.nodes.map((n) => {
+              if (!n.component) return n;
+              const def = findComponent(defs, n.component);
+              if (!def) throw new Error(`node ${n.id}: no component "${n.component}" in this drawing (list_components; create_component makes one)`);
+              const b = elementBounds(def.elements);
+              return { ...n, icon: undefined, shape: "rectangle", width: n.width ?? Math.round(b.width), height: n.height ?? Math.round(b.height) };
+            }),
+          };
+        }
         const built = (await buildAndCommit(api, spec, (p.items ?? {}) as Record<string, LibraryItem | null>, p.zoom !== false, old, keep)) as Record<string, unknown>;
         // Flows (item 29): numbered edge steps become a flow by themselves; `flows` adds named ones.
         const made = diagramFlows(api, spec.title, spec.steps, p.flows);
@@ -1645,6 +1758,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     // The replaced diagram's ids are free again (deleted elements keep their ids, so they are left out entirely).
     const scene = api.getSceneElementsIncludingDeleted().filter((e) => !gone.has(e.id));
     const b = await buildDiagram(scene, api.getAppState(), spec, items, replace ? { diagramId: replace.id } : {});
+    b.added = swapComponentNodes(api, b.added, spec);
     // Pins (shared/pin.ts): spec nodes/zones with pinned, and on a rebuild whatever was pinned before;
     // a rebuild keeps those where they were.
     const pinnedIds = new Set([...spec.nodes, ...(spec.zones ?? [])].filter((x) => x.pinned).map((x) => x.id));
@@ -1669,6 +1783,10 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     else commit(api, [], b.added);
     // Files after the scene update, so Excalidraw starts loading them (see CLAUDE.md).
     if (b.files.length) api.addFiles(b.files);
+    for (const n of spec.nodes) {
+      const def = n.component ? findComponent(getComponents(api), n.component) : undefined;
+      if (def) addComponentFilesFor(api, def);
+    }
     if (zoom) api.scrollToContent(b.added as ExcalidrawElement[], { fitToContent: true, animate: false });
     return b.result;
   }

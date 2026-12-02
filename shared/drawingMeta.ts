@@ -11,6 +11,7 @@ import { FONTS_KEY, type EmbeddedFonts } from "./fonts";
 import { normalizeRules, type Rule } from "./rules";
 import { normalizeSources, type DataSource } from "./dataLink";
 import { normalizeFlows, type Flow } from "./flows";
+import { normalizeComponents, type ComponentDef } from "./components";
 
 export const META_KEY = "mydraw";
 /**
@@ -38,6 +39,8 @@ export interface DrawingMeta {
   dataSources?: DataSource[];
   /** Flows / story playback (shared/flows.ts), in the file's "mydrawData" key. */
   flows?: Flow[];
+  /** Components (shared/components.ts), in the file's "mydrawData" key. */
+  components?: ComponentDef[];
 }
 
 /** The "mydrawData" part of a drawing's meta (absent when empty). */
@@ -46,16 +49,18 @@ export function dataBlockOf(meta: DrawingMeta): Record<string, unknown> | null {
   if (meta.rules?.length) out.rules = meta.rules;
   if (meta.dataSources?.length) out.dataSources = meta.dataSources;
   if (meta.flows?.length) out.flows = meta.flows;
+  if (meta.components?.length) out.components = meta.components;
   return Object.keys(out).length ? out : null;
 }
 
 /** Untrusted "mydrawData" value -> the meta fields it holds. */
-export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources" | "flows"> {
+export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources" | "flows" | "components"> {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const rules = normalizeRules(r.rules);
   const dataSources = normalizeSources(r.dataSources);
   const flows = normalizeFlows(r.flows);
-  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}), ...(flows.length ? { flows } : {}) };
+  const components = normalizeComponents(r.components);
+  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}), ...(flows.length ? { flows } : {}), ...(components.length ? { components } : {}) };
 }
 
 const HEX = /^#[0-9a-f]{6}$/;

@@ -198,6 +198,14 @@ export type MenuCommand =
   | { type: "playFlow"; flowId?: string }
   /** Flows: the trace shown as a new flow. */
   | { type: "saveTraceAsFlow" }
+  /** Components (item 19): the selection becomes a component (asks for a name). */
+  | { type: "createComponent" }
+  /** Components: edit the component of the selected instance in place. */
+  | { type: "editComponent" }
+  /** Components: the selected instances become plain shapes. */
+  | { type: "detachInstance" }
+  /** Components: select every instance of the selected instance's component. */
+  | { type: "selectInstances" }
   | { type: "labelProperty"; key: string }
   | { type: "layoutAs"; kind: LayoutKindId }
   | { type: "selectWhere"; pick: SelectPickId }

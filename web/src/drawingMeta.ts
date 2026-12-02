@@ -8,6 +8,8 @@ import { addToPalette, emptyMeta, newHistoryId, type DrawingMeta } from "../../s
 import { normalizeRules, type Rule } from "../../shared/rules";
 import { normalizeSources, type DataSource } from "../../shared/dataLink";
 import { normalizeFlows, type Flow } from "../../shared/flows";
+import { normalizeComponents, type ComponentDef } from "../../shared/components";
+import type { BinaryFileData } from "@excalidraw/excalidraw/types";
 
 /** Fired when a drawing's data sources change (detail: its API): links are restarted. */
 export const DATA_EVENT = "mydraw-data-sources";
@@ -36,7 +38,13 @@ export function getMeta(api: ExcalidrawImperativeAPI): DrawingMeta {
 }
 
 export function setMeta(api: ExcalidrawImperativeAPI, meta: DrawingMeta): void {
-  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])], flows: [...(meta.flows ?? [])] });
+  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])], flows: [...(meta.flows ?? [])], components: [...(meta.components ?? [])] });
+  try {
+    addComponentFiles(api);
+  } catch {
+    // The scene is not ready yet; files come with the next set.
+  }
+  window.dispatchEvent(new CustomEvent(COMPONENTS_EVENT, { detail: { api, edited: false } }));
   window.dispatchEvent(new CustomEvent(DATA_EVENT, { detail: api }));
   window.dispatchEvent(new CustomEvent(GUIDES_EVENT));
   window.dispatchEvent(new CustomEvent(RULES_EVENT));
@@ -58,6 +66,30 @@ export function setFlows(api: ExcalidrawImperativeAPI, flows: unknown): Flow[] {
   getMeta(api).flows = list;
   window.dispatchEvent(new CustomEvent(FLOWS_EVENT, { detail: { api, edited: true } }));
   return list;
+}
+
+/** Fired when a drawing's components change (detail: {api, edited}: edited = the tab is unsaved). */
+export const COMPONENTS_EVENT = "mydraw-components";
+
+/** The drawing's components (shared/components.ts). */
+export function getComponents(api: ExcalidrawImperativeAPI): ComponentDef[] {
+  return getMeta(api).components ?? [];
+}
+
+/** Replace the drawing's components (normalized; marks the drawing unsaved). Not part of undo. */
+export function setComponents(api: ExcalidrawImperativeAPI, components: unknown): ComponentDef[] {
+  const list = normalizeComponents(components);
+  getMeta(api).components = list;
+  window.dispatchEvent(new CustomEvent(COMPONENTS_EVENT, { detail: { api, edited: true } }));
+  return list;
+}
+
+/** Give Excalidraw the image files the definitions carry that the scene does not have yet. */
+export function addComponentFiles(api: ExcalidrawImperativeAPI): void {
+  const have = api.getFiles();
+  const missing: BinaryFileData[] = [];
+  for (const c of getMeta(api).components ?? []) for (const [id, f] of Object.entries(c.files ?? {})) if (!have[id] && f && typeof f === "object") missing.push(f as BinaryFileData);
+  if (missing.length) api.addFiles(missing);
 }
 
 /** Fired when a drawing's "line jumps everywhere" setting changes (detail: its API). */

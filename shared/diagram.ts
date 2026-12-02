@@ -43,6 +43,8 @@ export interface DiagramNode {
   shape?: NodeShape;
   /** Stencil id or search text (e.g. "Amazon EC2"); the node becomes an icon with a caption. */
   icon?: string;
+  /** A component of the drawing (name or id, item 19): the node becomes a linked instance of it, `label` its label, `data` its properties. */
+  component?: string;
   /** Recolor an SVG icon (hex). */
   iconColor?: string;
   /** Hand-drawn icon / drawn shape (null = original). Default: hand-drawn with look "sketch". */
@@ -383,6 +385,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       label: str(n.label ?? n.text, `node ${id} label`),
       shape: oneOf(n.shape, SHAPES, `node ${id} shape`),
       icon: str(n.icon ?? n.stencil, `node ${id} icon`),
+      component: str(n.component, `node ${id} component`),
       iconColor: color(n.iconColor, `node ${id} iconColor`),
       iconStyle: iconStyleOf(n.iconStyle, id),
       zone: str(n.zone, `node ${id} zone`),

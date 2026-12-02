@@ -27,13 +27,17 @@ import {
   type LibraryItem,
 } from "../../../shared/library";
 import { loadStencil } from "./stencilContent";
+import { componentSummary, type CompEl, type ComponentDef } from "../../../shared/components";
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 export const STENCIL_DRAG_TYPE = "application/x-mydraw-stencil";
+/** A component of the active drawing dragged from the "This drawing" tab (item 19). */
+export const COMPONENT_DRAG_TYPE = "application/x-mydraw-component";
 const bridge = window.mydraw;
 /** Above this many items a collection's sub-groups start collapsed. */
 const BIG_COLLECTION = 150;
 
-type Filter = "all" | "favorites" | "recent";
+type Filter = "all" | "favorites" | "recent" | "drawing";
 
 interface Props {
   index: LibraryIndex | null;
@@ -54,6 +58,14 @@ interface Props {
   /** The drawing style (Auto resolves against it). */
   drawingStyle: "clean" | "sketch";
   onInsert(item: LibraryItem): void;
+  /** Components of the active drawing (item 19) and what to do with them. */
+  components: ComponentDef[];
+  componentsTick: number;
+  getApi(): ExcalidrawImperativeAPI | undefined;
+  onInsertComponent(id: string): void;
+  onComponentToStencils(id: string): void;
+  onRenameComponent(id: string, name: string): void;
+  onDeleteComponent(id: string): void;
   onSaveSelection(): void;
   onOpenPacks(): void;
   onRename(item: LibraryItem): void;
@@ -145,6 +157,65 @@ function PreviewImage({ item, sketch }: { item: LibraryItem; sketch: IconSketch 
       {src ? <img src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} /> : null}
       {failed && <span className="md-tile-missing">?</span>}
     </div>
+  );
+}
+
+// ---------- components of this drawing (item 19) ----------
+
+const compPreviews = new Map<string, Promise<string>>();
+
+/** Preview of a definition (keyed by id + version, so an edit re-renders it). */
+function componentPreview(def: ComponentDef): Promise<string> {
+  const key = `${def.id}@${def.version}`;
+  let p: Promise<string> | undefined = compPreviews.get(key);
+  if (!p) {
+    const made: Promise<string> = exportToSvg({
+      elements: def.elements as unknown as NonDeleted<ExcalidrawElement>[],
+      files: (def.files ?? {}) as BinaryFiles,
+      appState: { exportBackground: false, viewBackgroundColor: "transparent" },
+      exportPadding: 4,
+      skipInliningFonts: true,
+    }).then((svg: SVGSVGElement) => URL.createObjectURL(new Blob([svg.outerHTML], { type: "image/svg+xml" })));
+    compPreviews.set(key, made);
+    made.catch(() => compPreviews.delete(key));
+    p = made;
+  }
+  return p;
+}
+
+function ComponentTile({ def, instances, onInsert, onContext }: { def: ComponentDef; instances: number; onInsert(): void; onContext(x: number, y: number): void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    componentPreview(def).then((u) => live && setSrc(u), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [def]);
+  return (
+    <button
+      className="md-tile md-comp-tile"
+      data-component={def.id}
+      title={`${def.name} (v${def.version}, ${instances} instance${instances === 1 ? "" : "s"})\nClick to insert a linked copy, drag onto the canvas.\nDouble-click a copy on the canvas to edit them all.`}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(COMPONENT_DRAG_TYPE, def.id);
+        e.dataTransfer.effectAllowed = "copy";
+        const img = e.currentTarget.querySelector("img");
+        if (img) e.dataTransfer.setDragImage(img, img.width / 2, img.height / 2);
+      }}
+      onClick={onInsert}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContext(e.clientX, e.clientY);
+      }}
+    >
+      <div className="md-tile-preview">{src ? <img src={src} alt="" draggable={false} /> : null}</div>
+      <span className="md-tile-name">{def.name}</span>
+      <span className="md-tile-collection">
+        v{def.version} · {instances}×
+      </span>
+    </button>
   );
 }
 
@@ -438,6 +509,8 @@ export function StencilPanel(props: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [openSections, toggleSection] = useStoredSet("mydraw.stencilSections", [MY_STENCILS]);
   const [menu, setMenu] = useState<{ item: LibraryItem; x: number; y: number } | null>(null);
+  const [compMenu, setCompMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [compRename, setCompRename] = useState<{ id: string; name: string } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [dropActive, setDropActive] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -457,10 +530,11 @@ export function StencilPanel(props: Props) {
   }, [index]);
 
   useEffect(() => {
-    if (!menu && !moreOpen) return;
+    if (!menu && !moreOpen && !compMenu) return;
     const close = () => {
       setMenu(null);
       setMoreOpen(false);
+      setCompMenu(null);
     };
     window.addEventListener("mousedown", close);
     window.addEventListener("blur", close);
@@ -468,7 +542,7 @@ export function StencilPanel(props: Props) {
       window.removeEventListener("mousedown", close);
       window.removeEventListener("blur", close);
     };
-  }, [menu, moreOpen]);
+  }, [menu, moreOpen, compMenu]);
 
   const onContext = (item: LibraryItem, x: number, y: number) => setMenu({ item, x, y });
   const run = (fn: () => Promise<unknown>, done?: string) =>
@@ -487,6 +561,20 @@ export function StencilPanel(props: Props) {
       <Grid items={results} favorites={favorites} onInsert={onInsert} onContext={onContext} showCollection />
     ) : (
       <div className="md-panel-empty">No stencils match “{query}”.</div>
+    );
+  } else if (filter === "drawing") {
+    const api = props.getApi();
+    const scene = (api?.getSceneElements() ?? []) as unknown as CompEl[];
+    body = props.components.length ? (
+      <div className="md-grid md-comp-grid" data-tick={props.componentsTick}>
+        {props.components.map((def) => (
+          <ComponentTile key={def.id} def={def} instances={componentSummary(def, scene).instances} onInsert={() => props.onInsertComponent(def.id)} onContext={(x, y) => setCompMenu({ id: def.id, x, y })} />
+        ))}
+      </div>
+    ) : (
+      <div className="md-panel-empty">
+        No components in this drawing yet. Select shapes, right-click → Component → Create component…; copies stay linked, so editing one (double-click) updates them all.
+      </div>
     );
   } else if (filter === "favorites") {
     const favs = list(index.favorites);
@@ -652,9 +740,9 @@ export function StencilPanel(props: Props) {
 
       {!query.trim() && (
         <div className="md-seg md-seg-compact md-panel-filter">
-          {(["all", "favorites", "recent"] as Filter[]).map((f) => (
-            <button key={f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>
-              {f === "all" ? "All" : f === "favorites" ? "★ Favorites" : "Recent"}
+          {(["all", "favorites", "recent", "drawing"] as Filter[]).map((f) => (
+            <button key={f} className={filter === f ? "on" : ""} data-filter={f} onClick={() => setFilter(f)}>
+              {f === "all" ? "All" : f === "favorites" ? "★ Favorites" : f === "recent" ? "Recent" : "This drawing"}
             </button>
           ))}
         </div>
@@ -692,6 +780,44 @@ export function StencilPanel(props: Props) {
           >
             {menu.item.kind === "xlib" ? "Delete" : "Move to Trash"}
           </button>
+        </div>
+      )}
+      {compMenu && (() => {
+        const def = props.components.find((c) => c.id === compMenu.id);
+        if (!def) return null;
+        return (
+          <div
+            className="md-popup md-context md-comp-menu"
+            style={{ left: Math.min(compMenu.x, window.innerWidth - 220), top: Math.min(compMenu.y, window.innerHeight - 220) }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="md-context-title">{def.name}</div>
+            <button onClick={() => (setCompMenu(null), props.onInsertComponent(def.id))}>Insert linked copy</button>
+            <button className="md-comp-tostencil" onClick={() => (setCompMenu(null), props.onComponentToStencils(def.id))}>
+              Save to My Stencils (plain copy)
+            </button>
+            <button onClick={() => (setCompMenu(null), setCompRename({ id: def.id, name: def.name }))}>Rename…</button>
+            <hr />
+            <button className="danger md-comp-delete" onClick={() => (setCompMenu(null), props.onDeleteComponent(def.id))}>
+              Delete component (copies become plain shapes)
+            </button>
+          </div>
+        );
+      })()}
+      {compRename && (
+        <div className="md-popup md-context md-comp-rename" style={{ left: 12, right: 12, top: 120 }} onMouseDown={(e) => e.stopPropagation()}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              props.onRenameComponent(compRename.id, compRename.name);
+              setCompRename(null);
+            }}
+          >
+            <input autoFocus value={compRename.name} onChange={(e) => setCompRename({ ...compRename, name: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setCompRename(null)} />
+            <button type="submit" className="primary" disabled={!compRename.name.trim()}>
+              Rename
+            </button>
+          </form>
         </div>
       )}
     </aside>

@@ -6152,3 +6152,28 @@ input.md-is-range {
 .md-present-caption:empty {
   display: none;
 }
+
+/* Components (item 19): Properties line, panel rename box, name dialog hint. */
+.md-props-instance {
+  margin-bottom: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--md-accent);
+  background: color-mix(in srgb, var(--md-accent) 10%, transparent);
+}
+.md-comp-rename form {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+}
+.md-comp-rename input {
+  flex: 1;
+  min-width: 0;
+}
+.md-comp-name .md-form-hint {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  color: var(--color-gray-60, #666);
+}

@@ -34,7 +34,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 26 Line jumps at crossings | ✅ done 2026-11-30 | shared/lineJumps.ts; drawn by a pipeline wrap stage (clip / SVG mask + arcs), no Excalidraw patch and no cache invalidation; panel row `.md-jump` + new-arrow default, palette; MCP `jump` (add/connect/update/build_diagram edge + diagram-wide), design guide; draw.io jumpStyle / jumpSize; docs/notes/arrows.md "Line jumps"; smoke "Line jumps". Follow-up: "every crossing" drawing setting (meta `jumps`, automatic stamps, MCP set_jumps) |
 | 27 Flow animation + SVG slides | ✅ done 2026-12-01 | shared/flow.ts with eight styles (dashes, reverse, both, packets, pulse, comet, breathe, draw) and a style dropdown; overlay canvas + pipeline `opacity` 0 for the static copy (not `skip`: it would hide the arrow from selection and exports); `md-flow` class + @keyframes in SVG / HTML; presentation slides are inline SVG; MCP `flow` (arrows, edges, kinds); draw.io `flowAnimation`; docs/notes/arrows.md "Flow animation"; smoke "Flow animation" |
 | 29 Flows / story playback | ✅ done 2026-12-02 | shared/flows.ts (stepView, flowSequence, flowFromTrace, flowFromStepBadges), flows in "mydrawData"; playback stage `flowplay` + FlowPlayer caption bar / outlines, sub-flows (Enter / ↑); FlowsPanel; Save trace as flow; presentation of a flow + HTML step player (shared/htmlRuntime.ts); MCP list_flows / set_flow / play_flow, build_diagram `flows` + numbered steps; docs/notes/flows.md; smoke "Flows (item 29)" |
-| 19-24, 30-32 | not started | |
+| 19 Components | ✅ done 2026-12-02 | shared/components.ts (+ shared/cloneElements.ts), definitions in "mydrawData" `components`; Edit component mode (double-click, pipeline stage `component-edit`, Done / Cancel bar), right-click Component submenu, Stencils panel This drawing tab, Properties line; MCP create_component / place_component / update_component / list_components, build_diagram `component`, get_scene instanceOf; docs/notes/components.md; smoke "Components (item 19)" |
+| 20-24, 30-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -74,7 +75,7 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | 17 (postponed) | Image to diagram | Miro, Eraser | Ask image input |
 | 18 (postponed) | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
 | **D. Reuse and structure** ||||
-| 19 | Components (linked instances) | Figma, Visio masters | — |
+| 19 ✅ | Components (linked instances) | Figma, Visio masters | — |
 | 20 | Table element | draw.io, Lucidchart, Visio | — (9 for placeholders in cells, 12 to fill from data) |
 | 21 | Master page (title block on every page) | OmniGraffle, Visio backgrounds | 9, 19 (20 for a revision table, 22 optional) |
 | 22 | Layers and tags | draw.io #1 | 8 |
@@ -270,7 +271,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 
 # D. Reuse and structure
 
-## 19. Components (linked instances)  (Figma components, Visio masters)
+## 19. Components (linked instances)  (Figma components, Visio masters)  ✅ done 2026-12-02
 **What**: turn a selection into a component (e.g. a standard server node: icon, label, badges, properties). Copies are linked instances: editing the component updates every instance. Instances keep their own label text, properties and (optionally) colour as overrides. Detach turns an instance back into plain shapes.
 **Model** (`shared/components.ts`, pure, tests): drawing meta `components: [{id, name, version, elements (relative to the top-left)}]`; instance members carry `customData.mydrawInstance = {component, version, key, overrides}` (key = member id in the definition). `instantiate(def, at, overrides)` (via `cloneForInsert`, `web/src/library/stencilContent.ts`), `syncInstance(members, def)` → updates that keep the instance's position, uniform scale, overrides and ids (so arrows bound to the instance's container stay bound).
 **Editing**: double-click an instance → Edit component mode (others dimmed, banner Done / Cancel); Done saves the definition (version + 1) and syncs all instances in one undo step. Resize scales an instance uniformly.

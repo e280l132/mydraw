@@ -15,6 +15,8 @@ import { endLabelsOf } from "../../shared/endLabels";
 import { commitElements, linkOwners } from "./uiActions";
 import { pinStateOf, pinUnits, setPinnedUnits } from "./pinOps";
 import { PinIcon } from "./PinMarks";
+import { instanceInfo, instancesOfIds, selectedIds } from "./componentOps";
+import { mainKey, instanceRef, type CompEl } from "../../shared/components";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
@@ -28,7 +30,16 @@ const COLLAPSED_KEY = "mydraw.propertiesCollapsed";
 /** The one element whose properties the panel shows: a single selected shape or icon node. */
 export function propertyTarget(api: ExcalidrawImperativeAPI): El | null {
   const owners = linkOwners(api);
-  const only = owners.length === 1 ? owners[0] : null;
+  let only = owners.length === 1 ? owners[0] : null;
+  // One component instance selected (item 19): its main member.
+  if (!only && owners.length > 1) {
+    const insts = instancesOfIds(api, selectedIds(api));
+    const info = insts.length === 1 ? instanceInfo(api, insts[0].members[0].id) : null;
+    if (info?.def && insts[0].members.length >= selectedIds(api).length) {
+      const key = mainKey(info.def);
+      only = (insts[0].members.find((m) => instanceRef(m as CompEl)?.key === key) as unknown as El | undefined) ?? null;
+    }
+  }
   if (!only || only.customData?.mydrawZone || only.customData?.mydrawLegend) return null;
   return NODE_TYPES.has(only.type) ? only : null;
 }
@@ -74,6 +85,8 @@ export function PropertiesSection({ api, tick }: Props) {
   const inLabel = typeof labelTemplate === "string" ? placeholderKeys(labelTemplate) : [];
   // Live data (item 12): properties a data source sets are read-only here.
   const linked = linkedKeys(target);
+  // Components (item 19): "Instance of Server (v3)".
+  const inst = instanceInfo(api, target.id);
 
   const commit = (key: PropertyKey) => {
     // Escape blurs the field, which lands here with the typed text still in `draft`: skip it then.
@@ -115,6 +128,11 @@ export function PropertiesSection({ api, tick }: Props) {
           </svg>
         </button>
       </legend>
+      {inst && (
+        <div className="md-props-instance" data-component={inst.ref.component} title="Double-click the instance to edit the component (every instance follows); right-click → Component for Detach / Select all instances">
+          {inst.def ? `Instance of ${inst.def.name} (v${inst.def.version})` : "Instance of a component not in this drawing"}
+        </div>
+      )}
       {!collapsed && pinned && (
         <div className="md-props-pin">
           <span>Layout, tidy, align and snap keep it in place.</span>

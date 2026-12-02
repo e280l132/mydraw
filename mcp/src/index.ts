@@ -224,6 +224,7 @@ const server = new McpServer(
       "Crossing arrows: jump: \"arc\" | \"gap\" (or {style, size 6-16}) on add_elements / connect / update_elements arrows and build_diagram edges (or diagram-wide `jump`) makes the upper arrow hop over (arc) or break at (gap) the arrows below it; use it when build_diagram's quality reports crossings you can't lay out away. set_jumps {style: \"arc\"} turns jumps on for EVERY crossing in the drawing (also arrows added later). get_scene shows `jump` on arrows and `jumps` for the drawing.",
       "Animated flow: flow: true | a speed (slow | normal | fast) | a style (dashes, reverse, both, packets, pulse, comet, breathe, draw) | {style, speed} on arrows (add_elements, connect, update_elements, build_diagram edges and kinds) animates the arrow on screen, in presentations and in SVG / HTML exports; other formats show it still. Use it on the one path the viewer should follow; get_scene shows flow on those arrows.",
       "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
+      "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
   },
@@ -804,6 +805,7 @@ const node = z
     label: z.string().optional().describe("Text in the shape, or the icon's caption. Default: the id. \n for line breaks"),
     icon: z.string().optional().describe('Stencil id, name or search ("Amazon EC2", "AWS:Amazon RDS", "Network:router"). Falls back to a shape if not found'),
     iconColor: z.string().optional().describe("Recolor an SVG icon (hex)"),
+    component: z.string().optional().describe("Name or id of a component of this drawing (list_components): the node becomes a linked instance of it; label = its own label, data = its own properties"),
     iconStyle: iconStyle.optional().describe("Hand-drawn icon or drawn shape: original, pen, marker, pencil, crayon, ink, line-art, hatch, wobble, or {preset, ...tweaks}. Default: pen when look is sketch, else original"),
     shape: z
       .enum(["rectangle", "ellipse", "diamond", "cylinder", "cloud", "document", "queue", "actor", "server", "hexagon", "folder"])
@@ -1082,6 +1084,46 @@ tool(
     iconStyle: iconStyle.optional(),
   },
   call("place_stencil"),
+);
+// components (item 19)
+tool(
+  "list_components",
+  "The drawing's components (linked reusable parts): id, name, version, element count, size, default label and how many instances are placed.",
+  { drawing },
+  call("list_components"),
+  { readOnlyHint: true },
+);
+tool(
+  "create_component",
+  "Turn elements (with their groups and labels) into a component of this drawing; they become its first instance. Copies placed with place_component stay linked: update_component changes them all, each keeps its own label, properties and colours. Saved in the drawing (not in the stencil library). Returns the component and the instance's ids.",
+  { drawing, ids, name: z.string().describe("Component name, unique in the drawing (e.g. \"Server\")") },
+  call("create_component"),
+);
+tool(
+  "place_component",
+  "Place a linked instance of a component. Position like place_stencil: x/y (centre of its main shape), right_of/left_of/above/below an element id (gap default 80), inside a frame/zone; default right of everything. label: the instance's own label text; properties: its own properties (ip, hostname, ...); scale: uniform size factor. Returns ids, `node` (connect arrows to it) and `label`.",
+  {
+    drawing,
+    name: z.string().describe("Component name or id"),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    right_of: z.string().optional(),
+    left_of: z.string().optional(),
+    above: z.string().optional(),
+    below: z.string().optional(),
+    inside: z.string().optional(),
+    gap: z.number().optional(),
+    label: z.string().optional(),
+    properties: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+    scale: z.number().positive().optional(),
+  },
+  call("place_component"),
+);
+tool(
+  "update_component",
+  "Save an edited instance as the component's new definition (version + 1) and update every instance (one undo step). ids: elements of the instance you edited (any one member finds it); extra plain element ids are added to the component. Instances keep their position, size, label, properties, colours and arrows; fields an instance overrides (placed with its own label/properties) are not taken into the definition.",
+  { drawing, name: z.string().describe("Component name or id"), ids },
+  call("update_component"),
 );
 tool(
   "save_as_stencil",

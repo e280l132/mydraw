@@ -106,7 +106,7 @@ import { fileLink } from "../../shared/links";
 import { selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
-import { addDrawingColor, DATA_EVENT, FLOWS_EVENT, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
+import { addDrawingColor, COMPONENTS_EVENT, DATA_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
 import type { DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
@@ -123,7 +123,10 @@ import { newTracker, stampNewShadows, type NewShadowTracker } from "./shadowOps"
 import { newPatternTracker, pinPatterns, type PatternTracker } from "./fillPatternOps";
 import { colorOfElement, elementAt } from "./library/pickColor";
 import { IconRecolorSession, NO_ICONS, iconSelection, recolorSelectedIcons, type IconSelection } from "./library/iconColor";
-import { STENCIL_DRAG_TYPE, StencilPanel } from "./library/StencilPanel";
+import { COMPONENT_DRAG_TYPE, STENCIL_DRAG_TYPE, StencilPanel } from "./library/StencilPanel";
+import { ComponentEditBar, ComponentNameDialog } from "./ComponentEdit";
+import { createComponent, deleteComponent, detachInstances, dropEdit, instancesOfIds, placeComponent, renameComponent, selectAllInstances, selectedIds as selectedIdList, startEdit, stencilCopy } from "./componentOps";
+import { findComponent } from "../../shared/components";
 import { applyPanelPinned, loadPanelPinned } from "./panelPin";
 import { attachTextStyleHost, TextStyle } from "./TextStyle";
 import { toggleTextStyle } from "./textStyleOps";
@@ -332,6 +335,9 @@ export function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [styleEditing, setStyleEditing] = useState<El | null>(null);
   const [replacing, setReplacing] = useState(false);
+  /** Components (item 19): the Create component dialog (its suggested name), and a tick when a drawing's components change. */
+  const [componentNaming, setComponentNaming] = useState<string | null>(null);
+  const [componentsTick, setComponentsTick] = useState(0);
   const [scaleOpen, setScaleOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
@@ -1126,11 +1132,25 @@ export function App() {
             ]
           : [];
         const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
+        // Components (item 19).
+        const insts = instancesOfIds(api, selectedIdList(api));
+        const component = ctxSubmenu(
+          menu,
+          "md-ctx-compsub",
+          "Component",
+          insts.length
+            ? [
+                make("md-ctx-compedit", "Edit component", "", () => void onCommandRef.current({ type: "editComponent" })),
+                make("md-ctx-compselect", "Select all instances", "", () => void onCommandRef.current({ type: "selectInstances" })),
+                make("md-ctx-compdetach", "Detach instance", "", () => void onCommandRef.current({ type: "detachInstance" })),
+              ]
+            : [make("md-ctx-compcreate", "Create component…", "", () => void onCommandRef.current({ type: "createComponent" }))],
+        )!;
         const stencil = ctxSubmenu(menu, "md-ctx-stencilsub", "Stencil", [
           make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
           make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
         ])!;
-        anchor.before(...traceItems, ...replaceItems, stencil, ctxSeparator());
+        anchor.before(...traceItems, ...replaceItems, component, stencil, ctxSeparator());
       }
       tidySeparators(menu);
     };
@@ -1188,7 +1208,7 @@ export function App() {
   useEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-    const isStencil = (e: DragEvent) => e.dataTransfer?.types.includes(STENCIL_DRAG_TYPE);
+    const isStencil = (e: DragEvent) => !!e.dataTransfer && (e.dataTransfer.types.includes(STENCIL_DRAG_TYPE) || e.dataTransfer.types.includes(COMPONENT_DRAG_TYPE));
     const onDragOver = (e: DragEvent) => {
       if (!isStencil(e)) return;
       e.preventDefault();
@@ -1199,6 +1219,14 @@ export function App() {
       if (!isStencil(e)) return;
       e.preventDefault();
       e.stopPropagation();
+      const compId = e.dataTransfer!.getData(COMPONENT_DRAG_TYPE);
+      if (compId) {
+        // A component from the panel's "This drawing" tab: a new linked instance, centred on the drop.
+        const api = apis.current.get(activeRef.current);
+        const def = api ? findComponent(getComponents(api), compId) : undefined;
+        if (api && def) placeComponent(api, def, { center: viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, api.getAppState()) });
+        return;
+      }
       const id = e.dataTransfer!.getData(STENCIL_DRAG_TYPE);
       const item = libraryRef.current?.items.find((i) => i.id === id);
       const api = apis.current.get(activeRef.current);
@@ -1367,6 +1395,7 @@ export function App() {
       dataLinks.current.get(id)?.();
       dataLinks.current.delete(id);
       forgetTab(id);
+      dropEdit(id);
       apis.current.delete(id);
       baselines.current.delete(id);
       saveChains.current.delete(id);
@@ -1635,6 +1664,32 @@ export function App() {
           const r = addPlaceholderToLabels(api, cmd.key);
           showToast(r.changed ? `Labels show %${cmd.key}%: ${r.changed} shape${r.changed === 1 ? "" : "s"}` : `No shapes with ${cmd.key} (select shapes to add it anyway)`, !r.changed);
           return;
+        }
+        case "createComponent":
+        case "editComponent":
+        case "detachInstance":
+        case "selectInstances": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const ids = selectedIdList(api);
+          if (!ids.length) return showToast(cmd.type === "createComponent" ? "Select the shapes that make up the component first" : "Select a component instance first", true);
+          if (cmd.type === "createComponent") {
+            const text = api.getSceneElements().find((e) => ids.includes(e.id) && e.type === "text") as { text?: string } | undefined;
+            setComponentNaming((text?.text ?? "").split("\n")[0].trim().slice(0, 40) || "Component");
+            return;
+          }
+          if (!instancesOfIds(api, ids).length) return showToast("The selection is not a component instance", true);
+          if (cmd.type === "editComponent") {
+            const err = startEdit(activeRef.current, api, instancesOfIds(api, ids)[0].members[0].id);
+            if (err) showToast(err, true);
+            return;
+          }
+          if (cmd.type === "detachInstance") {
+            const n = detachInstances(api, ids);
+            return showToast(`Detached ${n} instance${n === 1 ? "" : "s"}: now plain shapes`);
+          }
+          const n = selectAllInstances(api, ids);
+          return showToast(`Selected ${n} instance${n === 1 ? "" : "s"}`);
         }
         case "togglePin": {
           const api = apis.current.get(activeRef.current);
@@ -2172,6 +2227,23 @@ export function App() {
     return () => window.removeEventListener(FLOWS_EVENT, on);
   }, [patchTab, scheduleBackground]);
 
+  // Components changed (item 19): the panel's "This drawing" tab re-reads them; an edit leaves the drawing unsaved.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ api: ExcalidrawImperativeAPI; edited: boolean }>).detail;
+      setComponentsTick((t) => t + 1);
+      if (!d?.api || !d.edited) return;
+      for (const [id, a] of apis.current) {
+        if (a !== d.api) continue;
+        baselines.current.set(id, RECOVERED);
+        if (!getTab(id)?.dirty) patchTab(id, { dirty: true });
+        scheduleBackground(id);
+      }
+    };
+    window.addEventListener(COMPONENTS_EVENT, on);
+    return () => window.removeEventListener(COMPONENTS_EVENT, on);
+  }, [patchTab, scheduleBackground]);
+
   // Conditional formatting: a drawing's rules changed -> apply them now.
   useEffect(() => {
     const on = (e: Event) => {
@@ -2496,6 +2568,35 @@ export function App() {
           onCaptionChange={(patch) => onSettings(patch)}
           drawingStyle={settings?.drawingStyle ?? "clean"}
           onInsert={(item) => void insertItem(item)}
+          components={activeApi ? getComponents(activeApi) : []}
+          componentsTick={componentsTick}
+          getApi={getActiveApi}
+          onInsertComponent={(id) => {
+            const def = activeApi ? findComponent(getComponents(activeApi), id) : undefined;
+            if (activeApi && def) placeComponent(activeApi, def);
+          }}
+          onComponentToStencils={(id) => {
+            const def = activeApi ? findComponent(getComponents(activeApi), id) : undefined;
+            if (!def) return;
+            const copy = stencilCopy(def);
+            bridge
+              .librarySaveStencil({ collection: MY_STENCILS, name: def.name, tags: ["component"], elements: copy.elements, files: copy.files as never })
+              .then(() => showToast(`Saved a copy of “${def.name}” to ${MY_STENCILS} (not linked)`))
+              .catch((err: Error) => showToast(`Could not save the stencil: ${err.message}`, true));
+          }}
+          onRenameComponent={(id, name) => {
+            if (!activeApi) return;
+            try {
+              renameComponent(activeApi, id, name);
+            } catch (err) {
+              showToast((err as Error).message, true);
+            }
+          }}
+          onDeleteComponent={(id) => {
+            if (!activeApi) return;
+            const n = deleteComponent(activeApi, id);
+            showToast(`Component removed; ${n} instance${n === 1 ? "" : "s"} kept as plain shapes`);
+          }}
           onSaveSelection={openSaveStencil}
           onOpenPacks={() => setPacksOpen(true)}
           onRename={setRenaming}
@@ -2556,6 +2657,7 @@ export function App() {
       )}
       {activeId && <PinMarks key={`pins-${activeId}`} getApi={getActiveApi} />}
       {activeId && <TraceHud key={`trace-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} onCommand={(c) => void onCommandRef.current(c)} />}
+      {activeId && <ComponentEditBar key={`compedit-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
       {activeId && <FlowPlayer key={`flowplay-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
       {activeId && flowsOpen && <FlowsPanel key={`flows-${activeId}`} tabId={activeId} getApi={getActiveApi} onClose={() => setFlowsPanel(false)} onToast={showToast} onPresent={(id) => { endFlow(); setPresentFlow(id); setPresenting(true); }} />}
       {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} hold={HIGHLIGHT_MS[settings?.askClaude.highlight ?? "normal"]} />}
@@ -2690,6 +2792,23 @@ export function App() {
           selection={saveSelection}
           onClose={() => setSaveSelection(null)}
           onSaved={(m) => showToast(m)}
+        />
+      )}
+      {componentNaming !== null && (
+        <ComponentNameDialog
+          initial={componentNaming}
+          onClose={() => setComponentNaming(null)}
+          onSubmit={(name) => {
+            const api = apis.current.get(activeRef.current);
+            if (!api) return;
+            try {
+              const { def } = createComponent(api, selectedIdList(api), name);
+              setComponentNaming(null);
+              showToast(`Component “${def.name}” created: drag copies from Stencils → This drawing; double-click one to edit them all`);
+            } catch (err) {
+              showToast((err as Error).message, true);
+            }
+          }}
         />
       )}
       {renaming && <RenameDialog item={renaming} onClose={() => setRenaming(null)} onDone={showToast} />}

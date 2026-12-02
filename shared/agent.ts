@@ -111,6 +111,8 @@ export const READ_ONLY_TOOLS = [
   // Flows (item 29): reading them and playing one dims the canvas, never changes the drawing.
   "list_flows",
   "play_flow",
+  // Components (item 19): reading them.
+  "list_components",
 ] as const;
 
 /** Why a read-only run may not make this call, or null when it may. */

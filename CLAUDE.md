@@ -19,6 +19,7 @@ Detailed notes per area live in `docs/notes/`. Read the matching file before cha
 | `docs/notes/drawings.md` | Drawing meta in the file, per-drawing palette, history ids, .excalidrawlib export, clipboard, page previews, property tips |
 | `docs/notes/canvas.md` | Layout grid, static canvas hook (in-canvas dark theme), element pipeline (stages, hidden = not selectable) |
 | `docs/notes/tracing.md` | Path tracing |
+| `docs/notes/components.md` | Components (linked instances): model, sync + overrides, Edit component mode, This drawing tab, MCP |
 | `docs/notes/flows.md` | Flows / story playback: model, playback stage, Flows panel, presentation + HTML step player, MCP |
 | `docs/notes/export.md` | Export formats, auto-export, PDF/PPTX/draw.io writer + reader, headless CLI |
 | `docs/notes/fonts.md` | Extra fonts, Excalidraw's font registry, catalog downloads, fonts embedded in drawings |

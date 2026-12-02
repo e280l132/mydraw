@@ -17,6 +17,7 @@ import { libraryFileUrl, type LibraryItem, type StencilFile } from "../../../sha
 import { ensureSvgSize } from "../../../shared/recolor";
 import { sketchKey, type IconSketch } from "../../../shared/iconSketch";
 import { restyledIcon } from "./iconColor";
+import { cloneElements, type CloneEl } from "../../../shared/cloneElements";
 import { TRUE_COLOR_SVG_MIME, trueColorFile } from "./trueColor";
 
 export interface StencilContent {
@@ -73,8 +74,8 @@ export function iconDimensions(w: number, h: number): { width: number; height: n
   return { width: Math.round(width), height: Math.round(width / aspect) };
 }
 
-const randomId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 20);
-const randomInt = () => Math.floor(Math.random() * 2 ** 31);
+export const randomId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+export const randomInt = () => Math.floor(Math.random() * 2 ** 31);
 
 async function loadIcon(item: LibraryItem, opts: LabelOptions): Promise<StencilContent> {
   const raw = await fetchLibraryFile(item.file, item.mtime);
@@ -196,45 +197,10 @@ export function loadStencil(item: LibraryItem, opts: LabelOptions): Promise<Sten
 /**
  * Copy elements with fresh ids (and fresh group ids), keeping links between them
  * (bound text, arrow bindings, frames) and dropping links to elements outside the set.
+ * `ids` picks the new id of some of them (old id -> new id).
  */
-export function cloneForInsert(elements: readonly ExcalidrawElement[]): ExcalidrawElement[] {
-  const live = elements.filter((e) => !e.isDeleted);
-  const ids = new Map(live.map((e) => [e.id, randomId()]));
-  const groups = new Map<string, string>();
-  const group = (g: string) => {
-    if (!groups.has(g)) groups.set(g, randomId());
-    return groups.get(g)!;
-  };
-  const now = Date.now();
-  return live.map((el) => {
-    const e = el as ExcalidrawElement & Record<string, unknown>;
-    const copy: Record<string, unknown> = {
-      ...e,
-      id: ids.get(el.id)!,
-      groupIds: el.groupIds.map(group),
-      seed: randomInt(),
-      versionNonce: randomInt(),
-      version: 1,
-      updated: now,
-      index: null,
-      frameId: el.frameId && ids.has(el.frameId) ? ids.get(el.frameId) : null,
-      boundElements:
-        el.boundElements?.filter((b) => ids.has(b.id)).map((b) => ({ ...b, id: ids.get(b.id)! })) ?? null,
-    };
-    if ("containerId" in e) copy.containerId = e.containerId && ids.has(e.containerId as string) ? ids.get(e.containerId as string) : null;
-    for (const key of ["startBinding", "endBinding"] as const) {
-      const b = e[key] as { elementId: string } | null | undefined;
-      if (b) copy[key] = ids.has(b.elementId) ? { ...b, elementId: ids.get(b.elementId) } : null;
-    }
-    // An arrow end label (item 25) follows its copied arrow; without the arrow it becomes plain text.
-    const endOf = (e.customData as Record<string, unknown> | null | undefined)?.mydrawEndLabelOf as { arrow?: string } | undefined;
-    if (endOf) {
-      const { mydrawEndLabelOf: _drop, ...rest } = e.customData as Record<string, unknown>;
-      void _drop;
-      copy.customData = endOf.arrow && ids.has(endOf.arrow) ? { ...rest, mydrawEndLabelOf: { ...endOf, arrow: ids.get(endOf.arrow) } } : rest;
-    }
-    return copy as unknown as ExcalidrawElement;
-  });
+export function cloneForInsert(elements: readonly ExcalidrawElement[], ids?: ReadonlyMap<string, string>): ExcalidrawElement[] {
+  return cloneElements(elements as unknown as CloneEl[], { id: randomId, int: randomInt, now: Date.now(), ids }) as unknown as ExcalidrawElement[];
 }
 
 /** Scene coordinates of the middle of the visible canvas. */

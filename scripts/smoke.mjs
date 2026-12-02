@@ -866,7 +866,7 @@ const ctxShape = await page.evaluate(() => {
   };
 });
 assert.match(ctxShape.first, /^Pin in place/, `context menu starts with Pin in place: ${ctxShape.first}`);
-assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Stencil"], `context submenus: ${ctxShape.subs}`);
+assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Component", "Stencil"], `context submenus: ${ctxShape.subs}`);
 assert.equal(ctxShape.foldedShown, false, "folded Excalidraw items are hidden");
 assert.equal(ctxShape.doubleSep, false, "no stray separators");
 await page.hover(".context-menu .md-ctx-stencilsub");
@@ -5241,6 +5241,89 @@ await page.keyboard.press("ArrowUp");
 await waitFor(async () => (await page.locator(".md-flowplay[data-depth='0']").count()) === 1, "↑ goes back to the flow that opened it");
 assert.deepEqual(await call("play_flow", { stop: true }), { stopped: true }, "play_flow stop ends it");
 await waitFor(async () => (await page.locator(".md-flowplay").count()) === 0, "...and the bar goes");
+
+step("Components (item 19): create from an icon node, place 3 linked copies with their own labels, Edit component mode (double-click, dim, Done) recolors every copy and keeps their labels; detach one, it no longer follows; saved in the file; This drawing tab; build_diagram component nodes");
+await call("new_drawing", { title: "Components" });
+const cmRtr = (await call("search_stencils", { query: "testrouter" })).items[0];
+const cmBase = await call("place_stencil", { id: cmRtr.id, x: 300, y: 400, label: "Router" });
+const cmMade = await call("create_component", { ids: [cmBase.node], name: "Router" });
+assert.equal(cmMade.component.version, 1, "create_component makes version 1");
+assert.equal(cmMade.component.instances, 1, "...and the selection is its first instance");
+const cmCopies = [];
+for (const [i, label] of ["edge-1", "edge-2", "edge-3"].entries()) {
+  cmCopies.push(await call("place_component", { name: "Router", x: 300 + (i + 1) * 220, y: 400, label, properties: { ip: `10.0.0.${i + 1}` } }));
+}
+assert.equal((await call("list_components")).components[0].instances, 4, "three copies placed (four instances)");
+const cmScene = async () => t((x) => x.api().getSceneElements().filter((e) => !e.isDeleted).map((e) => ({ id: e.id, type: e.type, x: e.x, y: e.y, width: e.width, height: e.height, text: e.text, fileId: e.fileId, groupIds: e.groupIds, cd: e.customData ?? {} })));
+const cmLabels = async () => (await cmScene()).filter((e) => e.type === "text" && e.cd.mydrawInstance).map((e) => e.text).sort();
+assert.deepEqual(await cmLabels(), ["Router", "edge-1", "edge-2", "edge-3"], "each copy has its own label");
+const cmNode1 = (await call("get_scene")).elements.find((e) => e.id === cmCopies[0].node);
+assert.equal(cmNode1.instanceOf.component, "Router", "get_scene shows instanceOf");
+assert.equal(cmNode1.data?.ip, "10.0.0.1", "place_component sets the copy's own properties");
+// An arrow to a copy stays bound through the edit.
+await call("add_elements", { elements: [{ type: "rectangle", id: "cmSrc", x: 520, y: 700, width: 120, height: 60, label: "Client" }, { type: "arrow", id: "cmArrow", from: "cmSrc", to: cmCopies[1].node }] });
+await call("zoom_to_fit", {});
+const cmPath = path.join(work, "components.excalidraw");
+await call("save", { path: cmPath });
+assert.equal(JSON.parse(fs.readFileSync(cmPath, "utf8")).mydrawData.components[0].name, "Router", "components are saved in the file's mydrawData");
+// Edit mode: double-click the second copy's icon.
+const cmImgOf = async (node) => {
+  const all = await cmScene();
+  const g = all.find((n) => n.id === node).groupIds.at(-1);
+  return all.find((e) => e.type === "image" && e.groupIds.at(-1) === g);
+};
+const cmImg2 = await cmImgOf(cmCopies[1].node);
+const cmAt = await screenOf(cmImg2.x + cmImg2.width / 2, cmImg2.y + cmImg2.height / 2);
+await page.mouse.dblclick(cmAt.x, cmAt.y);
+await waitFor(async () => (await page.locator(".md-comp-edit").count()) === 1, "double-click an instance opens Edit component mode");
+assert.match(await page.locator(".md-comp-edit").textContent(), /Router/, "the banner names the component");
+await waitFor(async () => (await t((x) => x.pipelineStats())).stages.includes("component-edit"), "the rest of the drawing dims while editing");
+await call("recolor", { ids: [cmImg2.id], color: "#e03131" });
+await page.locator(".md-comp-done").click();
+await waitFor(async () => (await page.locator(".md-comp-edit").count()) === 0, "Done closes the banner");
+await waitFor(async () => (await call("list_components")).components[0].version === 2, "Done saves version 2");
+const cmColors = async () => (await cmScene()).filter((e) => e.type === "image" && e.cd.mydrawInstance).map((e) => e.cd.mydrawIconColor ?? "original");
+assert.deepEqual(await cmColors(), ["#e03131", "#e03131", "#e03131", "#e03131"], "every instance's icon follows the edit");
+assert.deepEqual(await cmLabels(), ["Router", "edge-1", "edge-2", "edge-3"], "...and every copy keeps its own label");
+assert.equal((await cmScene()).find((e) => e.id === cmCopies[0].node).cd.ip, "10.0.0.1", "...and its own properties");
+const cmArrowNow = (await call("get_scene")).elements.find((e) => e.id === "cmArrow");
+assert.equal(cmArrowNow.to, cmCopies[1].node, "an arrow bound to a copy stays bound");
+assert.ok(!(await t((x) => x.pipelineStats())).stages.includes("component-edit"), "nothing is dimmed after Done");
+// Properties shows what it is an instance of.
+await call("select", { ids: [cmCopies[2].node] });
+await waitFor(async () => /Instance of Router \(v2\)/.test((await page.locator(".md-props-instance").textContent().catch(() => "")) ?? ""), "Properties shows Instance of Router (v2)");
+// Detach the third copy from the right-click menu.
+const cmImg3 = await cmImgOf(cmCopies[2].node);
+const cmAt3 = await screenOf(cmImg3.x + cmImg3.width / 2, cmImg3.y + cmImg3.height / 2);
+await page.mouse.click(cmAt3.x, cmAt3.y, { button: "right" });
+await page.hover(".context-menu .md-ctx-compsub");
+await page.locator(".context-menu .md-ctx-compdetach").click();
+await waitFor(async () => (await call("list_components")).components[0].instances === 3, "Detach leaves three linked instances");
+// Change the component again through the agent: the detached copy keeps the old colour.
+const cmImg1 = await cmImgOf(cmCopies[0].node);
+await call("recolor", { ids: [cmImg1.id], color: "#1971c2" });
+const cmUpd = await call("update_component", { name: "Router", ids: [cmCopies[0].node] });
+assert.equal(cmUpd.instancesUpdated, 3, "update_component updates the linked instances");
+const cmImg3b = (await cmScene()).find((e) => e.id === cmImg3.id);
+assert.equal(cmImg3b.cd.mydrawIconColor, "#e03131", "the detached copy no longer follows");
+assert.ok(!cmImg3b.cd.mydrawInstance, "...and has no link");
+assert.equal((await cmImgOf(cmCopies[1].node)).cd.mydrawIconColor, "#1971c2", "a linked copy follows update_component");
+// Stencils panel: This drawing tab lists the component.
+if ((await page.locator(".md-panel").count()) === 0) await t((x) => x.command({ type: "toggleStencils" }));
+await waitFor(async () => (await page.locator('.md-panel-filter [data-filter="drawing"]').count()) === 1, "the Stencils panel has a This drawing tab");
+await page.locator('.md-panel-filter [data-filter="drawing"]').click();
+await waitFor(async () => (await page.locator('.md-comp-tile[data-component="cmp-router"]').count()) === 1, "...listing the component");
+await page.locator('.md-comp-tile[data-component="cmp-router"]').click();
+await waitFor(async () => (await call("list_components")).components[0].instances === 4, "clicking it inserts a linked copy");
+await page.locator('.md-panel-filter [data-filter="all"]').click();
+// build_diagram: a component node is an instance, arrows bound to it.
+const cmDiag = await call("build_diagram", { nodes: [{ id: "cmA", label: "web" }, { id: "cmB", component: "Router", label: "core-rtr" }], edges: [{ from: "cmA", to: "cmB" }], x: 300, y: 1200, zoom: false });
+assert.ok(cmDiag, "build_diagram with a component node");
+const cmB = (await call("get_scene")).elements.find((e) => e.id === "cmB");
+assert.equal(cmB?.instanceOf?.component, "Router", "the component node is an instance");
+assert.ok((await cmLabels()).includes("core-rtr"), "...with its own label");
+assert.ok((await call("get_scene")).elements.some((e) => e.type === "arrow" && e.from === "cmA" && e.to === "cmB"), "...and the edge is bound to it");
+await call("save", { path: cmPath });
 
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });
