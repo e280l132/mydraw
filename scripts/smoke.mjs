@@ -866,7 +866,7 @@ const ctxShape = await page.evaluate(() => {
   };
 });
 assert.match(ctxShape.first, /^Pin in place/, `context menu starts with Pin in place: ${ctxShape.first}`);
-assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Component", "Stencil"], `context submenus: ${ctxShape.subs}`);
+assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Put in a zone", "Component", "Stencil"], `context submenus: ${ctxShape.subs}`);
 assert.equal(ctxShape.foldedShown, false, "folded Excalidraw items are hidden");
 assert.equal(ctxShape.doubleSep, false, "no stray separators");
 await page.hover(".context-menu .md-ctx-stencilsub");
@@ -2783,6 +2783,97 @@ step("Zones by hand: a click on a zone title unlocks and selects the zone; drag 
   await page.mouse.click(away.x, away.y);
   await waitFor(async () => (await state()).zone.locked === true, "the zone locks again once deselected");
   assert.equal((await state()).title.locked, true);
+}
+
+step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holding the shapes inside, title ready to type; shape dragged in joins, dragged out leaves; Zone kind / Fit / Select contents / Remove keep contents; Put selection in a zone; undo");
+{
+  await call("new_drawing", { title: "Zone tool" });
+  await call("add_elements", { elements: [
+    { type: "rectangle", id: "zt_a", x: 420, y: 420, width: 120, height: 60, label: "web" },
+    { type: "rectangle", id: "zt_b", x: 600, y: 420, width: 120, height: 60, label: "app" },
+    { type: "rectangle", id: "zt_c", x: 1000, y: 420, width: 120, height: 60, label: "db" },
+  ] });
+  const view = (sx, sy) =>
+    page.evaluate(([x, y]) => {
+      const st = window.__mydrawTest.api().getAppState();
+      return { x: (x + st.scrollX) * st.zoom.value + st.offsetLeft, y: (y + st.scrollY) * st.zoom.value + st.offsetTop };
+    }, [sx, sy]);
+  const scene = () => page.evaluate(() => window.__mydrawTest.api().getSceneElements().map((e) => ({ id: e.id, x: e.x, y: e.y, w: e.width, h: e.height, zone: e.customData?.mydrawZoneId ?? null, isZone: !!e.customData?.mydrawZone, kind: e.customData?.mydrawZoneKind ?? null, title: e.customData?.mydrawZoneTitle ?? null, text: e.text, stroke: e.strokeColor })));
+  const zones = async () => (await scene()).filter((e) => e.isZone);
+  const of = async (id) => (await scene()).find((e) => e.id === id);
+  const tool = '.md-drawing:not([style*="display: none"]) .App-toolbar [data-md-tool="zone"]';
+  await page.waitForSelector(tool);
+  await page.click(tool);
+  await page.click('.md-zone-picker [data-zone-kind="subnet-public"]');
+  assert.equal(await page.locator(".md-zone-picker").count(), 0, "the picker closes on a pick");
+  const p0 = await view(380, 340);
+  const p1 = await view(780, 540);
+  await page.mouse.move(p0.x, p0.y);
+  await page.mouse.down();
+  await page.mouse.move(p1.x, p1.y, { steps: 8 });
+  await page.mouse.up();
+  await waitFor(async () => (await zones()).length === 1, "dragging a box makes a zone");
+  const z = (await zones())[0];
+  assert.equal(z.kind, "subnet-public", "...of the picked kind");
+  assert.equal(z.stroke, "#7aa116", "...with its colour");
+  assert.equal((await of("zt_a")).zone, z.id, "a shape inside the box joins the zone");
+  assert.equal((await of("zt_b")).zone, z.id);
+  assert.equal((await of("zt_c")).zone, null, "a shape outside does not");
+  // The title opens for typing with the default name selected.
+  await waitFor(() => page.evaluate(() => !!document.querySelector("textarea.excalidraw-wysiwyg")), "the title opens for typing");
+  await page.keyboard.type("Web tier");
+  await page.keyboard.press("Escape");
+  await waitFor(async () => (await scene()).find((e) => e.title === z.id)?.text === "Web tier", "typing renames the zone");
+  // Drag db into the zone: it joins; drag it out again: it leaves.
+  await call("select", { ids: [] });
+  const c = await of("zt_c");
+  const cFrom = await view(c.x + 20, c.y + 15);
+  const cTo = await view(z.x + z.w - 80, z.y + z.h - 40);
+  await page.mouse.move(cFrom.x, cFrom.y);
+  await page.mouse.down();
+  await page.mouse.move(cTo.x, cTo.y, { steps: 10 });
+  await page.mouse.up();
+  await waitFor(async () => (await of("zt_c")).zone === z.id, "a shape dragged into a zone joins it");
+  const c2 = await of("zt_c");
+  const outFrom = await view(c2.x + 20, c2.y + 15);
+  await page.mouse.move(outFrom.x, outFrom.y);
+  await page.mouse.down();
+  const outTo = await view(c2.x + 20, z.y + z.h + 160);
+  await page.mouse.move(outTo.x, outTo.y, { steps: 10 });
+  await page.mouse.up();
+  await waitFor(async () => (await of("zt_c")).zone === null, "...and leaves when dragged out");
+  // Zone commands on the selected zone.
+  await call("select", { ids: [z.id] });
+  await page.evaluate(() => window.__mydrawTest.command({ type: "zoneOp", op: "kind", kind: "subnet-private" }));
+  await waitFor(async () => (await zones())[0].kind === "subnet-private" && (await zones())[0].stroke === "#00a4a6", "Zone kind restyles the zone");
+  await call("select", { ids: [z.id] });
+  await page.evaluate(() => window.__mydrawTest.command({ type: "zoneOp", op: "fit" }));
+  await waitFor(async () => (await zones())[0].w < z.w - 20, "Fit to contents shrinks the zone around its shapes");
+  await call("select", { ids: [z.id] });
+  await page.evaluate(() => window.__mydrawTest.command({ type: "zoneOp", op: "selectContents" }));
+  await waitFor(() => page.evaluate(() => { const s = window.__mydrawTest.api().getAppState().selectedElementIds; return s.zt_a && s.zt_b && !s.zt_c; }), "Select contents selects what is inside");
+  await call("select", { ids: [z.id] });
+  await page.evaluate(() => window.__mydrawTest.command({ type: "zoneOp", op: "remove" }));
+  await waitFor(async () => (await zones()).length === 0, "Remove zone deletes the zone");
+  assert.equal((await of("zt_a")).zone, null, "...its contents stay, outside any zone");
+  assert.ok(await of("zt_a"), "...and are kept");
+  await call("undo");
+  await waitFor(async () => (await zones()).length === 1 && (await of("zt_a")).zone === z.id, "undo brings the zone back with its members");
+  // Put the selection in a zone (right-click menu).
+  await call("select", { ids: ["zt_c"] });
+  const cc = await of("zt_c");
+  const ccAt = await view(cc.x + cc.w / 2, cc.y + cc.h / 2);
+  await page.mouse.click(ccAt.x, ccAt.y, { button: "right" });
+  await page.hover(".context-menu .md-ctx-zonearoundsub");
+  await page.locator(".context-menu .md-ctx-zonearound-network").click();
+  await waitFor(async () => (await zones()).length === 2 && (await of("zt_c")).zone, "Put in a zone wraps the selection");
+  const nz = (await zones()).find((e) => e.kind === "network");
+  assert.ok(nz && nz.x < cc.x && nz.y < cc.y && nz.x + nz.w > cc.x + cc.w, "...around it");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  // The agent sees hand-made zones.
+  const sz = (await call("get_scene")).elements.filter((e) => e.type === "zone");
+  assert.equal(sz.length, 2, "get_scene lists the hand-made zones");
 }
 
 step("Phase 7: quick connect: hover handles, connected copy as one undo step, stencil search, zones");

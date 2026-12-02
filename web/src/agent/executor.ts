@@ -13,6 +13,7 @@ import { matchCount } from "../rulesSync";
 import { getComponents, getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
 import { componentSummary, elementBounds, findComponent, instanceRef, labelKey, mainKey, type CompEl } from "../../../shared/components";
 import { addComponentFilesFor, createComponent, instanceElements, updateComponentFrom } from "../componentOps";
+import { createZone } from "../zoneOps";
 import { modelOf, partsOf, sizeTableNodes, swapTableNodes, tableElements, updateTable } from "../tableOps";
 import { normalizeStyle as normalizeTableStyle, rectangular, resizeCol, setCell, tableFromCells, toMarkdown, type CellAlign, type TableModel, insertRows, insertCols, deleteRows, deleteCols, normalizeLookPatch, type CellLookPatch } from "../../../shared/table";
 import { findFlow, flowFromStepBadges, flowSummary, normalizeFlows, upsertFlow, type Flow, type FlowStep } from "../../../shared/flows";
@@ -32,9 +33,8 @@ import { detachedLabels, type GuardEl } from "../../../shared/labelGuard";
 import { customFonts, ensureFontNamesLoaded, ensureFontsLoaded, fontIdByName, fontStatus } from "../fontRegistry";
 import { lookFontNames } from "../../../shared/diagramLook";
 import { badgeFixes } from "../../../shared/stepBadges";
-import { inferZoneKind, isZoneKind, ZONE_KIND_STYLES, ZONE_KINDS } from "../../../shared/zoneKinds";
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith, restoreElements } from "@excalidraw/excalidraw";
-import { ALGORITHMS, normalizeSpec, tint, uniquifySpec, type DiagramSpec } from "../../../shared/diagram";
+import { ALGORITHMS, normalizeSpec, uniquifySpec, type DiagramSpec } from "../../../shared/diagram";
 import { isFlowchart, parseMermaidFlowchart } from "../../../shared/mermaid";
 import { PALETTES, requireColor, resolveColor } from "../../../shared/palettes";
 import { applyProperties } from "../../../shared/properties";
@@ -71,7 +71,7 @@ import { cloneForInsert, loadStencil } from "../library/stencilContent";
 import { ALIGN_EDGES, alignMoves, distributeMoves, isAlignEdge, type UnitMove } from "../../../shared/arrange";
 import { isPinned, withPin } from "../../../shared/pin";
 import { heldInScene, pinChanges, pinUnits } from "../pinOps";
-import { autoLayout, tidyDrawing, buildDiagram, buildLegend, diagramsIn, loadIconImage, makeIconNode, makeZone, zoneTitleSize } from "./diagram";
+import { autoLayout, tidyDrawing, buildDiagram, buildLegend, diagramsIn, loadIconImage, makeIconNode } from "./diagram";
 import { trueColorFile } from "../library/trueColor";
 import { parseDrawing, prepareSerialize, serializeScene } from "../scene";
 import { describeSnapshotTime } from "../../../shared/snapshots";
@@ -1805,7 +1805,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
 
       case "create_zone": {
         const { api } = await target(p);
-        return createZone(api, p);
+        return createZone(api, p, commit);
       }
 
       case "add_legend": {
@@ -1901,64 +1901,6 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     }
     if (zoom) api.scrollToContent(b.added as ExcalidrawElement[], { fitToContent: true, animate: false });
     return b.result;
-  }
-
-  function createZone(api: ExcalidrawImperativeAPI, p: Params) {
-    const scene = api.getSceneElements();
-    const st = api.getAppState();
-    const map = liveMap(api);
-    const font = st.currentItemFontFamily as number;
-    const label = typeof p.label === "string" && p.label ? p.label : null;
-    const id = typeof p.id === "string" && p.id ? p.id : randomId();
-    if (api.getSceneElementsIncludingDeleted().some((e) => e.id === id || e.id === `${id}.title`)) throw new Error(`id "${id}" is already used in this drawing`);
-    const pad = typeof p.padding === "number" ? p.padding : 24;
-    const { titleHeight, minWidth } = zoneTitleSize(label ?? undefined, font);
-    const memberIds = Array.isArray(p.ids) ? strArray(p.ids, "ids") : [];
-    const members = memberIds.map((m) => {
-      const el = map.get(m);
-      if (!el) throw new Error(`no element with id "${m}"`);
-      return bindTarget(el, map);
-    });
-    let box: Box;
-    if (members.length) {
-      const b = boundsOf(withGroupsAndLabels(members.map((m) => m.id), scene));
-      box = { x: b.x - pad, y: b.y - pad - titleHeight, width: Math.max(b.width + pad * 2, minWidth), height: b.height + pad * 2 + titleHeight };
-    } else if ([p.x, p.y, p.width, p.height].every((v) => typeof v === "number")) {
-      box = { x: p.x as number, y: p.y as number, width: p.width as number, height: p.height as number };
-    } else throw new Error("give ids of the elements inside the zone, or x, y, width and height");
-    let parent: string | null = typeof p.parent === "string" ? p.parent : null;
-    if (parent && !isZone(map.get(parent))) throw new Error(`"${parent}" is not a zone`);
-    if (!parent && members.length) {
-      const zs = new Set(members.map((m) => zoneOf(m)));
-      if (zs.size === 1) parent = [...zs][0];
-    }
-    if (p.kind !== undefined && !isZoneKind(p.kind)) throw new Error(`kind must be one of ${ZONE_KINDS.join(", ")}`);
-    // Colour given, else the kind's look (given or read from the label), else the old blue.
-    const kind = isZoneKind(p.kind) ? p.kind : inferZoneKind(label ?? undefined);
-    const kindLook = kind && typeof p.color !== "string" ? ZONE_KIND_STYLES[kind] : undefined;
-    const stroke = typeof p.color === "string" ? requireColor(p.color, "color") : (kindLook?.stroke ?? "#1971c2");
-    const fillColor = typeof p.fill === "string" ? requireColor(p.fill, "fill") : (kindLook?.fill ?? tint(stroke));
-    const zone = makeZone({
-      id,
-      label,
-      box,
-      stroke,
-      fill: fillColor,
-      ...(kind ? { customData: { mydrawZoneKind: kind } } : {}),
-      style: p.style === "dashed" || p.style === "dotted" ? p.style : (kindLook?.style ?? "solid"),
-      strokeWidth: parent ? 1 : 2,
-      roughness: st.currentItemRoughness,
-      fontFamily: font,
-      locked: p.locked !== false,
-      parent,
-    });
-    const changed = members.map((m) => newElementWith(m, { customData: { ...(m.customData ?? {}), mydrawZoneId: id } }));
-    // Behind its contents: just below the lowest member (or on top when it has none).
-    const order = api.getSceneElementsIncludingDeleted();
-    const memberSet = new Set(withGroupsAndLabels(members.map((m) => m.id), scene).map((e) => e.id));
-    const first = order.find((e) => memberSet.has(e.id));
-    commit(api, changed, zone, first?.id);
-    return { zone: id, title: zone[1]?.id ?? null, members: members.map((m) => m.id), parent, bounds: box };
   }
 
   function addRawFiles(api: ExcalidrawImperativeAPI, files: unknown) {

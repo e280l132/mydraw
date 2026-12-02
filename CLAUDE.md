@@ -20,6 +20,7 @@ Detailed notes per area live in `docs/notes/`. Read the matching file before cha
 | `docs/notes/canvas.md` | Layout grid, static canvas hook (in-canvas dark theme), element pipeline (stages, hidden = not selectable) |
 | `docs/notes/tracing.md` | Path tracing |
 | `docs/notes/components.md` | Components (linked instances): model, sync + overrides, Edit component mode, This drawing tab, MCP |
+| `docs/notes/zones.md` | Zones by hand: Zone tool (toolbar, draw by drag), membership sync when shapes move in / out, zone commands (kind, fit, select contents, rename, remove, around selection) |
 | `docs/notes/tables.md` | Table element: model, cells as elements, syncTables, cell keys / border drag / paste, context menu, MCP add_table / update_table, exports, draw.io |
 | `docs/notes/flows.md` | Flows / story playback: model, playback stage, Flows panel, presentation + HTML step player, MCP |
 | `docs/notes/export.md` | Export formats, auto-export, PDF/PPTX/draw.io writer + reader, headless CLI |

@@ -1,6 +1,7 @@
 // Builds the list of things the command palette can run, from the current app state.
 import { ASK_MODEL_LABELS, ASK_MODELS, HIGHLIGHT_LABELS, HIGHLIGHTS } from "../../shared/askClaude";
 import { SELECT_PICKS } from "../../shared/selectWhere";
+import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
 import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import { EXTRA_FILLS } from "../../shared/fills";
 import { DASH_IDS, DASH_STYLES } from "../../shared/dash";
@@ -124,6 +125,13 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Edit", "Edit component (every instance follows)", { type: "editComponent" }, { keywords: "component components edit master symbol instance linked update all copies" });
   cmd("Edit", "Detach instance (plain shapes)", { type: "detachInstance" }, { keywords: "component instance detach unlink break link plain shapes" });
   cmd("Edit", "Select all instances of this component", { type: "selectInstances" }, { keywords: "component instances select all copies same" });
+  for (const k of HAND_ZONE_KINDS) cmd("Diagram", `Draw zone: ${k.label}`, { type: "drawZone", kind: k.kind }, { keywords: "zone boundary box container group vpc subnet vlan network cluster region area" });
+  for (const k of HAND_ZONE_KINDS) cmd("Diagram", `Put selection in a zone: ${k.label}`, { type: "zoneAround", kind: k.kind }, { keywords: "zone wrap around boundary group container" });
+  for (const k of HAND_ZONE_KINDS) cmd("Diagram", `Zone kind: ${k.label}`, { type: "zoneOp", op: "kind", kind: k.kind }, { keywords: "zone kind type restyle colour" });
+  cmd("Diagram", "Rename zone", { type: "zoneOp", op: "rename" }, { keywords: "zone title label edit" });
+  cmd("Diagram", "Fit zone to contents", { type: "zoneOp", op: "fit" }, { keywords: "zone resize shrink grow fit" });
+  cmd("Diagram", "Select zone contents", { type: "zoneOp", op: "selectContents" }, { keywords: "zone members inside select" });
+  cmd("Diagram", "Remove zone (keep contents)", { type: "zoneOp", op: "remove" }, { keywords: "zone delete ungroup unwrap" });
   cmd("Diagram", "Insert table (3 × 3)", { type: "insertTable" }, { keywords: "table grid rows columns cells spreadsheet ip plan port map vlan list revision matrix entity" });
   cmd("Diagram", "Table: insert row above", { type: "tableOp", op: "rowAbove" }, { keywords: "table row add insert above" });
   cmd("Diagram", "Table: insert row below", { type: "tableOp", op: "rowBelow" }, { keywords: "table row add insert below" });

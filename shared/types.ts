@@ -163,6 +163,9 @@ export interface ClipboardRequest {
 }
 
 /** Row / column ops on a table cell (context menu, palette). */
+/** Zone ops on the selected zone (context menu, palette). */
+export type ZoneOpId = "rename" | "kind" | "fit" | "selectContents" | "remove";
+
 export type TableOpId = "rowAbove" | "rowBelow" | "colLeft" | "colRight" | "deleteRow" | "deleteCol" | "toggleHeader";
 
 /** Commands sent from native menus to the renderer. */
@@ -211,6 +214,12 @@ export type MenuCommand =
   | { type: "selectInstances" }
   /** Tables (item 20): a new 3 x 3 table in the middle of the view. */
   | { type: "insertTable"; rows?: number; cols?: number }
+  /** Zones by hand: arm the Zone tool (drag a box on the canvas) for a kind (default vpc). */
+  | { type: "drawZone"; kind?: string }
+  /** Zones: a zone around the selected shapes. */
+  | { type: "zoneAround"; kind?: string }
+  /** Zones: on the selected zone. */
+  | { type: "zoneOp"; op: ZoneOpId; kind?: string }
   /** Tables: a row / column op on the selected cell (or the whole selected table). */
   | { type: "tableOp"; op: TableOpId }
   /** Tables: copy the selected table as CSV or Markdown. */

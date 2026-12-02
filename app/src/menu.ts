@@ -1,4 +1,5 @@
 import { SELECT_PICKS } from "../../shared/selectWhere";
+import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
 import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import { ASK_MODEL_LABELS, ASK_MODELS } from "../../shared/askClaude";
 import { Menu, app, type MenuItemConstructorOptions } from "electron";
@@ -201,6 +202,13 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Select All Instances", click: cmd({ type: "selectInstances" }) },
         { type: "separator" },
         { label: "Insert Table", click: cmd({ type: "insertTable" }) },
+        { type: "separator" },
+        { label: "Draw Zone", submenu: HAND_ZONE_KINDS.map((k) => ({ label: k.label, click: cmd({ type: "drawZone", kind: k.kind }) })) },
+        { label: "Put Selection in a Zone", submenu: HAND_ZONE_KINDS.map((k) => ({ label: k.label, click: cmd({ type: "zoneAround", kind: k.kind }) })) },
+        { label: "Rename Zone", click: cmd({ type: "zoneOp", op: "rename" }) },
+        { label: "Fit Zone to Contents", click: cmd({ type: "zoneOp", op: "fit" }) },
+        { label: "Select Zone Contents", click: cmd({ type: "zoneOp", op: "selectContents" }) },
+        { label: "Remove Zone (Keep Contents)", click: cmd({ type: "zoneOp", op: "remove" }) },
         { type: "separator" },
         { label: "Drawing Scale…", click: cmd({ type: "drawingScale" }) },
         { label: "Dimension Line", click: cmd({ type: "dimensionLine" }) },

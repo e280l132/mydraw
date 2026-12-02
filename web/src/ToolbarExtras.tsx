@@ -1,11 +1,14 @@
 // mydraw's own tools in Excalidraw's shape toolbar (after its shapes, before the extra-tools "⋯"):
-// Table (with a rows × columns picker).
+// Table (with a rows × columns picker) and Zone (pick a kind, then drag a box).
 // Excalidraw has no API for toolbar items: a host element is put before
 // `.App-toolbar__extra-tools-trigger` (each tab's toolbar) and kept there by a MutationObserver;
 // the buttons are rendered into it with a portal. See EXCALIDRAW-UPGRADE.md.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { MenuCommand } from "../../shared/types";
+import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
+import { ZONE_KIND_STYLES, type ZoneKind } from "../../shared/zoneKinds";
+import { ZONE_TOOL_EVENT, zoneToolKind } from "./zoneDraw";
 
 const HOST = "md-toolbar-extras";
 const MAX = 10;
@@ -70,7 +73,15 @@ const Icon = ({ children }: { children: ReactNode }) => (
 
 function Buttons({ onCommand }: { onCommand(cmd: MenuCommand): void }) {
   const [picker, setPicker] = useState(false);
+  const [zonePicker, setZonePicker] = useState(false);
+  const [armed, setArmed] = useState<string | null>(zoneToolKind);
   const btn = useRef<HTMLButtonElement>(null);
+  const zoneBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const on = (e: Event) => setArmed((e as CustomEvent<string | null>).detail);
+    window.addEventListener(ZONE_TOOL_EVENT, on);
+    return () => window.removeEventListener(ZONE_TOOL_EVENT, on);
+  }, []);
   return (
     <>
       <button
@@ -90,6 +101,26 @@ function Buttons({ onCommand }: { onCommand(cmd: MenuCommand): void }) {
           </Icon>
         </div>
       </button>
+      <button
+        ref={zoneBtn}
+        type="button"
+        className={`ToolIcon_type_button ToolIcon md-tb-btn md-tb-zone${zonePicker || armed ? " md-tb-on" : ""}`}
+        data-md-tool="zone"
+        title="Zone: VPC, subnet, network, cluster… (drag a box; shapes inside join it)"
+        aria-label="Zone"
+        aria-expanded={zonePicker}
+        onClick={() => setZonePicker((p) => !p)}
+      >
+        <div className="ToolIcon__icon">
+          <Icon>
+            <rect x="3.5" y="5.5" width="17" height="14" rx="2" strokeDasharray="3 2" />
+            <path d="M3.5 9.5h7" />
+            <rect x="8" y="12" width="4" height="4" rx="0.8" />
+            <rect x="14" y="12" width="4" height="4" rx="0.8" />
+          </Icon>
+        </div>
+      </button>
+      {zonePicker && <ZonePicker anchor={zoneBtn.current} onClose={() => setZonePicker(false)} onPick={(kind) => onCommand({ type: "drawZone", kind })} />}
       {picker && <TablePicker anchor={btn.current} onClose={() => setPicker(false)} onPick={(rows, cols) => onCommand({ type: "insertTable", rows, cols })} />}
     </>
   );
@@ -143,6 +174,58 @@ function TablePicker({ anchor, onClose, onPick }: { anchor: HTMLElement | null; 
       <div className="md-table-picker-label">
         {hover.r} × {hover.c} table
       </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Zone kinds to draw (each with its colour), most used first. */
+function ZonePicker({ anchor, onClose, onPick }: { anchor: HTMLElement | null; onClose(): void; onPick(kind: string): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      if (ref.current?.contains(e.target as Node) || anchor?.contains(e.target as Node)) return;
+      onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [anchor, onClose]);
+  const box = anchor?.getBoundingClientRect();
+  const style = box ? { left: Math.max(8, box.left + box.width / 2 - 110), top: box.bottom + 8 } : { left: 100, top: 80 };
+  return createPortal(
+    <div ref={ref} className="md-zone-picker" style={style} role="menu" aria-label="Draw a zone">
+      <div className="md-zone-picker-head">Draw a zone</div>
+      {HAND_ZONE_KINDS.map((k) => {
+        const look = ZONE_KIND_STYLES[k.kind as ZoneKind];
+        return (
+          <button
+            type="button"
+            role="menuitem"
+            key={k.kind}
+            className="md-zone-picker-item"
+            data-zone-kind={k.kind}
+            title={look.about}
+            onClick={() => {
+              onPick(k.kind);
+              onClose();
+            }}
+          >
+            <span className="md-zone-swatch" style={{ borderColor: look.stroke, background: look.fill === "transparent" ? "transparent" : look.fill, borderStyle: look.style }} />
+            {k.label}
+          </button>
+        );
+      })}
+      <div className="md-zone-picker-foot">Drag a box on the canvas; shapes inside it join the zone. Click a zone's title to select it.</div>
     </div>,
     document.body,
   );

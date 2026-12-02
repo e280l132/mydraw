@@ -346,6 +346,11 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "selectInstances" })}>Select all instances</MainMenu.Item>
         <GroupLabel>Tables</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "insertTable" })}>Insert table</MainMenu.Item>
+        <GroupLabel>Zones</GroupLabel>
+        <MainMenu.Item onSelect={run({ type: "drawZone", kind: "vpc" })}>Draw zone (VPC; other kinds in the toolbar)</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "zoneAround", kind: "group" })}>Put selection in a zone</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "zoneOp", op: "fit" })}>Fit zone to contents</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "zoneOp", op: "remove" })}>Remove zone (keep contents)</MainMenu.Item>
         <GroupLabel>Measure</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>

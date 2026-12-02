@@ -111,6 +111,10 @@ import type { DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
 import { ToolbarExtras } from "./ToolbarExtras";
+import { armZoneTool, editZoneTitle, zoneDrawDown } from "./zoneDraw";
+import { fitZone, kindTitle, removeZone, selectedZone, selectZoneContents, setZoneKind, syncZoneMembership, zoneAroundSelection } from "./zoneOps";
+import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
+import { isZoneKind } from "../../shared/zoneKinds";
 import { followZones, type Positions } from "./zoneFollow";
 import { pinDragStats, setPinDragScenes } from "./pinDrag";
 import { isOverZoneTitle, relockZones, zoneTitleClick } from "./zoneEdit";
@@ -672,6 +676,8 @@ export function App() {
       const zoneApi = apis.current.get(id);
       if (zoneApi) zonePositions.current.set(id, followZones(zoneApi, zonePositions.current.get(id), elements, appState));
       if (zoneApi) relockZones(zoneApi, elements, appState);
+      // Zones by hand: shapes dropped into / dragged out of a zone join / leave it.
+      if (zoneApi) syncZoneMembership(zoneApi, elements as never, appState);
       if (zoneApi) {
         let tr = shadowTrackers.current.get(id);
         if (!tr) shadowTrackers.current.set(id, (tr = newTracker()));
@@ -830,7 +836,8 @@ export function App() {
       const api = apis.current.get(activeRef.current);
       // Tables (item 20): a press on a column / row border drags it.
       // A press on a cell of an entered table highlights cells (drag / ⇧-click).
-      if (!api || !(zoneTitleClick(api, e) || tableBorderDown(api, e, root) || tableCellDown(api, e))) return;
+      // The Zone tool (armed from the toolbar / menus) draws a zone instead.
+      if (!api || !(zoneDrawDown(api, e, showToast) || zoneTitleClick(api, e) || tableBorderDown(api, e, root) || tableCellDown(api, e))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -1251,7 +1258,25 @@ export function App() {
           make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
           make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
         ])!;
-        anchor.before(...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), component, stencil, ctxSeparator());
+        // Zones: on a zone, its commands and kinds; on other shapes, put them in a new zone.
+        const zSel = selectedZone(api);
+        const zoneCmd = (cmd: MenuCommand) => () => void onCommandRef.current(cmd);
+        const kindRows = (cls: string, run: (kind: string) => () => void) => HAND_ZONE_KINDS.map((k) => make(`${cls}-${k.kind}`, k.label, "", run(k.kind)));
+        const zoneSubs = zSel
+          ? [
+              ctxSubmenu(menu, "md-ctx-zonesub", "Zone", [
+                make("md-ctx-zone-rename", "Rename", "", zoneCmd({ type: "zoneOp", op: "rename" })),
+                make("md-ctx-zone-fit", "Fit to contents", "", zoneCmd({ type: "zoneOp", op: "fit" })),
+                make("md-ctx-zone-select", "Select contents", "", zoneCmd({ type: "zoneOp", op: "selectContents" })),
+                "sep",
+                make("md-ctx-zone-remove", "Remove zone (keep contents)", "", zoneCmd({ type: "zoneOp", op: "remove" })),
+              ]),
+              ctxSubmenu(menu, "md-ctx-zonekindsub", "Zone kind", kindRows("md-ctx-zonekind", (kind) => zoneCmd({ type: "zoneOp", op: "kind", kind }))),
+            ]
+          : selectedIdList(api).length
+            ? [ctxSubmenu(menu, "md-ctx-zonearoundsub", "Put in a zone", kindRows("md-ctx-zonearound", (kind) => zoneCmd({ type: "zoneAround", kind })))]
+            : [];
+        anchor.before(...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), ...zoneSubs.filter((x): x is HTMLLIElement => !!x), component, stencil, ctxSeparator());
       }
       tidySeparators(menu);
     };
@@ -1767,6 +1792,48 @@ export function App() {
           if (!api) return;
           const r = addPlaceholderToLabels(api, cmd.key);
           showToast(r.changed ? `Labels show %${cmd.key}%: ${r.changed} shape${r.changed === 1 ? "" : "s"}` : `No shapes with ${cmd.key} (select shapes to add it anyway)`, !r.changed);
+          return;
+        }
+        case "drawZone": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const kind = cmd.kind && isZoneKind(cmd.kind) ? cmd.kind : "vpc";
+          armZoneTool(api, kind, contentRef.current);
+          showToast(`Drag a box for the ${kindTitle(kind)} zone (a click makes a default size; Esc cancels). Shapes inside it join it`);
+          return;
+        }
+        case "zoneAround": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const kind = cmd.kind && isZoneKind(cmd.kind) ? cmd.kind : "group";
+          try {
+            const id = zoneAroundSelection(api, kind);
+            if (!id) return showToast("Select the shapes to put in the zone first", true);
+            editZoneTitle(api, id);
+          } catch (e) {
+            showToast(e instanceof Error ? e.message : String(e), true);
+          }
+          return;
+        }
+        case "zoneOp": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const z = selectedZone(api);
+          if (!z) return showToast("Select a zone first (click its title)", true);
+          if (cmd.op === "rename") editZoneTitle(api, z.id);
+          else if (cmd.op === "kind") {
+            if (!cmd.kind || !isZoneKind(cmd.kind)) return;
+            setZoneKind(api, z.id, cmd.kind);
+            showToast(`Zone is now a ${kindTitle(cmd.kind)}`);
+          } else if (cmd.op === "fit") {
+            if (!fitZone(api, z.id)) showToast("The zone is empty: nothing to fit around", true);
+          } else if (cmd.op === "selectContents") {
+            const n = selectZoneContents(api, z.id);
+            showToast(n ? `${n} element${n === 1 ? "" : "s"} selected` : "The zone is empty", !n);
+          } else if (cmd.op === "remove") {
+            removeZone(api, z.id);
+            showToast("Zone removed; its contents stay");
+          }
           return;
         }
         case "insertTable": {

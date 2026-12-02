@@ -11,7 +11,7 @@ import { visibleElements } from "./elementPipeline";
 
 type El = ExcalidrawElement;
 
-function setLocked(el: El, locked: boolean): El {
+export function setLocked(el: El, locked: boolean): El {
   const data = { ...(el.customData ?? {}) } as Record<string, unknown>;
   if (locked) delete data[UNLOCKED_KEY];
   else data[UNLOCKED_KEY] = true;
