@@ -162,6 +162,7 @@ export function FlowOverlay({ arrows, viewRef, dark, active, registerRedraw }: P
         const heads = (alpha = 1) => {
           ctx.save();
           ctx.globalAlpha = ((a.opacity ?? 100) / 100) * alpha;
+          ctx.lineWidth = w; // the heads are stroked with the arrow's width (the default 1 px made them thin)
           const n = raw.length;
           if (a.endArrowhead) drawHead(ctx, a.endArrowhead, raw[n - 1], raw[n - 2], w);
           if (a.startArrowhead) drawHead(ctx, a.startArrowhead, raw[0], raw[1], w);
