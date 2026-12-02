@@ -5,6 +5,7 @@
 // widths and roughness; arrow semantics (weight, arrowheads, kinds) map onto it here too.
 // Fonts are named; the renderer resolves names to Excalidraw font ids (web/src/fontRegistry.tsx)
 // and falls back to Excalidraw's own font when mydraw's extra fonts are off.
+import type { Flow } from "./flow";
 import type { LineStyle } from "./diagram";
 
 export const LOOKS_LIST = ["polished", "professional", "sketch"] as const;
@@ -163,6 +164,8 @@ export interface KindStyle {
   weight?: EdgeWeight;
   head?: Arrowhead;
   tail?: Arrowhead;
+  /** Flow animation for every arrow of the kind (item 27); an edge's own `flow` wins. */
+  flow?: Flow | null;
 }
 
 /** Distinct colours for kinds that don't name one, in this order. */

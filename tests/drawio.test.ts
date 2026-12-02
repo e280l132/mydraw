@@ -368,3 +368,18 @@ describe("drawio line jumps (item 26)", () => {
     expect((await readDrawio(edge("jumpStyle=none;"))).pages[0].edges[0].jump).toBeUndefined();
   });
 });
+
+describe("drawio flow animation (item 27)", () => {
+  it("writes flowAnimation=1 for flow arrows and reads it back", async () => {
+    const els: DrawioEl[] = [
+      { id: "f", type: "arrow", x: 0, y: 50, strokeStyle: "dashed", points: [[0, 0], [200, 0]], customData: { mydrawFlow: { speed: "fast" } } } as DrawioEl,
+      { id: "n", type: "arrow", x: 100, y: 0, points: [[0, 0], [0, 100]] } as DrawioEl,
+    ];
+    const { xml } = toDrawio([{ name: "P", elements: els }], {});
+    expect(xml).toMatch(/id="f"[^>]*style="[^"]*flowAnimation=1/);
+    expect(xml).not.toMatch(/id="n"[^>]*style="[^"]*flowAnimation/);
+    const edges = (await readDrawio(xml)).pages[0].edges;
+    expect(edges.find((e) => e.id === "f")?.flow).toBe(true);
+    expect(edges.find((e) => e.id === "n")?.flow).toBeUndefined();
+  });
+});

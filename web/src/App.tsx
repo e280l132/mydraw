@@ -29,6 +29,8 @@ import { CommandPalette } from "./CommandPalette";
 import { FindReplace } from "./FindReplace";
 import { PagesPanel } from "./PagesPanel";
 import { GridOverlay, type GridViewRef } from "./GridOverlay";
+import { FlowOverlay, type FlowArrow } from "./FlowOverlay";
+import { flowOf } from "../../shared/flow";
 import { canvasStatusByTab, useCanvasHook, type CanvasHealth } from "./useCanvasHook";
 import { GridPanel } from "./GridPanel";
 import { darkImageStats } from "./darkImages";
@@ -62,7 +64,7 @@ import { ScaleDialog } from "./ScaleDialog";
 import { RulesDialog } from "./RulesDialog";
 import { DataSourcesDialog } from "./DataSourcesDialog";
 import { armDimension, measureSelection, selectionMeasure, syncDimensions } from "./dimensionOps";
-import { onPipelineChange, registerStage, stageIds, unregisterStage } from "./elementPipeline";
+import { isHidden, onPipelineChange, registerStage, stageIds, unregisterStage } from "./elementPipeline";
 import { deselectHidden, repaint } from "./pipelineSync";
 import { addPlaceholderToLabels, showTemplateWhileEditing, syncPlaceholders } from "./placeholderSync";
 import { syncRules } from "./rulesSync";
@@ -108,6 +110,7 @@ import { pinDragStats, setPinDragScenes } from "./pinDrag";
 import { isOverZoneTitle, relockZones, zoneTitleClick } from "./zoneEdit";
 import { ShadowSection } from "./ShadowSection";
 import { JumpSection } from "./JumpSection";
+import { FlowSection } from "./FlowSection";
 import { newAutoJumpTracker, setJumpsEverywhere, syncAutoJumps, jumpsLabel, type AutoJumpTracker } from "./autoJumps";
 import { getJumps, JUMPS_EVENT } from "./drawingMeta";
 import { IconStyleSection } from "./IconStyleSection";
@@ -240,6 +243,10 @@ const DrawingView = memo(function DrawingView({
   const gridView: GridViewRef = useRef({ scrollX: 0, scrollY: 0, zoom: 1 });
   const gridRedraw = useRef<() => void>(() => {});
   const registerGridRedraw = useCallback((fn: () => void) => void (gridRedraw.current = fn), []);
+  // Flow animation (item 27): the arrows the overlay animates, refreshed on every change.
+  const flowArrows = useRef<readonly FlowArrow[]>([]);
+  const flowRedraw = useRef<() => void>(() => {});
+  const registerFlowRedraw = useCallback((fn: () => void) => void (flowRedraw.current = fn), []);
   // Fallback overlay: page view sheets and guides too (painted over the shapes there).
   const pageViewKey = JSON.stringify(settings?.pageView ?? null);
   const overlayGuides = useCallback(
@@ -271,6 +278,11 @@ const DrawingView = memo(function DrawingView({
           initialData={tab.initialData}
           onChange={(elements, appState, files) => {
             layoutGrid.onSceneChange(appState);
+            const flowing = elements.filter((e) => e.type === "arrow" && !e.isDeleted && flowOf(e) && !isHidden(e as never)) as unknown as FlowArrow[];
+            if (flowing.length || flowArrows.current.length) {
+              flowArrows.current = flowing;
+              flowRedraw.current();
+            }
             const v = gridView.current;
             if (v.scrollX !== appState.scrollX || v.scrollY !== appState.scrollY || v.zoom !== appState.zoom.value) {
               gridView.current = { scrollX: appState.scrollX, scrollY: appState.scrollY, zoom: appState.zoom.value };
@@ -292,6 +304,7 @@ const DrawingView = memo(function DrawingView({
           <AppMenu settings={settings} panels={panels} onCommand={onCommand} onSettings={onSettings} />
         </Excalidraw>
         <GridOverlay grid={layoutGrid.overlay ? grid : GRID_OFF} viewRef={gridView} registerRedraw={registerGridRedraw} extras={layoutGrid.overlay ? overlayGuides : undefined} />
+        <FlowOverlay arrows={flowArrows} viewRef={gridView} dark={theme === "dark"} active={!hidden} registerRedraw={registerFlowRedraw} />
       </div>
     </div>
   );
@@ -2350,7 +2363,7 @@ export function App() {
             onGridHealth={onGridHealth}
           />
         ))}
-        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><JumpSection key={`jump-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
+        {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><JumpSection key={`jump-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><FlowSection key={`flow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
         <FineTune api={apis.current.get(activeId)} tick={tuneTick} hosts={ftHosts} />
         <StyleMore api={apis.current.get(activeId)} tick={tuneTick} hosts={moreHosts} />
         <TextStyle api={apis.current.get(activeId)} tick={tuneTick} host={textStyleHost} onToast={showToast} />

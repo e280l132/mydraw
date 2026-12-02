@@ -4,6 +4,11 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.6
+
+- Flow animation: select arrows and press Flow in the style panel (Slow / Normal / Fast; also "Animate arrows (flow)" in the command palette) and the dashes march toward the arrowhead. It runs on screen (paused while the window is hidden, still with reduced motion), in presentation mode and in SVG / HTML exports; PNG, PDF and PowerPoint show a still dashed arrow. Claude can set it with `flow` on arrows and arrow kinds; draw.io files keep it as `flowAnimation=1`.
+- Presentation mode shows slides as SVG instead of PNG images, so they stay sharp at any window size and can animate.
+
 ## 0.5.1
 
 - Fix: text in Excalifont (and Excalidraw's other built-in fonts: Virgil, Nunito, Comic Shanns, …) drew in a plain fallback font on some Macs, because the app looked for those fonts online instead of using its own copies. They now always load from the app, offline

@@ -23,6 +23,8 @@ import { routeArrowsAround } from "./linkOps";
 import { ARRANGE_ACTIONS, runArrange } from "./arrange";
 import { applyShadow, shadowTargets, type ShadowChange } from "./shadowOps";
 import { applyJump, jumpTargets } from "./jumpOps";
+import { applyFlow, flowTargets } from "./flowOps";
+import { FLOW_SPEEDS } from "../../shared/flow";
 import { JUMP_SIZE_DEFAULT } from "../../shared/lineJumps";
 import { ICON_STYLE_PRESET_IDS, ICON_STYLE_PRESETS, ICON_STYLE_SETTINGS, lookOfSetting, newSketchSeed, presetSketch, type CaptionFontMode, type IconSketch, type IconStylePreset } from "../../shared/iconSketch";
 import { iconSketchOf, isSketchableIcon, restyleIcons, type IconPatchFor } from "./library/iconColor";
@@ -252,6 +254,30 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
         `Line jumps at every crossing: ${style === "none" ? "off" : style}`,
         () => c.command({ type: "jumpsEverywhere", style }),
         { keywords: "line jumps everywhere all arrows automatic crossing hop bridge drawing" },
+      );
+    }
+    // ----- flow animation (the Flow animation section of the style panel has the same controls) -----
+    add(
+      "Flow animation",
+      "Animate arrows (flow)",
+      () => {
+        const els = flowTargets(api);
+        if (!els.length) return c.toast("Select the arrows to animate first.");
+        // On when any arrow is still: a second run stops them all.
+        const anyOff = els.some((e) => !(e.customData as Record<string, unknown> | undefined)?.mydrawFlow);
+        applyFlow(api, (cur) => (anyOff ? (cur ?? { speed: "normal" }) : null));
+      },
+      { keywords: "flow animate animation marching ants dashes move arrows data traffic" },
+    );
+    for (const speed of FLOW_SPEEDS) {
+      add(
+        "Flow animation",
+        `Flow speed: ${speed}`,
+        () => {
+          if (!flowTargets(api).length) return c.toast("Select the arrows to animate first.");
+          applyFlow(api, () => ({ speed }));
+        },
+        { keywords: "flow animate animation arrows speed" },
       );
     }
     // ----- icon style (the Icon style section of the style panel has the full controls) -----

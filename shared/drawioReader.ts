@@ -96,6 +96,8 @@ export interface ImportEdge {
   shadow?: boolean;
   /** draw.io jumpStyle / jumpSize (sharp and line jumps read as arcs). */
   jump?: { style: "arc" | "gap"; size: number };
+  /** draw.io flowAnimation=1: the dashes march (item 27). */
+  flow?: boolean;
   data: Record<string, string>;
 }
 
@@ -445,6 +447,7 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
       line,
       ...(s.shadow === "1" ? { shadow: true } : {}),
       ...(jumpFrom(s.jumpStyle, s.jumpSize) ? { jump: jumpFrom(s.jumpStyle, s.jumpSize)! } : {}),
+      ...(s.flowAnimation === "1" ? { flow: true } : {}),
       data: c.data,
     });
   }

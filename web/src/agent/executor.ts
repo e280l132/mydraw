@@ -754,6 +754,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         if (typeof p.endLabel === "string" && p.endLabel) sk.endLabel = p.endLabel;
         if (p.routing !== undefined) sk.routing = p.routing;
         if (p.jump !== undefined) sk.jump = p.jump;
+        if (p.flow !== undefined) sk.flow = p.flow;
         if (sk.type === "arrow") {
           if (p.startArrowhead !== undefined) sk.startArrowhead = p.startArrowhead;
           if (p.endArrowhead !== undefined) sk.endArrowhead = p.endArrowhead;

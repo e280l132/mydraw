@@ -32,7 +32,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 28 Path tracing | ✅ done 2026-11-30 | shared/trace.ts, pipeline `opacity` stage "trace" (only while a trace is shown), HUD, right-click / ⇧⌥⌘T / palette, MCP trace + clear_trace (read-only), export `trace`; docs/notes/tracing.md "Path tracing"; smoke "Path tracing". Save as flow waits for 29 |
 | 25 Labels at both arrow ends | ✅ done 2026-11-30 | shared/endLabels.ts, free texts with mydrawEndLabelOf kept beside their arrow (commit fixer + followBadges); Properties Start / Middle / End fields (no double-click catching: a double-click on an end label edits it); MCP startLabel / endLabel, build_diagram fromLabel / toLabel, CSV from_port / to_port, draw.io edge labels at x = -1 / 1; docs/notes/arrows.md "Labels at arrow ends"; smoke "Arrow end labels" |
 | 26 Line jumps at crossings | ✅ done 2026-11-30 | shared/lineJumps.ts; drawn by a pipeline wrap stage (clip / SVG mask + arcs), no Excalidraw patch and no cache invalidation; panel row `.md-jump` + new-arrow default, palette; MCP `jump` (add/connect/update/build_diagram edge + diagram-wide), design guide; draw.io jumpStyle / jumpSize; docs/notes/arrows.md "Line jumps"; smoke "Line jumps". Follow-up: "every crossing" drawing setting (meta `jumps`, automatic stamps, MCP set_jumps) |
-| 19-24, 27, 29-32 | not started | |
+| 27 Flow animation + SVG slides | ✅ done 2026-12-01 | shared/flow.ts; overlay canvas + pipeline `opacity` 0 for the static copy (not `skip`: it would hide the arrow from selection and exports); `md-flow` class + @keyframes in SVG / HTML; presentation slides are inline SVG; MCP `flow` (arrows, edges, kinds); draw.io `flowAnimation`; docs/notes/arrows.md "Flow animation"; smoke "Flow animation" |
+| 19-24, 29-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 

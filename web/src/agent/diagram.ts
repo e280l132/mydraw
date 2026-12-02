@@ -7,6 +7,7 @@ import { DASH_KEY, dashPatch, isDashId, type StrokeStyleName } from "../../../sh
 import { canGradient, gradientPatch } from "../../../shared/gradient";
 import { patternOf, takesPattern, withPattern } from "../../../shared/fillPattern";
 import { withJump, withNoJump } from "../../../shared/lineJumps";
+import { flowPatch } from "../../../shared/flow";
 import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
 import { END_LABEL_KEY, endLabelRef } from "../../../shared/endLabels";
 import type { ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
@@ -801,6 +802,9 @@ export async function buildDiagram(
     // An edge's own null = never jump (also with line jumps at every crossing on).
     if (jump) sk.customData = withJump(sk.customData, jump);
     else if (e.jump === null) sk.customData = withNoJump(sk.customData);
+    // Flow animation: the edge's own, else its kind's (item 27); it forces a dash on a solid arrow.
+    const flow = e.flow !== undefined ? e.flow : e.kind ? kinds.get(e.kind)?.flow : undefined;
+    if (flow) Object.assign(sk, flowPatch({ strokeStyle: sk.strokeStyle as string | undefined, customData: sk.customData }, flow));
     arrowEls.push(...connectorElements(sk, a, b, routing, given?.points, given?.label?.center));
     for (const id of [a.id, b.id]) boundTo.set(id, [...(boundTo.get(id) ?? []), { id: e.id!, type: "arrow" }]);
   }

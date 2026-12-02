@@ -48,6 +48,13 @@ export function nativeOrder(present: readonly string[]): string[] {
     const after = ah >= 0 ? ah : Math.max(out.indexOf("shadow"), out.indexOf("edges"));
     out.splice(after >= 0 ? after + 1 : out.length, 0, "jump");
   }
+  // Flow animation (our section) follows the line jumps, else Arrowheads.
+  const fl = out.indexOf("flow");
+  if (fl >= 0) {
+    out.splice(fl, 1);
+    const after = out.indexOf("jump") >= 0 ? out.indexOf("jump") : out.indexOf("arrowheads");
+    out.splice(after >= 0 ? after + 1 : out.length, 0, "flow");
+  }
   // Layout (our section) belongs with arranging: just above Align (which stays just above Edges);
   // without Align, after the stroke rows and Shadow.
   const lay = out.indexOf("layout");

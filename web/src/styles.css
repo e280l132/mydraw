@@ -3847,6 +3847,16 @@ body.md-panel-dragging * {
   z-index: 1;
 }
 
+/* Flow animation (item 27): the moving copy of flow arrows, above the drawing like the fallback grid. */
+.md-flow-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .md-gridpanel {
   position: fixed;
   left: 16px;
@@ -5843,4 +5853,33 @@ input.md-is-range {
   font-size: 0.72rem;
   opacity: 0.75;
   margin: 0.45rem 0 0;
+}
+
+/* Flow animation section (web/src/FlowSection.tsx). */
+.md-flow-row {
+  width: 100%;
+  display: flex;
+  gap: 0.25rem;
+}
+.excalidraw .buttonList button.md-flow-row-btn,
+.excalidraw .buttonList button.md-flow,
+.excalidraw .buttonList button.md-flow-speed {
+  width: auto;
+  padding: 0 0.55rem;
+  font-size: 0.78rem;
+}
+.excalidraw .buttonList button.md-flow.on,
+.excalidraw .buttonList button.md-flow-speed.on {
+  background-color: var(--button-selected-bg, var(--color-surface-primary-container));
+  border-color: var(--button-selected-border, var(--color-surface-primary-container));
+}
+.md-present-slide {
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+.md-present-slide > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }

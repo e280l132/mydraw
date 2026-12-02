@@ -4,6 +4,7 @@
 import { normalizeIconSketch, type IconSketch } from "./iconSketch";
 import { resolveShadowInput, type Shadow } from "./shadow";
 import { resolveJumpInput, type Jump } from "./lineJumps";
+import { resolveFlowInput, type Flow } from "./flow";
 import { STROKE_STYLE_NAMES, type StrokeStyleName } from "./dash";
 import { resolveGradientInput, type Gradient } from "./gradient";
 import { defaultPattern, resolvePatternInput, type FillPattern } from "./fillPattern";
@@ -126,6 +127,8 @@ export interface DiagramEdge {
   toLabel?: string;
   /** Line jump where it crosses arrows drawn before it (item 26); null = none even with a diagram-wide jump. */
   jump?: Jump | null;
+  /** Flow animation: dashes march toward the arrowhead (item 27); null = none even when its kind flows. */
+  flow?: Flow | null;
 }
 
 export interface DiagramView {
@@ -269,6 +272,15 @@ function patternIn(v: unknown, what: string): Partial<FillPattern> | undefined {
 function fillIn(v: unknown, what: string): FillStyleId {
   try {
     return requireFillStyle(v);
+  } catch (e) {
+    throw new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+function flowIn(v: unknown, what: string): Flow | null | undefined {
+  if (v === undefined) return undefined;
+  try {
+    return resolveFlowInput(v);
   } catch (e) {
     throw new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -431,6 +443,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       fromLabel: str(e.fromLabel ?? e.startLabel, `edge ${id} fromLabel`),
       toLabel: str(e.toLabel ?? e.endLabel, `edge ${id} toLabel`),
       jump: jumpIn(e.jump, `edge ${id} jump`),
+      flow: flowIn(e.flow, `edge ${id} flow`),
     };
   });
   const grid = gridOf(r.grid, zones, claim);
@@ -584,6 +597,7 @@ function kindsOf(v: unknown): Record<string, KindStyle> | undefined {
       weight: oneOf(s.weight, EDGE_WEIGHTS, `kinds.${k}.weight`),
       head: oneOf(s.head, ARROWHEADS, `kinds.${k}.head`),
       tail: oneOf(s.tail, ARROWHEADS, `kinds.${k}.tail`),
+      flow: flowIn(s.flow, `kinds.${k}.flow`),
     };
   }
   return out;

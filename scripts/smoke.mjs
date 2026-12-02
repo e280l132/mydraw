@@ -4636,7 +4636,7 @@ await waitFor(() => page.evaluate((n) => globalThis.__mydrawShadowDraws.screen >
 await t((x) => x.pipelineSkip(null));
 await sleep(200);
 assert.ok(ppRed((await shadowPx([[320, 420]]))[0]), "removing the stage draws the element again");
-assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["shadow", "jumps", "badges"], "only the built-in stages are left");
+assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["shadow", "jumps", "flow", "badges"], "only the built-in stages are left");
 
 step("Path tracing (item 28): MCP trace down / up / path; show dims the rest on screen (pipeline opacity stage), exports only when asked; HUD direction / depth, click another node, Esc; right-click, ⇧⌥⌘T, path between, clear_trace");
 await call("new_drawing", { title: "Trace" });
@@ -4914,6 +4914,107 @@ assert.equal(jeScene.jumps, undefined, "the drawing setting is off");
 assert.equal(jeScene.elements.find((e) => e.id === "jeH3").jump, "none", "an explicit none stays");
 await page.locator('.md-more-pop[data-more-pop="jump"] .md-float-close').click();
 
+
+step("Flow animation (item 27): SVG export animates, screen overlay moves the dashes, panel + palette + MCP + draw.io, presentation slides are inline SVG");
+await call("new_drawing", { title: "Flow" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "fwA", x: 300, y: 320, width: 120, height: 60 },
+    { type: "rectangle", id: "fwB", x: 700, y: 320, width: 120, height: 60 },
+    { type: "rectangle", id: "fwC", x: 300, y: 520, width: 120, height: 60 },
+  ],
+});
+const fwArrow = await call("connect", { from: "fwA", to: "fwB", flow: { speed: "fast" } });
+const fwEl = async (id) => (await call("get_scene")).elements.find((e) => e.id === id);
+assert.equal((await fwEl(fwArrow.id)).flow, "fast", "get_scene shows the flow speed");
+assert.equal((await fwEl(fwArrow.id)).strokeStyle, "dashed", "a flow arrow is forced to a dash (other apps show it dashed)");
+await call("zoom_to_fit", {});
+// SVG export carries the keyframes and marks the arrow's dashed path.
+const fwSvgFile = path.join(work, "flow.svg");
+await call("export", { path: fwSvgFile, padding: 0 });
+const fwSvg = fs.readFileSync(fwSvgFile, "utf8");
+assert.ok(fwSvg.includes("@keyframes md-flow"), "SVG export contains @keyframes md-flow");
+assert.match(fwSvg, /<path[^>]*class="md-flow"[^>]*style="--md-flow-d:-[\d.]+;--md-flow-t:[\d.]+s"/, "the arrow's dashed path carries the class and its speed");
+// HTML export: same SVG inline, still allowed by the CSP (style-src 'unsafe-inline').
+const fwHtmlFile = path.join(work, "flow.html");
+await call("export", { path: fwHtmlFile });
+const fwHtml = fs.readFileSync(fwHtmlFile, "utf8");
+assert.ok(fwHtml.includes("@keyframes md-flow") && /style-src 'unsafe-inline'/.test(fwHtml), "HTML export has the keyframes and a CSP that allows inline styles");
+// Screen: the overlay canvas exists, redraws only flow arrows and the dash offset moves between frames.
+const fwCanvas = '.md-drawing:not([style*="display: none"]) .md-flow-canvas';
+await page.waitForSelector(fwCanvas, { state: "attached" });
+await waitFor(async () => (await page.locator(fwCanvas).getAttribute("data-flow-count")) === "1", "the overlay draws the one flow arrow");
+const fwOffset = () => page.locator(fwCanvas).getAttribute("data-flow-offset");
+const fwO1 = await fwOffset();
+await page.waitForTimeout(250);
+const fwO2 = await fwOffset();
+assert.notEqual(fwO1, fwO2, `the dash offset changes between frames (${fwO1} -> ${fwO2})`);
+assert.ok(Number(fwO2) <= 0, "offsets run toward the arrowhead (negative)");
+assert.ok(await page.evaluate(() => globalThis.__mydrawFlowStats.hidden > 0), "the static copy is hidden while the overlay draws it");
+// Reduced motion stands still.
+await page.emulateMedia({ reducedMotion: "reduce" });
+await page.waitForTimeout(150);
+const fwS1 = await fwOffset();
+await page.waitForTimeout(250);
+assert.equal(await fwOffset(), fwS1, "reduced motion: the dashes stand still");
+await page.emulateMedia({ reducedMotion: "no-preference" });
+await waitFor(async () => (await fwOffset()) !== fwS1, "the animation resumes");
+// The flow arrow is still exported as a still dashed arrow in PNG (not hidden by the overlay).
+await call("export", { path: path.join(work, "flow.png") });
+assert.ok(fs.statSync(path.join(work, "flow.png")).size > 500, "PNG export draws it");
+// Panel: Flow toggle + speed, one undo step each.
+await call("select", { ids: [fwArrow.id] });
+await waitFor(async () => (await page.locator('.md-flow-section[data-flow="fast"]').count()) === 1, "the Flow row shows the arrow's speed");
+await page.locator('.md-flow-speed[data-speed="slow"]').click();
+await waitFor(async () => (await fwEl(fwArrow.id)).flow === "slow", "the speed buttons set the speed");
+await page.locator("button.md-flow").click();
+await waitFor(async () => (await fwEl(fwArrow.id)).flow === undefined, "the Flow toggle turns it off");
+await waitFor(async () => (await page.locator(fwCanvas).getAttribute("data-flow-count")) === "0", "no flow arrows left on the overlay");
+await call("undo", {});
+await waitFor(async () => (await fwEl(fwArrow.id)).flow === "slow", "one undo step");
+// Palette entry toggles the selected arrows.
+await page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) .excalidraw')?.focus());
+await page.keyboard.press(`${MOD}+Shift+P`);
+await page.fill(".md-pal-input", "animate arrows");
+await page.keyboard.press("Enter");
+await waitFor(async () => (await fwEl(fwArrow.id)).flow === undefined, "the palette entry turns the selected arrows' flow off");
+// MCP: update_elements, add_elements and build_diagram edges / kinds.
+await call("update_elements", { updates: [{ id: fwArrow.id, flow: true }] });
+assert.equal((await fwEl(fwArrow.id)).flow, "normal", "flow: true = normal speed");
+await call("update_elements", { updates: [{ id: fwArrow.id, flow: "none" }] });
+assert.equal((await fwEl(fwArrow.id)).flow, undefined, "flow none removes it");
+await call("add_elements", { elements: [{ type: "arrow", id: "fwX", x: 300, y: 700, points: [[0, 0], [300, 0]], flow: "slow" }] });
+assert.equal((await fwEl("fwX")).flow, "slow", "add_elements takes flow");
+assert.equal((await fwEl("fwX")).strokeStyle, "dashed", "and dashes a solid arrow");
+await assert.rejects(call("update_elements", { updates: [{ id: "fwA", flow: true }] }), /flow applies to arrows/, "flow on a shape is refused");
+// draw.io both ways.
+await call("update_elements", { updates: [{ id: fwArrow.id, flow: "fast" }] });
+const fwDrawio = path.join(work, "flow.drawio");
+await call("export", { path: fwDrawio });
+assert.match(fs.readFileSync(fwDrawio, "utf8"), /style="[^"]*flowAnimation=1/, "draw.io export writes flowAnimation=1");
+await call("open_drawing", { path: fwDrawio });
+await waitFor(async () => (await call("get_scene")).elements.some((e) => e.type === "arrow" && e.flow === "normal"), "draw.io import reads flowAnimation=1");
+await call("new_drawing", { title: "Flow built" });
+await call("build_diagram", {
+  nodes: [{ id: "a" }, { id: "b" }, { id: "c" }],
+  edges: [{ id: "ab", from: "a", to: "b", kind: "Traffic" }, { id: "bc", from: "b", to: "c", flow: "fast" }, { id: "ca", from: "c", to: "a", flow: false, kind: "Traffic" }],
+  kinds: { Traffic: { flow: "slow" } },
+  legend: false,
+});
+const fwBuilt = (await call("get_scene")).elements.filter((e) => e.type === "arrow");
+const fwOfEdge = (id) => fwBuilt.find((e) => e.id === id)?.flow;
+assert.deepEqual([fwOfEdge("ab"), fwOfEdge("bc"), fwOfEdge("ca")], ["slow", "fast", undefined], "build_diagram: kind flow, own flow, and an own false that beats the kind");
+// Presentation: slides are inline SVG, and the flow arrow animates inside one.
+await call("new_drawing", { title: "Flow deck" });
+await call("add_elements", { elements: [{ type: "rectangle", id: "fdA", x: 300, y: 320, width: 120, height: 60 }, { type: "rectangle", id: "fdB", x: 700, y: 320, width: 120, height: 60 }] });
+await call("connect", { from: "fdA", to: "fdB", flow: true });
+await page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) .excalidraw')?.focus());
+await page.keyboard.press(`${MOD}+Alt+Enter`);
+await page.waitForSelector(".md-present .md-present-slide svg", { timeout: 15000 });
+assert.equal(await page.locator(".md-present img").count(), 0, "presentation slides are SVG, not PNG images");
+assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".md-present-slide path.md-flow")).animationName), "md-flow", "the slide's flow path runs the md-flow animation");
+await page.keyboard.press("Escape");
+await waitFor(async () => !(await page.$(".md-present")), "Escape leaves the presentation");
 
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });

@@ -6,6 +6,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { isPagedFormat } from "../../shared/agent";
 import { toDrawio, type DrawioEl } from "../../shared/drawioWriter";
 import { buildHtml } from "../../shared/htmlExport";
+import { addFlowStyle } from "./flowRender";
 import { buildPdfHtml, fitOnSlide, planPdfPages, SLIDE_SIZES, svgSize, type PdfPageSize, type SlideSize } from "../../shared/pdfLayout";
 import { byPosition } from "../../shared/pageOrder";
 import { inventoryRows, toCsv, toMarkdownTable } from "../../shared/inventory";
@@ -322,6 +323,7 @@ async function renderPaged(api: ExcalidrawImperativeAPI, opts: ExportOptions, pa
     const sources = [];
     for (const p of pages) {
       const svg = await exportToSvg({ elements: p.elements, appState, files, exportPadding: shadowPadding(p.elements, opts.padding), exportingFrame: p.frame });
+      addFlowStyle(svg);
       const text = svg.outerHTML;
       sources.push({ svg: text, ...svgSize(text) });
     }
@@ -389,6 +391,7 @@ async function renderElements(
 
   if ((opts.format === "svg" || opts.format === "html") && !preview) {
     const svg = await exportToSvg(common);
+    addFlowStyle(svg); // flow arrows (item 27) carry their @keyframes
     const text = `<?xml version="1.0" encoding="UTF-8"?>\n${svg.outerHTML}`;
     if (opts.format === "svg") return { data: text, extension, mime: MIME.svg };
     const html = buildHtml({
@@ -440,6 +443,7 @@ export async function renderDoc(
   if (preview) return { data: markdown, extension: "md", mime: MIME.md };
   const appState = exportAppState(api, { ...opts, format: "svg", embedScene: false }, false);
   const svg = await exportToSvg({ elements, appState, files: api.getFiles(), exportPadding: shadowPadding(elements, opts.padding), exportingFrame });
+  addFlowStyle(svg);
   return { data: markdown, extension: "md", mime: MIME.md, image: `<?xml version="1.0" encoding="UTF-8"?>\n${svg.outerHTML}` };
 }
 

@@ -236,6 +236,8 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
       endLabel: e.endLabel,
       // Line jumps (item 26).
       ...(e.jump ? { jump: e.jump } : {}),
+      // Flow animation (item 27).
+      ...(e.flow && !e.line ? { flow: true } : {}),
     };
     if (e.from && e.to && bindable.has(e.from) && bindable.has(e.to) && e.from !== e.to) {
       skeletons.push({ ...style, type: e.line ? "line" : "arrow", from: ids(e.from), to: ids(e.to), routing: e.routing === "curved" && e.line ? "straight" : e.routing });

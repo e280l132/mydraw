@@ -1,8 +1,10 @@
 // Presentation mode (⌥⌘Return): the drawing's frames as full-screen slides, in page order. Arrow
-// keys / space / click move between slides, Esc leaves. Slides are rendered with the same PNG export
-// as everything else, so what you see is what exports. A drawing without frames is one slide.
+// keys / space / click move between slides, Esc leaves. Slides are the same SVG export as everything
+// else, inlined (so flow arrows animate, plan-upgrades item 27, and later click areas can work), so what
+// you see is what exports. A drawing without frames is one slide.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { sanitizeSvg } from "../../shared/htmlExport";
 import { DEFAULT_EXPORT_OPTIONS, listFrames, renderExport } from "./exportImage";
 
 interface Slide {
@@ -17,7 +19,8 @@ interface Props {
   onClose(): void;
 }
 
-type Rendered = { url: string } | { error: string };
+/** `svg` is the sanitized inline SVG of the slide. */
+type Rendered = { svg: string } | { error: string };
 
 export function slidesOf(api: ExcalidrawImperativeAPI): Slide[] {
   const frames = listFrames(api);
@@ -47,15 +50,15 @@ export function PresentationMode({ api, darkMode, onClose }: Props) {
       try {
         const out = await renderExport(api, {
           ...DEFAULT_EXPORT_OPTIONS,
-          format: "png",
+          format: "svg",
           scope: s.id ? "frame" : "all",
           frameId: s.id ?? undefined,
-          scale: 2,
+          embedScene: false,
           padding: s.id ? 0 : 40,
           background: true,
           darkMode,
         });
-        cache.current.set(i, { url: URL.createObjectURL(new Blob([out.data], { type: out.mime })) });
+        cache.current.set(i, { svg: sanitizeSvg(String(out.data)) });
       } catch (e) {
         cache.current.set(i, { error: (e as Error).message });
       }
@@ -69,13 +72,6 @@ export function PresentationMode({ api, darkMode, onClose }: Props) {
     void render(index);
     void render(index + 1); // the next slide is ready before it's needed
   }, [index, render]);
-  useEffect(() => {
-    const urls = cache.current;
-    return () => {
-      for (const r of urls.values()) if ("url" in r) URL.revokeObjectURL(r.url);
-    };
-  }, []);
-
   const go = useCallback((to: number) => setIndex((i) => Math.min(slides.length - 1, Math.max(0, typeof to === "number" ? to : i))), [slides.length]);
 
   // Keys: capture phase on window, so Excalidraw never sees them while presenting.
@@ -132,7 +128,7 @@ export function PresentationMode({ api, darkMode, onClose }: Props) {
         go(e.clientX < third ? index - 1 : index + 1);
       }}
     >
-      {current && "url" in current && <img className="md-present-slide" src={current.url} alt={slide.name} draggable={false} />}
+      {current && "svg" in current && <div key={index} className="md-present-slide" role="img" aria-label={slide.name} dangerouslySetInnerHTML={{ __html: current.svg }} />}
       {current && "error" in current && <div className="md-present-msg">{slide.name}: {current.error}</div>}
       {!current && <div className="md-present-msg">Rendering…</div>}
       <div className="md-present-hud">

@@ -10,6 +10,7 @@
 // - freedraw, embeds and iframes are skipped (reported in `warnings`)
 import { endLabelRef, endLabelsOf } from "./endLabels";
 import { jumpOf } from "./lineJumps";
+import { flowOf } from "./flow";
 import { userData, type SceneEl } from "./sceneGraph";
 import { escapeXml } from "./xml";
 import { shadowKind, shadowOf } from "./shadow";
@@ -542,6 +543,8 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
         startFill: start.fill,
         // Line jumps (item 26): draw.io's own jumpStyle / jumpSize.
         ...(jumpOf(el) ? { jumpStyle: jumpOf(el)!.style, jumpSize: jumpOf(el)!.size } : {}),
+        // Flow animation (item 27): draw.io's own flowAnimation (its speed is one setting for all).
+        ...(flowOf(el) ? { flowAnimation: 1 } : {}),
         labelBackgroundColor: drawioColor(opts.background) ?? "#ffffff",
         ...fontOf(label),
         ...common(el),
