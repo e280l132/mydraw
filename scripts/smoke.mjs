@@ -2822,6 +2822,16 @@ step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holdi
   // The title opens for typing with the default name selected.
   await waitFor(() => page.evaluate(() => !!document.querySelector("textarea.excalidraw-wysiwyg")), "the title opens for typing");
   await page.keyboard.type("Web tier");
+  // The font size slider works on the title being typed (the selection is empty while editing).
+  const zTitle = () => page.evaluate((zid) => { const t = window.__mydrawTest.api().getSceneElements().find((e) => e.customData?.mydrawZoneTitle === zid); return { fs: t.fontSize, x: t.x, y: t.y }; }, z.id);
+  const zt0 = await zTitle();
+  await ftOpen("fontSize");
+  assert.equal(await page.locator(".md-ft-pop .md-ft-note", { hasText: "Nothing selected" }).count(), 0, "the slider targets the text being edited");
+  await page.fill(".md-ft-pop .md-ft-num", "40");
+  await page.press(".md-ft-pop .md-ft-num", "Enter");
+  await waitFor(async () => (await zTitle()).fs === 40, "the slider sets the size of the title being edited");
+  assert.deepEqual([(await zTitle()).x, (await zTitle()).y], [zt0.x, zt0.y], "...which keeps its top-left corner");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await waitFor(async () => (await scene()).find((e) => e.title === z.id)?.text === "Web tier", "typing renames the zone");
   // The panel's Zone section: title size (Excalidraw's own text controls only show for text), Title text… selects the title alone.

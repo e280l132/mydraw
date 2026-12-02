@@ -13,12 +13,23 @@ type Loose = Record<string, unknown>;
 
 /** Text a font size change reaches: selected text, plus the label of each selected shape or arrow. Locked text is skipped. */
 export function fontSizeTargets(api: ExcalidrawImperativeAPI): El[] {
-  const sel = api.getAppState().selectedElementIds;
+  const st = api.getAppState();
+  const sel = st.selectedElementIds;
   const all = api.getSceneElements() as unknown as El[];
   const byId = new Map(all.map((e) => [e.id, e]));
   const out = new Map<string, El>();
+  // Text being typed (Excalidraw empties the selection while its editor is open): that text.
+  const editing = st.editingTextElement && byId.get(st.editingTextElement.id);
+  if (editing) return editing.type === "text" ? [editing] : [];
   for (const e of all) {
-    if (!sel[e.id] || e.locked) continue;
+    if (!sel[e.id]) continue;
+    // A selected zone (a click on its title selects the rectangle alone): its title.
+    if (e.customData?.mydrawZone) {
+      const title = all.find((t) => t.customData?.mydrawZoneTitle === e.id && !t.isDeleted);
+      if (title) out.set(title.id, title);
+      continue;
+    }
+    if (e.locked) continue;
     if (e.type === "text") {
       out.set(e.id, e);
       continue;
@@ -55,7 +66,8 @@ export function fontSizeChanges(scene: readonly El[], texts: readonly El[], font
   for (const next of r1.changed) {
     const prev = live.get(next.id);
     if (!prev || next.type !== "text" || (next as El & Loose).containerId) continue;
-    const at = anchorAfterResize(prev as unknown as TunableElement, next as unknown as TunableElement);
+    // A zone title keeps its place at the zone's top-left corner.
+    const at = prev.customData?.mydrawZoneTitle ? { x: prev.x, y: prev.y } : anchorAfterResize(prev as unknown as TunableElement, next as unknown as TunableElement);
     moves.push({ id: next.id, x: at.x, y: at.y });
   }
   if (moves.length) {
