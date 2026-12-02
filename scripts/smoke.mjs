@@ -5165,6 +5165,10 @@ await waitFor(async () => (await call("list_flows")).flows.length === 2, "Save a
 const flTraced = (await call("list_flows")).flows[1];
 assert.deepEqual(flTraced.steps.map((st) => st.caption.replace("Cache, DB", "DB, Cache")), ["Start: Client", "Downstream 1: API", "Downstream 2: DB, Cache"], "one step per depth of the trace");
 await waitFor(async () => (await page.locator(".md-flows").count()) === 1, "the Flows panel opens");
+await page.locator(".md-flows-helpbtn").click();
+await waitFor(async () => /\+ Step from selection/.test((await page.locator(".md-flows-help").textContent()) ?? ""), "the panel's ? shows how to make and play flows");
+await page.locator(".md-flows-helpbtn").click();
+await waitFor(async () => (await page.locator(".md-flows-help").count()) === 0, "...and ? again hides it");
 await call("clear_trace", {});
 // Panel: + Step from selection, then play from the panel; a trace and a flow never show together.
 await call("select", { ids: ["flD"] });

@@ -20,6 +20,48 @@ interface Props {
 
 const POS_KEY = "mydraw.flowsPanelPos";
 const SEL_KEY = "mydraw.flowsPanelFlow";
+const HELP_KEY = "mydraw.flowsHelp";
+
+/** How to make and use flows: the panel's "?" (shown by itself while the drawing has no flows). */
+function FlowsHelp() {
+  return (
+    <div className="md-flows-help">
+      <p>
+        A <b>flow</b> walks through the diagram one step at a time, like a guided tour: each step highlights some shapes and arrows, dims the rest and shows a caption.
+      </p>
+      <h4>Make a flow</h4>
+      <ol>
+        <li>Select what the first step shows (shapes, icons, zones, arrows) and press <b>+ Flow</b>. Rename it in the name box.</li>
+        <li>Type what happens in the step's <b>Caption</b>.</li>
+        <li>Select what the next step shows and press <b>+ Step from selection</b>. Repeat.</li>
+      </ol>
+      <p>Arrows between two highlighted shapes light up by themselves; a zone brings everything inside it. Or trace something (⇧⌥⌘T) and press <b>Save as flow</b> in the trace bar.</p>
+      <h4>Each step</h4>
+      <ul>
+        <li>
+          <b>▶</b> play from this step · <b>n items</b> selects what it shows · <b>= Selection</b> replaces that with the current selection
+        </li>
+        <li>
+          <b>Zoom</b> / <b>Keep view</b>: zoom to the step, or leave the view as it is
+        </li>
+        <li>
+          <b>No detail</b> → pick another flow that explains this step in more detail
+        </li>
+        <li>
+          <b>↑ ↓</b> reorder · <b>×</b> delete the step
+        </li>
+      </ul>
+      <h4>Play it</h4>
+      <p>
+        <b>▶ Play</b> (or Diagram menu → Play flow): <kbd>←</kbd> <kbd>→</kbd> or <kbd>space</kbd> step, <kbd>Enter</kbd> opens a step's detail flow, <kbd>↑</kbd> comes back, <kbd>Esc</kbd> ends and puts the view back.
+      </p>
+      <p>
+        <b>Present</b> shows the flow full screen, one slide per step. <b>Export → HTML</b> includes every flow with ▶ buttons and previous / next.
+      </p>
+      <p>Flows are saved in the drawing (they are not part of undo). Claude can write and play them too: ask "make a flow of how a request reaches the database".</p>
+    </div>
+  );
+}
 
 function savedPos(): { left: number; top: number } | null {
   try {
@@ -38,6 +80,11 @@ export function FlowsPanel({ tabId, getApi, onClose, onToast, onPresent }: Props
   });
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem(SEL_KEY));
   const [pos, setPos] = useState(savedPos);
+  const [help, setHelp] = useState(() => localStorage.getItem(HELP_KEY) === "1");
+  const toggleHelp = () => {
+    localStorage.setItem(HELP_KEY, help ? "0" : "1");
+    setHelp(!help);
+  };
   const [playing, setPlaying] = useState(() => getFlowPlay());
   useEffect(() => onFlowPlayChange(() => setPlaying(getFlowPlay())), []);
 
@@ -127,9 +174,14 @@ export function FlowsPanel({ tabId, getApi, onClose, onToast, onPresent }: Props
     <div className="md-flows" role="dialog" aria-label="Flows" style={pos ? { left: pos.left, top: pos.top } : { right: 16, top: 120 }} onKeyDown={(e) => e.stopPropagation()}>
       <div className="md-flows-head" onPointerDown={onHeadDown}>
         <span>Flows</span>
-        <button type="button" className="md-minimap-close md-flows-close" aria-label="Close flows" title="Close" onClick={onClose}>
-          ×
-        </button>
+        <span className="md-flows-headbtns">
+          <button type="button" className={`md-minimap-close md-flows-helpbtn${help ? " active" : ""}`} aria-label="How to use flows" aria-expanded={help} title="How to make and play flows" onClick={toggleHelp}>
+            ?
+          </button>
+          <button type="button" className="md-minimap-close md-flows-close" aria-label="Close flows" title="Close" onClick={onClose}>
+            ×
+          </button>
+        </span>
       </div>
       <div className="md-flows-bar">
         <select className="md-flows-pick" value={flow?.id ?? ""} onChange={(e) => setSelected(e.target.value)} disabled={!flows.length} aria-label="Flow">
@@ -230,7 +282,7 @@ export function FlowsPanel({ tabId, getApi, onClose, onToast, onPresent }: Props
           </button>
         </>
       )}
-      {!flows.length && <p className="md-flows-empty">A flow walks through the diagram step by step: select what the first step shows and press + Flow. Play dims everything else.</p>}
+      {(help || !flows.length) && <FlowsHelp />}
     </div>
   );
 }

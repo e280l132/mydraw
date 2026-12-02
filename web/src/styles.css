@@ -5980,9 +5980,47 @@ input.md-is-range {
 .md-flows-sub {
   max-width: 110px;
 }
-.md-flows-empty {
-  margin: 4px 2px;
-  opacity: 0.75;
+.md-flows-headbtns {
+  display: flex;
+  gap: 2px;
+}
+.md-flows-helpbtn {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+.md-flows-helpbtn.active {
+  color: #fff;
+  background: var(--md-accent);
+}
+.md-flows-help {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--md-accent) 8%, transparent);
+}
+.md-flows-help p,
+.md-flows-help ol,
+.md-flows-help ul {
+  margin: 4px 0;
+}
+.md-flows-help ol,
+.md-flows-help ul {
+  padding-left: 18px;
+}
+.md-flows-help h4 {
+  margin: 8px 0 2px;
+  font-size: 12px;
+}
+.md-flows-help kbd {
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--md-muted, #888) 50%, transparent);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 11px;
 }
 .md-flowplay {
   position: fixed;
