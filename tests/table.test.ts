@@ -292,3 +292,22 @@ describe("ranges and cell looks", () => {
     expect(t.patchLook({ fill: "#fff", align: "right" }, p)).toEqual({ align: "right", textColor: "#e03131" });
   });
 });
+
+describe("tables after undo", () => {
+  it("fits the stored model to the cells really in the scene", async () => {
+    const t = await import("../shared/table");
+    const m = t.tableFromCells([["a", "b", "x"], ["c", "d", "y"]], { header: true });
+    const k = { id: "k", type: "rectangle", x: 0, y: 0, width: 300, height: 72, groupIds: ["g"], isDeleted: false, customData: { [t.TABLE_KEY]: t.storedModel(m) } };
+    const cell = (r: number, c: number) => ({ id: `c${r}${c}`, type: "rectangle", x: c * 100, y: r * 36, width: 100, height: 36, groupIds: ["g"], isDeleted: false, customData: { [t.CELL_KEY]: { table: "k", r, c } } });
+    // The third column's cells were taken away by an undo; the container still says 3 columns.
+    const els = [k, cell(0, 0), cell(0, 1), cell(1, 0), cell(1, 1)];
+    const p = t.tableParts(k as never, els as never)!;
+    expect(p.reshaped).toBe(true);
+    expect(p.model.cols).toBe(2);
+    expect(p.model.cells).toEqual([["a", "b"], ["c", "d"]]);
+    // Not a full grid: left alone.
+    const q = t.tableParts(k as never, [k, cell(0, 0), cell(1, 1)] as never)!;
+    expect(q.reshaped).toBeUndefined();
+    expect(q.model.cols).toBe(3);
+  });
+});

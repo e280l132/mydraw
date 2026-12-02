@@ -7,6 +7,9 @@ import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith } from
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { TableOpId } from "../../shared/types";
 import {
+  CELL_APPLIED_KEY,
+  absorbLook,
+  type AppliedLook,
   CELL_KEY,
   CELL_LOOK_KEY,
   CELL_TEXT_KEY,
@@ -174,9 +177,12 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
     return id ? oldById.get(id) : undefined;
   };
   const defaultText = (c: number): TextStyle => ({ fontSize: model.style.fontSize, fontFamily: baseFamily, strokeColor: model.style.textColor, textAlign: model.align?.[c] ?? "left" });
-  const lookOf = (prev: TEl | undefined): CellLook => {
+  /** A cell's id: the existing element's, else the one model.ids planned for a new cell (MCP cellStyle). */
+  const idAt = (r: number, c: number): string | undefined => cellAt(r, c)?.id ?? (ids?.[r]?.[c] || undefined);
+  const lookOf = (prev: TEl | undefined, id?: string): CellLook => {
     const own = normalizeCellLook(prev?.customData?.[CELL_LOOK_KEY]);
-    const patch = prev ? opts.looks?.[prev.id] : undefined;
+    const key = prev?.id ?? id;
+    const patch = key ? opts.looks?.[key] : undefined;
     return patch ? patchLook(own, patch) : own;
   };
   const cleared = (prev: TEl | undefined, k: keyof CellLook) => !!prev && opts.looks?.[prev.id]?.[k] === null;
@@ -199,7 +205,7 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
     if (cleared(prev, "fontFamily")) st = { ...st, fontFamily: def.fontFamily };
     if (cleared(prev, "textColor")) st = { ...st, strokeColor: def.strokeColor };
     if (cleared(prev, "align")) st = { ...st, textAlign: def.textAlign };
-    const look = lookOf(prev);
+    const look = lookOf(prev, idAt(r, c));
     return {
       fontSize: look.fontSize ?? st.fontSize,
       fontFamily: look.fontFamily ?? st.fontFamily,
@@ -243,9 +249,9 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
     const prev = cellAt(r, c);
     const prevText = textOf(prev);
     const text = model.cells[r][c];
-    const cellId = prev?.id ?? randomId();
+    const cellId = prev?.id ?? idAt(r, c) ?? randomId();
     keep.add(cellId);
-    const look = lookOf(prev);
+    const look = lookOf(prev, cellId);
     let fill: string;
     if (look.fill) fill = look.fill;
     else if (!prev || opts.restyle || cleared(prev, "fill")) fill = cellFill(model, r);
@@ -254,7 +260,7 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
       const oldDefault = oldModel && oldR !== undefined && oldR < oldModel.rows ? cellFill(oldModel, oldR) : undefined;
       fill = prev.backgroundColor === oldDefault ? cellFill(model, r) : prev.backgroundColor;
     }
-    const stroke = !prev || borderFollows(prev.strokeColor) ? model.style.border : prev.strokeColor;
+    const stroke = look.border ?? (!prev || cleared(prev, "border") || borderFollows(prev.strokeColor) ? model.style.border : prev.strokeColor);
     const shape: Loose = prev
       ? { strokeColor: stroke, backgroundColor: fill, fillStyle: prev.fillStyle, strokeWidth: prev.strokeWidth, strokeStyle: prev.strokeStyle, roughness: prev.roughness, opacity: prev.opacity }
       : { strokeColor: stroke, backgroundColor: fill, fillStyle: "solid", strokeWidth: 1, roughness: 0 };
@@ -276,6 +282,8 @@ export function buildTable(model: TableModel, parts: TableParts<TEl> | null, opt
     const cellData: Loose = { ...((prev?.customData as Loose | undefined) ?? {}), [CELL_KEY]: { table: tableId, r, c } };
     if (Object.keys(look).length) cellData[CELL_LOOK_KEY] = look;
     else delete cellData[CELL_LOOK_KEY];
+    // What was drawn, so a change by hand can be told apart later (syncTables → absorbLook).
+    cellData[CELL_APPLIED_KEY] = { fill, border: stroke, ...(text ? { textColor: ts.strokeColor, fontSize: ts.fontSize, fontFamily: ts.fontFamily, align: ts.textAlign } : {}) };
     // Arrows bound to the cell stay bound; the text entry is set below.
     const otherBound = (prev?.boundElements ?? []).filter((x) => x.type !== "text");
     let textEl: El | undefined;
@@ -350,41 +358,79 @@ export function updateTable(api: ExcalidrawImperativeAPI, id: string, fn: (m: Ta
 
 const pending = new WeakMap<ExcalidrawImperativeAPI, boolean>();
 
+// Whether a pointer is really down. Excalidraw's appState.cursorButton can stay "down" after a
+// press it never saw released (a right-click that opened the context menu, a press we took).
+let pointerDown = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => (pointerDown = true), true);
+  window.addEventListener("pointerup", () => (pointerDown = false), true);
+  window.addEventListener("pointercancel", () => (pointerDown = false), true);
+  window.addEventListener("blur", () => (pointerDown = false));
+}
+
 /**
  * After a change by hand: tables whose cell text was typed (or whose cells grew, were copied or
  * scaled) get their model updated and are laid out again, joined to that change (EVENTUALLY). Not
  * while a text is being edited, something is drawn or the pointer is down.
  */
 export function syncTables(api: ExcalidrawImperativeAPI, elements: readonly El[], appState: AppState): void {
-  if (appState.editingTextElement || appState.newElement || appState.cursorButton === "down" || appState.multiElement) return;
+  if (appState.editingTextElement || appState.newElement || (appState.cursorButton === "down" && pointerDown) || appState.multiElement) return;
   if (!elements.some((e) => !e.isDeleted && isTableContainer(e))) return;
   if (pending.get(api)) return;
   if (!tablesIn(elements).some(needsSync)) return;
   pending.set(api, true);
-  queueMicrotask(() => {
+  // After Excalidraw has committed the change that triggered this (a microtask could run before its
+  // store records an IMMEDIATELY update, and the EVENTUALLY commit below would swallow that undo step).
+  window.setTimeout(() => {
     pending.set(api, false);
     const st = api.getAppState();
-    if (st.editingTextElement || st.cursorButton === "down") return;
+    if (st.editingTextElement || (st.cursorButton === "down" && pointerDown)) return;
     const all = api.getSceneElements() as El[];
     const changed: El[] = [];
     const added: El[] = [];
     for (const p of tablesIn(all)) {
       if (!needsSync(p)) continue;
       let m = modelFromScene(p) ?? p.model;
+      const looks = handLooks(p);
       const sum = p.model.colWidths.reduce((a, b) => a + b, 0);
       const ratio = p.container.width / sum;
       // A group resize scales the whole table (Excalidraw keeps the proportions of grouped elements).
       if (Math.abs(ratio - 1) > 0.01 && p.cells[0][0] && Math.abs(p.cells[0][0].width / p.model.colWidths[0] - ratio) < 0.02) m = scaledModel(m, ratio);
-      const r = buildTable({ ...m, ids: idsOf(p) }, p);
+      const r = buildTable({ ...m, ids: idsOf(p) }, p, { looks });
+      // The container frames the cells: a fill given to the whole table went to its cells.
+      if (r.container.backgroundColor !== "transparent") {
+        const k = newElementWith(r.container as never, { backgroundColor: "transparent" } as never) as El;
+        r.changed[r.changed.indexOf(r.container)] = k;
+      }
       changed.push(...r.changed);
       added.push(...r.added);
     }
     if (changed.length || added.length) commitTable(api, { container: changed[0], changed, added }, "join");
-  });
+  }, 0);
 }
 
 function needsSync(p: TableParts<TEl>): boolean {
-  return !!modelFromScene(p) || tableDrift(p);
+  return !!p.reshaped || !!modelFromScene(p) || tableDrift(p) || Object.keys(handLooks(p)).length > 0 || (p.container.backgroundColor !== "transparent" && !p.container.isDeleted);
+}
+
+/** Looks changed on cells by hand since the table drew them, per cell id (they become the cells' own). */
+function handLooks(p: TableParts<TEl>): Record<string, CellLookPatch> {
+  const out: Record<string, CellLookPatch> = {};
+  const byId = new Map(p.members.map((e) => [e.id, e]));
+  for (const row of p.cells) {
+    for (const cell of row) {
+      if (!cell) continue;
+      const applied = cell.customData?.[CELL_APPLIED_KEY] as AppliedLook | undefined;
+      if (!applied) continue;
+      const tid = cell.boundElements?.find((b) => b.type === "text")?.id;
+      const t = tid ? (byId.get(tid) as (TEl & Loose) | undefined) : undefined;
+      const now: AppliedLook = { fill: cell.backgroundColor, border: cell.strokeColor };
+      if (t && t.customData?.[CELL_TEXT_KEY]) Object.assign(now, { textColor: t.strokeColor, fontSize: t.fontSize, fontFamily: t.fontFamily, align: t.textAlign });
+      const patch = absorbLook(applied, now);
+      if (Object.keys(patch).length) out[cell.id] = patch;
+    }
+  }
+  return out;
 }
 
 // ---------- small helpers for menus / MCP ----------

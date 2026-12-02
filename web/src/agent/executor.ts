@@ -13,7 +13,7 @@ import { matchCount } from "../rulesSync";
 import { getComponents, getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
 import { componentSummary, elementBounds, findComponent, instanceRef, labelKey, mainKey, type CompEl } from "../../../shared/components";
 import { addComponentFilesFor, createComponent, instanceElements, updateComponentFrom } from "../componentOps";
-import { modelOf, partsOf, sizeTableNodes, styleCells, swapTableNodes, tableElements, updateTable } from "../tableOps";
+import { modelOf, partsOf, sizeTableNodes, swapTableNodes, tableElements, updateTable } from "../tableOps";
 import { normalizeStyle as normalizeTableStyle, rectangular, resizeCol, setCell, tableFromCells, toMarkdown, type CellAlign, type TableModel, insertRows, insertCols, deleteRows, deleteCols, normalizeLookPatch, type CellLookPatch } from "../../../shared/table";
 import { findFlow, flowFromStepBadges, flowSummary, normalizeFlows, upsertFlow, type Flow, type FlowStep } from "../../../shared/flows";
 import { endFlow, flowGo, getFlowPlay, playFlow, withFlowExport } from "../flowPlay";
@@ -849,23 +849,29 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         }
         if (!ops.length && !cellStyles.length) throw new Error("nothing to change: give rows, set, insertRow, deleteRow, insertCol, deleteCol, columnWidths, header, align, style or cellStyle");
         const restyle = p.style !== undefined || typeof p.header === "boolean";
-        const next = ops.length ? updateTable(api, id, (m) => ops.reduce((acc, f) => f(acc), m), { restyle }) : modelOf(api.getSceneElements() as El[], id);
-        if (!next) throw new Error(`"${id}" is not a table`);
-        const tableId = partsOf(api.getSceneElements() as El[], id)!.container.id;
-        if (cellStyles.length) {
-          const parts = partsOf(api.getSceneElements() as El[], tableId)!;
-          const byCell = new Map<string, CellLookPatch>();
-          for (const s of cellStyles) {
-            for (let r = s.r0; r <= s.r1; r++) {
-              for (let c = s.c0; c <= s.c1; c++) {
-                const cell = parts.cells[r]?.[c];
-                if (!cell) throw new Error(`cellStyle: no cell (${r}, ${c}) in a ${parts.model.rows} x ${parts.model.cols} table`);
-                byCell.set(cell.id, { ...(byCell.get(cell.id) ?? {}), ...s.patch });
+        // Cell looks go into the same build (one undo step): new cells get their ids up front.
+        const looks: Record<string, CellLookPatch> = {};
+        const next = updateTable(
+          api,
+          id,
+          (m0) => {
+            const m = ops.reduce((acc, f) => f(acc), m0);
+            const planned = Array.from({ length: m.rows }, (_, r) => Array.from({ length: m.cols }, (_, c) => m.ids?.[r]?.[c] || randomId()));
+            for (const s of cellStyles) {
+              for (let r = s.r0; r <= s.r1; r++) {
+                for (let c = s.c0; c <= s.c1; c++) {
+                  if (r >= m.rows || c >= m.cols) throw new Error(`cellStyle: no cell (${r}, ${c}) in a ${m.rows} x ${m.cols} table`);
+                  const cid = planned[r][c];
+                  looks[cid] = { ...(looks[cid] ?? {}), ...s.patch };
+                }
               }
             }
-          }
-          styleCells(api, new Map([[tableId, [...byCell.keys()]]]), (cid) => byCell.get(cid), ops.length ? "join" : "now");
-        }
+            return { ...m, ids: planned };
+          },
+          { restyle, looks },
+        );
+        if (!next) throw new Error(`"${id}" is not a table`);
+        const tableId = partsOf(api.getSceneElements() as El[], id)!.container.id;
         return { id: tableId, rows: next.rows, cols: next.cols, cells: next.cells, markdown: toMarkdown(modelOf(api.getSceneElements() as El[], tableId) ?? next) };
       }
 

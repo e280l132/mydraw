@@ -466,6 +466,8 @@ export interface TableParts<E extends TableEl = TableEl> {
   texts: (E | undefined)[][];
   /** Every live element of the table (container, cells, texts). */
   members: E[];
+  /** The stored model's rows / columns did not match the cells in the scene (an undo or redo reverts elements but not customData) and were fitted to them. */
+  reshaped?: boolean;
 }
 
 /** The group a table's elements share (its container's innermost group). */
@@ -476,9 +478,11 @@ export const tableGroupOf = (container: { groupIds: readonly string[] }): string
  * table (new ids, customData pointing at the original) is read as its own table.
  */
 export function tableParts<E extends TableEl>(container: E, elements: readonly E[]): TableParts<E> | null {
-  const model = tableModelOf(container);
-  if (!model) return null;
+  const stored = tableModelOf(container);
+  if (!stored) return null;
   const group = tableGroupOf(container);
+  const fitted = fitToCells(stored, container, elements, group);
+  const model = fitted ?? stored;
   const cells: (E | undefined)[][] = Array.from({ length: model.rows }, () => Array.from({ length: model.cols }, () => undefined));
   const texts: (E | undefined)[][] = Array.from({ length: model.rows }, () => Array.from({ length: model.cols }, () => undefined));
   const members: E[] = [container];
@@ -499,7 +503,42 @@ export function tableParts<E extends TableEl>(container: E, elements: readonly E
       members.push(t);
     }
   }
-  return { container, model, cells, texts, members };
+  return { container, model, cells, texts, members, ...(fitted ? { reshaped: true } : {}) };
+}
+
+/**
+ * The model fitted to the cells really in the scene when they form a full grid of another size
+ * (undo / redo bring cell elements back or take them away but leave the container's customData as
+ * it was). Null when the stored model matches or the cells are no full grid.
+ */
+function fitToCells<E extends TableEl>(m: TableModel, container: E, elements: readonly E[], group: string | undefined): TableModel | null {
+  const seen = new Map<string, E>();
+  let rows = 0;
+  let cols = 0;
+  for (const e of elements) {
+    if (e.isDeleted || e.id === container.id) continue;
+    const ref = cellRefOf(e.customData);
+    if (!ref) continue;
+    if (ref.table !== container.id && !(group && e.groupIds[0] === group)) continue;
+    if (group && e.groupIds[0] !== group) continue;
+    const k = `${ref.r},${ref.c}`;
+    if (seen.has(k)) continue;
+    seen.set(k, e);
+    rows = Math.max(rows, ref.r + 1);
+    cols = Math.max(cols, ref.c + 1);
+  }
+  if ((rows === m.rows && cols === m.cols) || !rows || !cols || seen.size !== rows * cols) return null;
+  const cells = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => m.cells[r]?.[c] ?? ""));
+  const colWidths = Array.from({ length: cols }, (_, c) => m.colWidths[c] ?? Math.max(MIN_COL_WIDTH, Math.round(seen.get(`0,${c}`)!.width)));
+  return {
+    ...m,
+    rows,
+    cols,
+    cells,
+    colWidths,
+    ...(m.rowHeights ? { rowHeights: Array.from({ length: rows }, (_, r) => m.rowHeights![r] ?? null) } : {}),
+    ...(m.align ? { align: Array.from({ length: cols }, (_, c) => m.align![c] ?? "left") } : {}),
+  };
 }
 
 /** The text a cell element holds as typed (not its wrapping). */
@@ -657,6 +696,8 @@ export const CELL_TEXT_KEY = "mydrawCellText";
 
 export interface CellLook {
   fill?: string;
+  /** The cell's border colour. */
+  border?: string;
   textColor?: string;
   fontSize?: number;
   fontFamily?: number;
@@ -672,6 +713,7 @@ export function normalizeCellLook(raw: unknown): CellLook {
   if (!raw || typeof raw !== "object") return out;
   const r = raw as Record<string, unknown>;
   if (isColor(r.fill)) out.fill = r.fill;
+  if (isColor(r.border)) out.border = r.border;
   if (isColor(r.textColor)) out.textColor = r.textColor;
   if (typeof r.fontSize === "number" && Number.isFinite(r.fontSize)) out.fontSize = clampInt(r.fontSize, 6, 120);
   if (typeof r.fontFamily === "number" && Number.isInteger(r.fontFamily) && r.fontFamily > 0) out.fontFamily = r.fontFamily;
@@ -682,7 +724,7 @@ export function normalizeCellLook(raw: unknown): CellLook {
 /** A patch from untrusted input: valid values, and null for "back to default". */
 export function normalizeLookPatch(raw: unknown): CellLookPatch {
   const out: CellLookPatch = { ...normalizeCellLook(raw) };
-  if (raw && typeof raw === "object") for (const k of ["fill", "textColor", "fontSize", "fontFamily", "align"] as const) if ((raw as Record<string, unknown>)[k] === null) out[k] = null;
+  if (raw && typeof raw === "object") for (const k of ["fill", "border", "textColor", "fontSize", "fontFamily", "align"] as const) if ((raw as Record<string, unknown>)[k] === null) out[k] = null;
   return out;
 }
 
@@ -695,4 +737,32 @@ export function patchLook(look: CellLook, patch: CellLookPatch): CellLook {
     else out[k] = v;
   }
   return out as CellLook;
+}
+
+/** What the table last drew on a cell and its text (customData.mydrawCellApplied / the text's mark). */
+export const CELL_APPLIED_KEY = "mydrawCellApplied";
+export interface AppliedLook {
+  fill?: string;
+  border?: string;
+  textColor?: string;
+  fontSize?: number;
+  fontFamily?: number;
+  align?: CellAlign;
+}
+
+/**
+ * The look changes made to a cell by hand since the table drew it (any tool: Colors & styles,
+ * Excalidraw's font controls, the style brush): every field whose value now differs from what the
+ * table applied. Empty when nothing changed or nothing was recorded.
+ */
+export function absorbLook(applied: AppliedLook | null | undefined, now: AppliedLook): CellLookPatch {
+  const out: CellLookPatch = {};
+  if (!applied) return out;
+  for (const k of ["fill", "border", "textColor", "fontSize", "fontFamily", "align"] as const) {
+    const a = applied[k];
+    const n = now[k];
+    if (a === undefined || n === undefined || a === n) continue;
+    (out as Record<string, unknown>)[k] = n;
+  }
+  return normalizeLookPatch(out);
 }

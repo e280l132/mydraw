@@ -12,6 +12,7 @@ import { FONTS, fontIdOf, type StylePreset, type StyleSpec, type Theme } from ".
 import type { IconSelection } from "./library/iconColor";
 import { applyThemeToScene, styleElements, type StyleResult } from "./agent/styles";
 import { isIconNode, withGroupsAndLabels, type El } from "./agent/sceneOps";
+import { commonLook, isTableCell, isTableContainer, lookTargets, styleCells } from "./tableOps";
 import { commitOutlineWidth, outlineTargets, previewOutlineWidth, setTextOutline } from "./textOutline";
 import { commonOutline, OUTLINE_DEFAULT_WIDTH, OUTLINE_MAX, OUTLINE_MIN, type TextOutline } from "../../shared/textOutline";
 import {
@@ -55,7 +56,7 @@ interface Props {
 }
 
 type Tab = "colors" | "presets" | "themes";
-type Target = "stroke" | "fill" | "icon" | "outline";
+type Target = "stroke" | "fill" | "icon" | "outline" | "text";
 
 function commit(api: ExcalidrawImperativeAPI, r: StyleResult, appState?: Partial<AppState>) {
   const byId = new Map(r.changed.map((e) => [e.id, e]));
@@ -589,6 +590,12 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
   const hasText = outlineTexts.length > 0;
   const outline = commonOutline(outlineTexts);
   const first = styleable[0];
+  // Tables: colours go to the cells as their own look (Fill = cell fill, Stroke = cell borders, Text =
+  // cell text), so they survive re-layouts; Excalidraw's font controls are picked up by syncTables.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const tableCells = useMemo(() => (api && selected.some((e) => isTableCell(e) || isTableContainer(e) || (e.type === "text" && selected.length > 0 && isTableCellText(api, e))) ? lookTargets(api) : new Map<string, string[]>()), [api, tick, changeTick, selected]);
+  const hasTable = tableCells.size > 0;
+  const tableLook = hasTable && api ? commonLook(api, tableCells) : null;
   // Icons are recolored, not stroked: with only icons selected the Icon target is the only one that
   // does anything; with none selected it can't be used.
   const hasIcons = icons.count > 0;
@@ -607,6 +614,7 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
     let t = asked;
     if (t === "icon" && !hasIcons) t = sticky;
     if (t === "outline" && !hasText) t = sticky;
+    if (t === "text" && !hasTable) t = sticky;
     if (t === "fill" && !canFill) t = canStroke ? "stroke" : "icon";
     if (t === "stroke" && !canStroke) t = hasIcons ? "icon" : "stroke";
     return t;
@@ -646,7 +654,15 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
         return;
       }
       const scene = a.getSceneElements();
-      const r = styleElements(withGroupsAndLabels(styleable.map((e) => e.id), scene, { contents: false }), style, scene, a.getAppState(), { inks: allThemes() });
+      // Table members get the colour as a cell look; the rest of the selection as usual.
+      const inTable = (e: { id: string; customData?: Record<string, unknown>; containerId?: string | null }) => isTableCell(e) || isTableContainer(e) || isTableCellText(a, e);
+      if (hasTable && (style.backgroundColor || style.strokeColor)) {
+        styleCells(a, lookTargets(a), style.backgroundColor ? { fill: resolveColor(style.backgroundColor) ?? style.backgroundColor } : { border: resolveColor(style.strokeColor!) ?? style.strokeColor! });
+      }
+      const rest = hasTable ? styleable.filter((e) => !inTable(e as never)) : styleable;
+      if (!rest.length) return;
+      const r = styleElements(withGroupsAndLabels(rest.map((e) => e.id), a.getSceneElements(), { contents: false }).filter((x) => !inTable(x as never)), style, a.getSceneElements(), a.getAppState(), { inks: allThemes() });
+      void scene;
       // Like Excalidraw's own picker, a color picked for the selection is also the default for the
       // next shapes and stencil labels; otherwise the next drop keeps using an older color.
       const defaults: Record<string, unknown> = {};
@@ -662,6 +678,10 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
     if (!c) return onToast(`"${color}" isn't a color`, true);
     const to = toOther && other ? other : target;
     if (to === "icon") return onIconColor(c, preview);
+    if (to === "text") {
+      if (preview || !api) return;
+      return run((a) => void styleCells(a, lookTargets(a), { textColor: c }));
+    }
     if (to === "outline") {
       if (preview) return;
       if (c === "transparent") return run((a) => setTextOutline(a, outlineTexts, null));
@@ -699,6 +719,8 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
       ? outline && outline !== "mixed"
         ? outline.color
         : null
+      : target === "text"
+      ? tableLook?.textColor ?? null
       : target === "icon"
       ? icons.color && icons.color !== "original"
         ? icons.color
@@ -723,7 +745,7 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
 
   const colorsTab = (
     <>
-      <div className={`md-iconcolor-actions md-seg md-targets${hasIcons && hasText ? " md-targets-4" : ""}`}>
+      <div className={`md-iconcolor-actions md-seg md-targets${[hasIcons, hasText, hasTable].filter(Boolean).length >= 2 ? " md-targets-4" : ""}`}>
         <button
           className={`md-chip md-target${target === "stroke" ? " on" : ""}`}
           data-target="stroke"
@@ -742,6 +764,16 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
         >
           <Well color={canFill ? fillWell : null} /> Fill
         </button>
+        {hasTable && (
+          <button
+            className={`md-chip md-target${target === "text" ? " on" : ""}`}
+            data-target="text"
+            onClick={() => setTarget("text")}
+            title="Swatches set the text colour of the selected table cells (Stroke sets their borders)"
+          >
+            <Well color={tableLook?.textColor ?? null} /> Text
+          </button>
+        )}
         {hasIcons && (
           <button className={`md-chip md-target${target === "icon" ? " on" : ""}`} data-target="icon" onClick={() => setTarget("icon")} title="Recolor the selected SVG icons">
             <Well color={iconWell} /> Icon
@@ -1094,4 +1126,12 @@ export function StyleSection({ api, tick, changeTick, onToast, custom: customCol
       {tab === "colors" ? colorsTab : tab === "presets" ? presetsTab : themesTab}
     </fieldset>
   );
+}
+
+/** A text bound to a table cell. */
+function isTableCellText(api: ExcalidrawImperativeAPI, e: { containerId?: string | null; type?: string }): boolean {
+  const cid = e.containerId;
+  if (!cid) return false;
+  const c = api.getSceneElements().find((x) => x.id === cid);
+  return !!c && isTableCell(c);
 }
