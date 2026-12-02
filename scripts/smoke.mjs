@@ -2824,6 +2824,16 @@ step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holdi
   await page.keyboard.type("Web tier");
   await page.keyboard.press("Escape");
   await waitFor(async () => (await scene()).find((e) => e.title === z.id)?.text === "Web tier", "typing renames the zone");
+  // The panel's Zone section: title size (Excalidraw's own text controls only show for text), Title text… selects the title alone.
+  await call("select", { ids: [z.id] });
+  await page.waitForSelector('.md-zone-section [data-zone-title-size="large"]');
+  await page.click('.md-zone-section [data-zone-title-size="large"]');
+  await waitFor(() => page.evaluate((zid) => window.__mydrawTest.api().getSceneElements().find((e) => e.customData?.mydrawZoneTitle === zid)?.fontSize === 28, z.id), "Zone section sets the title size");
+  await page.click('.md-zone-section [data-zone-action="title"]');
+  await waitFor(() => page.evaluate((zid) => { const s = Object.keys(window.__mydrawTest.api().getAppState().selectedElementIds); return s.length === 1 && s[0] === `${zid}.title`; }, z.id), "Title text… selects the title alone");
+  assert.ok(await page.locator('.App-menu__left [data-testid="fontSize-large"]').count(), "...so Excalidraw's font controls show for it");
+  await call("undo");
+  await waitFor(() => page.evaluate((zid) => window.__mydrawTest.api().getSceneElements().find((e) => e.customData?.mydrawZoneTitle === zid)?.fontSize !== 28, z.id), "undo restores the title size");
   // Drag db into the zone: it joins; drag it out again: it leaves.
   await call("select", { ids: [] });
   const c = await of("zt_c");

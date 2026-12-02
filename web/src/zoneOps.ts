@@ -9,6 +9,7 @@ import { inferZoneKind, isZoneKind, ZONE_KIND_STYLES, ZONE_KINDS, type ZoneKind 
 import { HAND_ZONE_KINDS, isZoneRect, membershipChanges, unitsInBox, unitsOf, zoneBoxAround, zoneFamily, zoneHolding, type Box, type MemberEl } from "../../shared/zoneMembership";
 import { DASH_KEY, isDashId } from "../../shared/dash";
 import { makeZone, zoneTitleSize } from "./agent/diagram";
+import { setLocked } from "./zoneEdit";
 import { bindTarget, boundsOf, isZone, measureText, randomId, withGroupsAndLabels, zoneOf, type El, type ElMap } from "./agent/sceneOps";
 
 type Loose = Record<string, unknown>;
@@ -291,4 +292,41 @@ export function syncZoneMembership(api: ExcalidrawImperativeAPI, elements: reado
     });
     api.updateScene({ elements: all, captureUpdate: CaptureUpdateAction.EVENTUALLY });
   }, 0);
+}
+
+/** Title font sizes offered for a zone (Excalidraw's S / M / L / XL). */
+export const ZONE_TITLE_SIZES = [
+  { id: "small", label: "S", size: 16 },
+  { id: "medium", label: "M", size: 20 },
+  { id: "large", label: "L", size: 28 },
+  { id: "veryLarge", label: "XL", size: 36 },
+] as const;
+
+/** A zone's title element (null when it has none). */
+export function zoneTitle(api: ExcalidrawImperativeAPI, zoneId: string): (El & { text: string; fontSize: number; fontFamily: number }) | null {
+  return (titleOf(api.getSceneElements(), zoneId) as (El & { text: string; fontSize: number; fontFamily: number }) | undefined) ?? null;
+}
+
+/** Set a zone title's font size; it keeps its top-left corner. One undo step. */
+export function setZoneTitleSize(api: ExcalidrawImperativeAPI, zoneId: string, fontSize: number): boolean {
+  const t = zoneTitle(api, zoneId);
+  if (!t || t.fontSize === fontSize) return false;
+  const m = measureText(t.text, fontSize, t.fontFamily);
+  commitZone(api, [newElementWith(t, { fontSize, width: m.width, height: m.height } as never)]);
+  return true;
+}
+
+/** Select a zone's title alone (inside the zone's group), so the panel's text controls apply to it. */
+export function selectZoneTitle(api: ExcalidrawImperativeAPI, zoneId: string): boolean {
+  const scene = api.getSceneElements();
+  const z = scene.find((e) => e.id === zoneId);
+  const t = titleOf(scene, zoneId);
+  if (!z || !t) return false;
+  const ids = new Set([z.id, t.id]);
+  api.updateScene({
+    elements: api.getSceneElementsIncludingDeleted().map((e) => (ids.has(e.id) && e.locked ? setLocked(e, false) : e)),
+    appState: { editingGroupId: z.groupIds[0] ?? null, selectedElementIds: { [t.id]: true }, selectedGroupIds: {} } as Partial<AppState> as AppState,
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
+  return true;
 }

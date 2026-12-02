@@ -150,6 +150,7 @@ export function helpSections(): Section[] {
         { text: "Zones (VPC, subnet, AZ, VLAN boxes) are locked so clicks inside them reach the icons and arrows" },
         { text: "Click a zone's title to select that zone: drag to move it (its contents come along), resize, recolour, double-click the title to rename. It locks again when you click elsewhere" },
         { text: "Draw a zone: the toolbar's Zone button (or Diagram → Draw Zone), pick a kind (VPC, subnet, AZ, network, cluster…), then drag a box. Shapes inside it join it; type its name. A click without dragging makes a default-size zone; Esc cancels" },
+        { text: "With a zone selected, the panel's Zone section sets the title size, kind, fit to contents and select contents. Title text… (or a second click on the title) selects the title alone, for its font and colour" },
         { text: "Shapes dragged into a zone join it (the innermost one), shapes dragged out leave it; a zone moved or resized over shapes takes them in" },
         { text: "Right-click a selection → Put in a zone; right-click a selected zone → Zone (rename, fit to contents, select contents, remove keeping contents) and Zone kind" },
       ],
