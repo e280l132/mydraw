@@ -6240,3 +6240,67 @@ input.md-is-range {
 .md-tablecells .md-chip.on {
   outline: 2px solid var(--color-primary, #6965db);
 }
+
+/* mydraw tools in Excalidraw's shape toolbar (ToolbarExtras.tsx) */
+.md-toolbar-extras {
+  display: contents;
+}
+.excalidraw .md-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--lg-button-size, 2.25rem);
+  height: var(--lg-button-size, 2.25rem);
+  padding: 0;
+  border: none;
+  border-radius: var(--border-radius-lg, 0.5rem);
+  background: transparent;
+  color: var(--icon-fill-color, #1b1b1f);
+  cursor: pointer;
+}
+.excalidraw .md-tb-btn:hover {
+  background: var(--button-hover-bg, #f1f0ff);
+}
+.excalidraw .md-tb-btn.md-tb-on {
+  background: var(--color-surface-primary-container, #e0dfff);
+}
+.excalidraw .md-tb-btn .ToolIcon__icon {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+}
+.md-table-picker {
+  position: fixed;
+  z-index: 1000;
+  padding: 8px;
+  background: var(--island-bg-color, #fff);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+}
+.md-table-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 20px);
+  gap: 3px;
+}
+.md-table-picker-cell {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #ced4da;
+  border-radius: 2px;
+  background: #fff;
+  cursor: pointer;
+}
+.md-table-picker-cell.on {
+  background: #a5d8ff;
+  border-color: #1971c2;
+}
+.md-table-picker-label {
+  margin-top: 6px;
+  text-align: center;
+  color: #495057;
+}

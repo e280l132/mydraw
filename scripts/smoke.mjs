@@ -3323,7 +3323,8 @@ await call("add_elements", {
   await page.waitForSelector('.md-qc-shape[data-shape="diamond"]');
   await page.click('.md-qc-shape[data-shape="diamond"]');
   try {
-    await waitFor(async () => (await count()) === n0 + 2, "diamond + arrow");
+    // Diamond + arrow; + its label's text when the label editor (opened next) is already up.
+    await waitFor(async () => { const n = await count(); return n === n0 + 2 || (n === n0 + 3 && !!(await t((x) => x.api().getAppState().editingTextElement))); }, "diamond + arrow");
   } catch (err) {
     console.log("DIAG", n0, await count(), JSON.stringify(await t((x) => { const st = x.api().getAppState(); return { tool: st.activeTool.type, sel: Object.keys(st.selectedElementIds), editing: !!st.editingTextElement }; })), await page.evaluate(() => [...document.querySelectorAll(".md-qc-search, .md-qc-shape, .md-toast")].map((e) => e.className + ":" + (e.textContent ?? "").slice(0, 60))));
     await page.screenshot({ path: path.join(shots, "diag-diamond.png") });
@@ -5326,9 +5327,25 @@ assert.ok((await cmLabels()).includes("core-rtr"), "...with its own label");
 assert.ok((await call("get_scene")).elements.some((e) => e.type === "arrow" && e.from === "cmA" && e.to === "cmB"), "...and the edge is bound to it");
 await call("save", { path: cmPath });
 
-step("Tables (item 20): insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
+step("Tables (item 20): toolbar Table picker (+ Icons, Dimension line buttons), insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");
+// The toolbar's Table button: a rows x columns picker.
+const tbTool = '.md-drawing:not([style*="display: none"]) .App-toolbar [data-md-tool="table"]';
+await page.waitForSelector(tbTool);
+await sleep(300);
+assert.equal(await page.locator('.md-drawing:not([style*="display: none"]) .App-toolbar .md-toolbar-extras-divider').count(), 1, "the toolbar gets one divider before mydraw's tools (not one per re-render)");
+assert.equal(await page.locator('.md-drawing:not([style*="display: none"]) .App-toolbar .md-toolbar-extras').count(), 1, "...and one group of mydraw's tools");
+assert.ok(await page.locator('.md-drawing:not([style*="display: none"]) .App-toolbar [data-md-tool="stencils"]').count(), "the toolbar has Icons & stencils");
+assert.ok(await page.locator('.md-drawing:not([style*="display: none"]) .App-toolbar [data-md-tool="dimension"]').count(), "...and Dimension line");
+await page.click(tbTool);
+await page.hover('.md-table-picker-cell[data-r="2"][data-c="4"]');
+assert.match(await page.locator(".md-table-picker-label").innerText(), /2 × 4/, "the picker shows the size under the pointer");
+await page.click('.md-table-picker-cell[data-r="2"][data-c="4"]');
+await waitFor(async () => { const x = await tbTables(); return x.length === 1 && x[0].rows === 2 && x[0].cols === 4; }, "the toolbar's Table picker inserts a 2 x 4 table");
+assert.equal(await page.locator(".md-table-picker").count(), 0, "...and closes");
+await call("delete_elements", { ids: [(await tbTables())[0].id] });
+await waitFor(async () => (await tbTables()).length === 0, "the picked table is deleted");
 await t((x) => x.command({ type: "insertTable" }));
 await waitFor(async () => (await tbTables()).length === 1, "Insert table adds a table");
 let tbT = (await tbTables())[0];

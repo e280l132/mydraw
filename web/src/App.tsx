@@ -110,6 +110,7 @@ import { addDrawingColor, COMPONENTS_EVENT, DATA_EVENT, FLOWS_EVENT, getComponen
 import type { DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
+import { ToolbarExtras } from "./ToolbarExtras";
 import { followZones, type Positions } from "./zoneFollow";
 import { pinDragStats, setPinDragScenes } from "./pinDrag";
 import { isOverZoneTitle, relockZones, zoneTitleClick } from "./zoneEdit";
@@ -1305,6 +1306,9 @@ export function App() {
 
   // Dropping a stencil from the panel onto the canvas (handled before Excalidraw sees the drop).
   const contentRef = useRef<HTMLDivElement>(null);
+  // The content root as state, for components that watch Excalidraw's DOM inside it (toolbar extras).
+  const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
+  useEffect(() => setContentEl(contentRef.current), []);
   useEffect(() => {
     const el = contentRef.current;
     if (!el) return;
@@ -2634,6 +2638,7 @@ export function App() {
       <div className="md-main">
       {pagesOpen && <PagesPanel api={activeApi} onClose={togglePages} />}
       <div className="md-content" ref={contentRef}>
+        <ToolbarExtras root={contentEl} onCommand={(c) => void onCommandRef.current(c)} />
         {tabs.map((t) => (
           <DrawingView
             key={t.id}
