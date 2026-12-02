@@ -83,7 +83,8 @@ export function helpSections(): Section[] {
       title: "Properties, inventory and links",
       rows: [
         { text: "Hostname, IP, VLAN, role, owner, URL and notes on any shape or icon (right panel); rest the pointer on one to see them" },
-        { keys: sc("inventory"), text: "Inventory table: sort, filter, edit names and properties, export CSV" },
+        { keys: sc("inventory"), text: "Inventory table: sort, filter, edit names and properties, export CSV, Insert as table (the rows shown, on the canvas)" },
+        { text: "Tables (Diagram menu → Insert table, command palette, quick connect picker): double-click a cell to type, Tab / ⇧Tab / Enter / arrows (at the edge of the text) move between cells, Tab past the last cell adds a row, ⇧Enter is a line break. Rows grow with the text; drag a column or row border to resize. Right-click a cell: insert / delete rows and columns, header row, copy as CSV / Markdown. Paste cells from a spreadsheet (TSV or CSV) to make a table, or into a selected cell to fill from there. Colors & styles apply to the whole table or the cells selected inside it" },
         { text: "Drill-down links: a shape can open a web address or another .excalidraw drawing" },
       ],
     },

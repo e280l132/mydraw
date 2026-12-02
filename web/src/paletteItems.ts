@@ -124,6 +124,16 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Edit", "Edit component (every instance follows)", { type: "editComponent" }, { keywords: "component components edit master symbol instance linked update all copies" });
   cmd("Edit", "Detach instance (plain shapes)", { type: "detachInstance" }, { keywords: "component instance detach unlink break link plain shapes" });
   cmd("Edit", "Select all instances of this component", { type: "selectInstances" }, { keywords: "component instances select all copies same" });
+  cmd("Diagram", "Insert table (3 × 3)", { type: "insertTable" }, { keywords: "table grid rows columns cells spreadsheet ip plan port map vlan list revision matrix entity" });
+  cmd("Diagram", "Table: insert row above", { type: "tableOp", op: "rowAbove" }, { keywords: "table row add insert above" });
+  cmd("Diagram", "Table: insert row below", { type: "tableOp", op: "rowBelow" }, { keywords: "table row add insert below" });
+  cmd("Diagram", "Table: insert column left", { type: "tableOp", op: "colLeft" }, { keywords: "table column add insert left" });
+  cmd("Diagram", "Table: insert column right", { type: "tableOp", op: "colRight" }, { keywords: "table column add insert right" });
+  cmd("Diagram", "Table: delete row", { type: "tableOp", op: "deleteRow" }, { keywords: "table row delete remove" });
+  cmd("Diagram", "Table: delete column", { type: "tableOp", op: "deleteCol" }, { keywords: "table column delete remove" });
+  cmd("Diagram", "Table: header row on / off", { type: "tableOp", op: "toggleHeader" }, { keywords: "table header heading first row toggle" });
+  cmd("Diagram", "Table: copy as CSV", { type: "copyTable", format: "csv" }, { keywords: "table copy csv spreadsheet clipboard export" });
+  cmd("Diagram", "Table: copy as Markdown", { type: "copyTable", format: "markdown" }, { keywords: "table copy markdown md clipboard export" });
   cmd("Arrange", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
   cmd("Claude", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
   cmd("Claude", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });

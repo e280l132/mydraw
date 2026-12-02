@@ -162,6 +162,9 @@ export interface ClipboardRequest {
   png?: ArrayBuffer;
 }
 
+/** Row / column ops on a table cell (context menu, palette). */
+export type TableOpId = "rowAbove" | "rowBelow" | "colLeft" | "colRight" | "deleteRow" | "deleteCol" | "toggleHeader";
+
 /** Commands sent from native menus to the renderer. */
 export type MenuCommand =
   | { type: "new" }
@@ -206,6 +209,14 @@ export type MenuCommand =
   | { type: "detachInstance" }
   /** Components: select every instance of the selected instance's component. */
   | { type: "selectInstances" }
+  /** Tables (item 20): a new 3 x 3 table in the middle of the view. */
+  | { type: "insertTable"; rows?: number; cols?: number }
+  /** Tables: a row / column op on the selected cell (or the whole selected table). */
+  | { type: "tableOp"; op: TableOpId }
+  /** Tables: copy the selected table as CSV or Markdown. */
+  | { type: "copyTable"; format: "csv" | "markdown" }
+  /** Inventory dialog: the inventory rows as a table on the canvas. */
+  | { type: "inventoryTable"; ids?: string[] }
   | { type: "labelProperty"; key: string }
   | { type: "layoutAs"; kind: LayoutKindId }
   | { type: "selectWhere"; pick: SelectPickId }

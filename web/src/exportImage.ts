@@ -13,6 +13,7 @@ import { addFlowStyle } from "./flowRender";
 import { buildPdfHtml, fitOnSlide, planPdfPages, SLIDE_SIZES, svgSize, type PdfPageSize, type SlideSize } from "../../shared/pdfLayout";
 import { byPosition } from "../../shared/pageOrder";
 import { inventoryRows, toCsv, toMarkdownTable } from "../../shared/inventory";
+import { modelFromScene, TABLE_KEY, tableParts, toCsv as tableCsv, toMarkdown as tableMarkdown, type TableEl, type TableModel } from "../../shared/table";
 import { toMermaid } from "../../shared/mermaidWriter";
 import { docFromScene, type DocProse } from "../../shared/docExport";
 import { extractGraph, type SceneEl } from "../../shared/sceneGraph";
@@ -219,8 +220,23 @@ export function renderTextExport(format: ExportFormat, elements: readonly Live[]
     return toMermaid(graph, { bounds: sceneBounds(nodeEls) });
   }
   const rows = inventoryRows(graph);
-  if (!rows.length) throw new Error("no nodes to export: the inventory needs labelled shapes or icon nodes");
-  return format === "csv" ? toCsv(rows) : toMarkdownTable(rows);
+  // Tables (item 20) follow the inventory, each as its own block.
+  const tables = sceneTables(elements);
+  if (!rows.length && !tables.length) throw new Error("no nodes to export: the inventory needs labelled shapes or icon nodes (or a table)");
+  const parts = rows.length ? [format === "csv" ? toCsv(rows) : toMarkdownTable(rows)] : [];
+  for (const m of tables) parts.push(format === "csv" ? tableCsv(m) : tableMarkdown(m));
+  return parts.join(format === "csv" ? "\r\n" : "\n");
+}
+
+/** The tables among `elements` (with the texts as they are in the scene), top to bottom. */
+export function sceneTables(elements: readonly Live[]): TableModel[] {
+  const els = elements as unknown as TableEl[];
+  return els
+    .filter((e) => !e.isDeleted && e.customData?.[TABLE_KEY])
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((k) => tableParts(k, els))
+    .filter((p): p is NonNullable<typeof p> => !!p)
+    .map((p) => modelFromScene(p) ?? p.model);
 }
 
 export async function renderExport(

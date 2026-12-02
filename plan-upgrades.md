@@ -35,7 +35,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 27 Flow animation + SVG slides | ✅ done 2026-12-01 | shared/flow.ts with eight styles (dashes, reverse, both, packets, pulse, comet, breathe, draw) and a style dropdown; overlay canvas + pipeline `opacity` 0 for the static copy (not `skip`: it would hide the arrow from selection and exports); `md-flow` class + @keyframes in SVG / HTML; presentation slides are inline SVG; MCP `flow` (arrows, edges, kinds); draw.io `flowAnimation`; docs/notes/arrows.md "Flow animation"; smoke "Flow animation" |
 | 29 Flows / story playback | ✅ done 2026-12-02 | shared/flows.ts (stepView, flowSequence, flowFromTrace, flowFromStepBadges), flows in "mydrawData"; playback stage `flowplay` + FlowPlayer caption bar / outlines, sub-flows (Enter / ↑); FlowsPanel; Save trace as flow; presentation of a flow + HTML step player (shared/htmlRuntime.ts); MCP list_flows / set_flow / play_flow, build_diagram `flows` + numbered steps; docs/notes/flows.md; smoke "Flows (item 29)" |
 | 19 Components | ✅ done 2026-12-02 | shared/components.ts (+ shared/cloneElements.ts), definitions in "mydrawData" `components`; Edit component mode (double-click, pipeline stage `component-edit`, Done / Cancel bar), right-click Component submenu, Stencils panel This drawing tab, Properties line; MCP create_component / place_component / update_component / list_components, build_diagram `component`, get_scene instanceOf; docs/notes/components.md; smoke "Components (item 19)" |
-| 20-24, 30-32 | not started | |
+| 20 Table element | ✅ done 2026-12-02 | shared/table.ts (model, layout, ops, TSV/CSV in, Markdown/CSV out); container + cell rectangles + bound texts grouped, model in `customData.mydrawTable`; syncTables reads typed cells back (EVENTUALLY); double-click types, Tab / Enter / arrows between cells, border drag, TSV/CSV paste, right-click Table submenu, quick connect picker, Inventory "Insert as table"; MCP add_table / update_table, build_diagram `tables`, get_scene `type: "table"`; Markdown / CSV exports, draw.io both ways; lint / quality one node; docs/notes/tables.md; smoke "Tables (item 20)" |
+| 21-24, 30-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -76,7 +77,7 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | 18 (postponed) | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
 | **D. Reuse and structure** ||||
 | 19 ✅ | Components (linked instances) | Figma, Visio masters | — |
-| 20 | Table element | draw.io, Lucidchart, Visio | — (9 for placeholders in cells, 12 to fill from data) |
+| 20 ✅ | Table element | draw.io, Lucidchart, Visio | — (9 for placeholders in cells, 12 to fill from data) |
 | 21 | Master page (title block on every page) | OmniGraffle, Visio backgrounds | 9, 19 (20 for a revision table, 22 optional) |
 | 22 | Layers and tags | draw.io #1 | 8 |
 | 23 | Collapsible zones | draw.io #8 | 8 |
@@ -280,7 +281,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **draw.io / other apps**: instances are plain elements (they render anywhere); the link lives in customData + meta.
 **Smoke**: create a component, place 3 instances with different labels, edit one's icon colour in Edit mode → all 3 change, labels kept; detach one → no longer follows.
 
-## 20. Table element  (draw.io, Lucidchart, Visio tables)
+## 20. Table element  (draw.io, Lucidchart, Visio tables)  ✅ done 2026-12-02
 **What**: a real rows × columns table on the canvas: IP plans, port maps, VLAN lists, host inventories, revision tables, ER entities. Header row, column widths, row heights that grow with wrapped text, cell text alignment, header / zebra / border styles. Type in a cell (double-click), Tab / ⇧Tab / Enter / arrows move between cells, add / delete / move rows and columns, drag a column or row border to resize, paste TSV/CSV (from a spreadsheet) to fill or create a table. Cell merges: later, not in v1.
 **Model** (`shared/table.ts`, pure, `tests/table.test.ts`): `TableModel = {rows, cols, cells: string[][], colWidths, rowHeights?, header: boolean, align?: per column, style: {headerFill, stripe, border, fontSize}}`; `tableLayout(model, measure)` → cell boxes (row height = tallest wrapped cell, min height); ops `insertRow / deleteRow / moveRow / insertCol / deleteCol / moveCol / setCell / resizeCol`; `fromDelimited(text)` (via `parseCsv`, tab or comma guessed); `toMarkdown`, `toCsv`.
 **Store**: real elements so exports, search, other apps and draw.io see it: one frame-like container rectangle (`customData.mydrawTable = TableModel`, the source of truth), per cell a rectangle (`mydrawCellOf = {table, r, c}`) with a bound text, all grouped. Changes go model → `tableLayout` → element updates via `applyUpdates` (same ids where the cell still exists), one undo step. A cell text edited by hand (Excalidraw's text editor) is read back into the model in App's onChange (EVENTUALLY, joins the edit) and the table re-laid out (row grows). Find & replace and spellcheck (2) work on cells for free.

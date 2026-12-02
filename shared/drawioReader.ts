@@ -15,7 +15,18 @@ export interface Pt {
   y: number;
 }
 
-export type ImportShapeKind = "rectangle" | "ellipse" | "diamond" | "text" | "image" | "zone" | "frame";
+export type ImportShapeKind = "rectangle" | "ellipse" | "diamond" | "text" | "image" | "zone" | "frame" | "table";
+
+/** A draw.io table (shape=table > tableRow > cells), read back as a mydraw table (item 20). */
+export interface ImportTable {
+  cells: string[][];
+  colWidths: number[];
+  rowHeights: number[];
+  header: boolean;
+  /** Cell fills (undefined = none). */
+  fills: (string | undefined)[][];
+  align: ("left" | "center" | "right" | undefined)[][];
+}
 
 export interface ImportShape {
   id: string;
@@ -55,6 +66,8 @@ export interface ImportShape {
   data: Record<string, string>;
   /** draw.io stencil shape (`shape=mxgraph.*`) still to be drawn; see ReadDrawioOptions.renderStencils. */
   stencil?: Record<string, string>;
+  /** kind "table": its rows and cells. */
+  table?: ImportTable;
 }
 
 /** A draw.io stencil shape to draw as SVG (style = the cell's whole style). */
@@ -275,6 +288,26 @@ function point(el: XmlElement | undefined): Pt | null {
 /** Parse one mxGraphModel into shapes and edges with absolute coordinates. */
 export function readModel(model: XmlElement, name: string, warnings: Set<string>): ImportPage {
   const cells = readCells(model);
+  const childrenOf = (id: string) => cells.filter((x) => x.parent === id && x.vertex);
+  const gx = (x: RawCell, k: "x" | "y" | "width" | "height") => num(x.geo?.attrs[k]) ?? 0;
+  /** Rows by y, cells by x; columns as wide as the first row's cells. */
+  const readTable = (t: RawCell): ImportTable => {
+    const rows = childrenOf(t.id).sort((a, b) => gx(a, "y") - gx(b, "y"));
+    const grid = rows.map((r) => childrenOf(r.id).sort((a, b) => gx(a, "x") - gx(b, "x")));
+    const cols = Math.max(1, ...grid.map((r) => r.length));
+    const at = (r: number, c: number) => grid[r]?.[c];
+    return {
+      cells: grid.map((r) => Array.from({ length: cols }, (_, c) => (r[c] ? labelText(r[c]) : ""))),
+      colWidths: Array.from({ length: cols }, (_, c) => gx(at(0, c) ?? ({} as RawCell), "width") || 120),
+      rowHeights: rows.map((r) => gx(r, "height") || 36),
+      header: t.style.mydrawHeader === "1",
+      fills: grid.map((r) => Array.from({ length: cols }, (_, c) => color(r[c]?.style.fillColor))),
+      align: grid.map((r) => Array.from({ length: cols }, (_, c) => {
+        const a = r[c]?.style.align;
+        return a === "left" || a === "center" || a === "right" ? a : undefined;
+      })),
+    };
+  };
   const byId = new Map(cells.map((c) => [c.id, c]));
   const childCount = new Map<string, number>();
   for (const c of cells) if (c.parent) childCount.set(c.parent, (childCount.get(c.parent) ?? 0) + 1);
@@ -293,10 +326,12 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
     return out;
   };
 
-  const kindOf = (c: RawCell): ImportShapeKind | "group" | "edgeLabel" | null => {
+  const kindOf = (c: RawCell): ImportShapeKind | "group" | "edgeLabel" | "tablePart" | null => {
     const s = c.style;
     const parent = c.parent ? byId.get(c.parent) : undefined;
     if (parent?.edge) return "edgeLabel";
+    if (s.shape === "table") return "table";
+    if (s.shape === "tableRow" || (parent && (parent.style.shape === "table" || parent.style.shape === "tableRow"))) return "tablePart";
     if ("group" in s) return "group";
     if (s.mydrawFrame === "1") return "frame";
     const shape = s.shape;
@@ -331,7 +366,7 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
   for (const c of cells) {
     if (!c.vertex || !c.visible) continue;
     const kind = kinds.get(c.id)!;
-    if (kind === "group") continue;
+    if (kind === "group" || kind === "tablePart") continue;
     if (kind === "edgeLabel") {
       const t = labelText(c);
       // x = position along the edge, -1 (source) .. 1 (target): near an end = that end's label.
@@ -394,6 +429,7 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
       link: c.link,
       data: c.data,
       ...(stencil ? { stencil: s } : {}),
+      ...(k === "table" ? { table: readTable(c), label: "" } : {}),
     });
   }
 

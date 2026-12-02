@@ -36,6 +36,8 @@ function iconStyleName(el: El): string | IconSketch {
   return rest;
 }
 
+import { CELL_KEY, idsOf, modelFromScene, TABLE_KEY, tableParts } from "../../../shared/table";
+
 export type El = ExcalidrawElement;
 type Loose = Record<string, unknown>;
 export type ElMap = Map<string, El>;
@@ -170,6 +172,14 @@ export function withBadges(data: Loose | undefined | null, badges: unknown): Loo
 export function describe(el: El, map: ElMap): Loose {
   const e = el as El & Loose;
   const o: Loose = { id: el.id, type: el.type, x: r1(el.x), y: r1(el.y), width: r1(el.width), height: r1(el.height) };
+  if (el.customData?.[TABLE_KEY]) {
+    // A table (item 20): its cells folded in (update_table changes them).
+    const parts = tableParts(el as never, [...map.values()] as never);
+    if (parts) {
+      const m = modelFromScene(parts) ?? parts.model;
+      return { ...o, type: "table", rows: m.rows, cols: m.cols, header: m.header, cells: m.cells, columnWidths: m.colWidths, cellIds: idsOf(parts), ...(el.customData.mydrawZoneId ? { zone: el.customData.mydrawZoneId } : {}) };
+    }
+  }
   if (el.angle) o.angle = Math.round(el.angle * 1000) / 1000;
   const label = boundTextOf(el, map);
   if (label) o.label = typedText(label as El & Loose);
@@ -295,6 +305,8 @@ export function listable(els: readonly El[]): El[] {
   return els.filter(
     (el) =>
       !el.isDeleted &&
+      // Table cells (item 20) are folded into their table.
+      !el.customData?.[CELL_KEY] &&
       !(el.type === "text" && ((el as El & Loose).containerId || el.customData?.mydrawZoneTitle)) &&
       !(el.type === "image" && el.groupIds[0] && nodeGroups.has(el.groupIds[0])),
   );

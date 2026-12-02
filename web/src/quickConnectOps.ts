@@ -3,6 +3,7 @@
 // QuickConnect.tsx; placement and anchors are the pure shared/quickConnect.ts. (Not
 // "quickConnect.ts": on a case-insensitive disk "./QuickConnect" would resolve to it instead of the
 // component.)
+import { tableElements } from "./tableOps";
 import { PIN_KEY } from "../../shared/pin";
 import type { IconSketch } from "../../shared/iconSketch";
 import { captionFontId, type CaptionPrefs } from "./library/captionFont";
@@ -509,8 +510,8 @@ export async function addConnectedStencil(
 }
 
 /** Basic shapes the quick connect picker offers besides stencils. */
-export type QuickShape = "rectangle" | "rounded" | "ellipse" | "diamond" | "cylinder" | "cloud" | "document" | "hexagon";
-export const QUICK_SHAPES: readonly QuickShape[] = ["rectangle", "rounded", "ellipse", "diamond", "cylinder", "cloud", "document", "hexagon"];
+export type QuickShape = "rectangle" | "rounded" | "ellipse" | "diamond" | "cylinder" | "cloud" | "document" | "hexagon" | "table";
+export const QUICK_SHAPES: readonly QuickShape[] = ["rectangle", "rounded", "ellipse", "diamond", "cylinder", "cloud", "document", "hexagon", "table"];
 export const QUICK_SHAPE_LABEL: Record<QuickShape, string> = {
   rectangle: "Rectangle",
   rounded: "Rounded rectangle",
@@ -520,6 +521,7 @@ export const QUICK_SHAPE_LABEL: Record<QuickShape, string> = {
   cloud: "Cloud",
   document: "Document",
   hexagon: "Hexagon",
+  table: "Table (3 × 3)",
 };
 
 /**
@@ -541,7 +543,11 @@ export async function addConnectedShape(api: ExcalidrawImperativeAPI, unitIds: s
   const customData = zone ? { mydrawZoneId: zone } : undefined;
   let els: El[];
   let files: BinaryFileData[] = [];
-  if (shape === "rectangle" || shape === "rounded" || shape === "ellipse" || shape === "diamond") {
+  if (shape === "table") {
+    // A 3 x 3 table (item 20); its container is the unit the arrow binds to.
+    const t = tableElements(Array.from({ length: 3 }, () => ["", "", ""]), { header: true, fontFamily: st.currentItemFontFamily as number });
+    els = customData ? t.elements.map((e) => ({ ...e, customData: { ...(e.customData ?? {}), ...customData } }) as El) : t.elements;
+  } else if (shape === "rectangle" || shape === "rounded" || shape === "ellipse" || shape === "diamond") {
     const r = buildElements(
       [
         {

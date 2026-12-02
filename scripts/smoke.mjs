@@ -5326,6 +5326,84 @@ assert.ok((await cmLabels()).includes("core-rtr"), "...with its own label");
 assert.ok((await call("get_scene")).elements.some((e) => e.type === "arrow" && e.from === "cmA" && e.to === "cmB"), "...and the edge is bound to it");
 await call("save", { path: cmPath });
 
+step("Tables (item 20): insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells, build_diagram tables");
+await call("new_drawing", { title: "Tables" });
+const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");
+await t((x) => x.command({ type: "insertTable" }));
+await waitFor(async () => (await tbTables()).length === 1, "Insert table adds a table");
+let tbT = (await tbTables())[0];
+assert.equal(`${tbT.rows}x${tbT.cols}`, "3x3", "...of 3 x 3 cells");
+assert.equal(tbT.header, true, "...with a header row");
+assert.ok(!(await call("get_scene")).elements.some((e) => e.type === "rectangle" && tbT.cellIds.flat().includes(e.id)), "get_scene folds the cells into the table");
+assert.ok(await t((x) => x.api().getSceneElements().filter((e) => e.customData?.mydrawCellOf || e.customData?.mydrawTable).every((e) => e.locked === false && e.isDeleted === false)), "table elements are drag-selectable (locked: false, isDeleted: false)");
+const tbBox = (id) => t((x, a) => { const e = x.api().getSceneElements().find((el) => el.id === a); return e ? { x: e.x, y: e.y, w: e.width, h: e.height } : null; }, id);
+const tbEditing = () => t((x) => { const st = x.api().getAppState(); const id = st.editingTextElement?.id; const e = id ? x.api().getSceneElements().find((el) => el.id === id) : null; return e?.containerId ?? (st.editingTextElement ? "?" : null); });
+await call("select", { ids: [] });
+const tbC00 = await tbBox(tbT.cellIds[0][0]);
+const tbAt00 = await screenOf(tbC00.x + tbC00.w / 2, tbC00.y + tbC00.h / 2);
+await page.mouse.dblclick(tbAt00.x, tbAt00.y);
+await waitFor(async () => (await tbEditing()) === tbT.cellIds[0][0], "a double-click on a cell types into it (one double-click, even with the table not entered)");
+await page.keyboard.type("Host");
+await page.keyboard.press("Tab");
+await waitFor(async () => (await tbEditing()) === tbT.cellIds[0][1], "Tab moves the typing to the next cell");
+await page.keyboard.type("IP");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await tbTables())[0]?.cells[0].join("|") === "Host|IP|", "typed cells are read back into the table");
+// Long text grows its row and pushes the rows below down.
+const tbRow2Before = (await tbBox(tbT.cellIds[2][0])).y;
+await call("update_table", { id: tbT.id, set: [{ r: 1, c: 0, text: "a very long host name that has to wrap over several lines in this cell" }] });
+const tbC10 = await tbBox(tbT.cellIds[1][0]);
+const tbC11 = await tbBox(tbT.cellIds[1][1]);
+assert.ok(tbC10.h > 60, `long text grows the row (${tbC10.h})`);
+assert.equal(tbC11.h, tbC10.h, "...every cell of the row");
+assert.ok((await tbBox(tbT.cellIds[2][0])).y > tbRow2Before + 20, "...and the next row moves down");
+// Add a column from the right-click menu on a cell.
+await call("select", { ids: [] });
+const tbAt11 = await screenOf(tbC11.x + tbC11.w / 2, tbC11.y + tbC11.h / 2);
+await page.mouse.click(tbAt11.x, tbAt11.y, { button: "right" });
+await page.hover(".context-menu .md-ctx-tablesub");
+await page.locator(".context-menu .md-ctx-table-colright").click();
+await waitFor(async () => (await tbTables())[0]?.cols === 4, "Insert column right adds a column");
+tbT = (await tbTables())[0];
+assert.deepEqual(tbT.cells[0], ["Host", "IP", "", ""], "...after the right-clicked column");
+// Paste a 2 x 4 TSV with nothing selected: a new table.
+await page.keyboard.press("Escape");
+await call("select", { ids: [] });
+await clip(({ clipboard }) => clipboard.writeText("Port\tService\tProto\tNote\n22\tssh\ttcp\tadmin\n"));
+await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
+await page.keyboard.press(`${MOD}+V`);
+await waitFor(async () => (await tbTables()).length === 2, "pasting TSV makes a new table");
+const tbPasted = (await tbTables()).find((x) => x.id !== tbT.id);
+assert.equal(`${tbPasted.rows}x${tbPasted.cols}`, "2x4", "...of 2 x 4");
+assert.deepEqual(tbPasted.cells[1], ["22", "ssh", "tcp", "admin"], "...with the pasted cells");
+await page.keyboard.press(`${MOD}+Z`);
+await waitFor(async () => (await tbTables()).length === 1, "undo removes the pasted table");
+assert.equal((await tbTables())[0].cols, 4, "...and keeps the first table as it was");
+// Exports: SVG has the cell text, Markdown the table.
+const tbSvg = path.join(work, "table.svg");
+await t((x, p) => x.exportTo(p, { format: "svg" }), tbSvg);
+assert.ok(fs.readFileSync(tbSvg, "utf8").includes("Host"), "the SVG export has the cell text");
+const tbMd = path.join(work, "table.md");
+await call("export", { format: "markdown", path: tbMd });
+assert.ok(fs.readFileSync(tbMd, "utf8").includes("| Host | IP |"), "the Markdown export has the table");
+// draw.io both ways.
+const tbDrawio = path.join(work, "table.drawio");
+await call("export", { format: "drawio", path: tbDrawio });
+assert.ok(fs.readFileSync(tbDrawio, "utf8").includes("shape=table"), "the draw.io export writes a draw.io table");
+await call("open_drawing", { path: tbDrawio });
+const tbBack = await tbTables();
+assert.equal(tbBack.length, 1, "the .drawio opens with a table");
+assert.deepEqual(tbBack[0].cells[0], ["Host", "IP", "", ""], "...keeping its cells");
+assert.equal(tbBack[0].rows, 3, "...and rows");
+// build_diagram tables: laid out as a node, edges bound to it.
+await call("new_drawing", { title: "Table diagram" });
+await call("build_diagram", { nodes: [{ id: "tbSw", label: "core switch" }], tables: [{ id: "tbVlans", rows: [["VLAN", "Name"], ["10", "mgmt"], ["20", "servers"]] }], edges: [{ from: "tbSw", to: "tbVlans" }], x: 300, y: 400, zoom: false });
+const tbDiagScene = await call("get_scene");
+assert.equal(tbDiagScene.elements.find((e) => e.id === "tbVlans")?.type, "table", "build_diagram tables become tables");
+assert.ok(tbDiagScene.elements.some((e) => e.type === "arrow" && e.from === "tbSw" && e.to === "tbVlans"), "...with the edge bound to the table");
+const tbLint = await call("lint_diagram", {});
+assert.ok(!tbLint.issues.some((i) => i.rule === "overlap" || i.rule === "unlabeled-node"), "lint sees the table as one node");
+
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });
 await call("add_elements", { elements: [{ type: "rectangle", id: "ph1", x: 300, y: 400, width: 180, height: 90, label: "web\n%ip%" }] });

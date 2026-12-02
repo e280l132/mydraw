@@ -11,6 +11,8 @@ import { readInventory, renameNode, revealNode, setNodeProperty } from "./invent
 interface Props {
   api: ExcalidrawImperativeAPI;
   onExportCsv(): void;
+  /** The rows shown (filtered) as a table on the canvas. */
+  onInsertTable(ids: string[]): void;
   onClose(): void;
 }
 
@@ -25,7 +27,7 @@ const EDITABLE: Array<{ key: "name" | PropertyKey; label: string; wide?: boolean
   { key: "notes", label: "Notes", wide: true },
 ];
 
-export function InventoryDialog({ api, onExportCsv, onClose }: Props) {
+export function InventoryDialog({ api, onExportCsv, onInsertTable, onClose }: Props) {
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | null>(null);
@@ -150,6 +152,9 @@ export function InventoryDialog({ api, onExportCsv, onClose }: Props) {
         <div className="md-modal-actions">
           <button onClick={onExportCsv} disabled={!all.length}>
             Export CSV…
+          </button>
+          <button className="md-inv-totable" title="The rows shown, as a table on the canvas" onClick={() => onInsertTable(rows.map((r) => r.id))} disabled={!rows.length}>
+            Insert as table
           </button>
           <button className="primary" onClick={onClose}>
             Close

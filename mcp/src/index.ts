@@ -225,6 +225,7 @@ const server = new McpServer(
       "Animated flow: flow: true | a speed (slow | normal | fast) | a style (dashes, reverse, both, packets, pulse, comet, breathe, draw) | {style, speed} on arrows (add_elements, connect, update_elements, build_diagram edges and kinds) animates the arrow on screen, in presentations and in SVG / HTML exports; other formats show it still. Use it on the one path the viewer should follow; get_scene shows flow on those arrows.",
       "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
       "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
+      "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
   },
@@ -255,6 +256,18 @@ const iconStyle = z
     "Icon look: original, or pen (sketchy outlines, colours kept; = hand-drawn), marker (bold ink, fill off the lines), pencil (graphite hatching), crayon (scribbled, grainy), ink (black pen, cross-hatching), line-art (outlines only), hatch, wobble (shaky; for PNG/complex icons); or {preset, ...fields to tweak}",
   );
 const ids = z.array(z.string()).describe("Element ids");
+// tables (item 20): shared by add_table, update_table and build_diagram tables
+const tableStyleArg = z
+  .object({
+    headerFill: z.string().optional().describe("Header row fill (hex), default #e9ecef"),
+    stripe: z.union([z.string(), z.boolean(), z.null()]).optional().describe("Zebra fill for every other body row (hex, true = light grey, null/false = none)"),
+    border: z.string().optional().describe("Cell border colour (hex)"),
+    fill: z.string().optional().describe("Body cell fill (hex), default white"),
+    textColor: z.string().optional().describe("Text colour (hex)"),
+    fontSize: z.number().optional().describe("Font size, default 16"),
+  })
+  .describe("Table look; on update_table it restyles every cell (fills and borders set by hand are replaced)");
+const alignArg = z.array(z.enum(["left", "center", "right"])).describe("Text alignment per column");
 const loose = z.record(z.string(), z.any());
 const badgeList = z.union([z.string(), z.array(z.union([z.string(), loose]))]);
 const jumpArg = z
@@ -957,6 +970,21 @@ tool(
     jump: jumpArg.describe("Default line jump for every arrow (an edge's own jump wins): arc or gap where arrows cross; good when quality.crossings stays above 0"),
     replace: z.union([z.string(), z.boolean()]).optional().describe("Rebuild an earlier diagram in its place (its `diagram` id, or true when the drawing has only one): the old elements go, the new ones take its spot, one undo step"),
     flows: z.array(walkthroughArg).optional().describe("Named walkthroughs saved with the drawing (see set_flow): steps name node, zone and edge ids of this spec. Numbered edge `step`s also make a flow \"<title> steps\" by themselves"),
+    tables: z
+      .array(
+        z.object({
+          id: z.string().describe("Node id of the table: edges may connect to it"),
+          rows: z.array(z.array(z.union([z.string(), z.number()]))).describe("Cell texts, row by row"),
+          header: z.boolean().optional(),
+          columnWidths: z.array(z.number()).optional(),
+          style: tableStyleArg.optional(),
+          zone: z.string().optional(),
+          cell: z.string().optional(),
+          pinned: z.boolean().optional(),
+        }),
+      )
+      .optional()
+      .describe("Tables laid out with the nodes (a VLAN list beside the network, a port map in its zone); each is one box in the layout"),
     ...placeOpts,
   },
   call("build_diagram"),
@@ -1124,6 +1152,47 @@ tool(
   "Save an edited instance as the component's new definition (version + 1) and update every instance (one undo step). ids: elements of the instance you edited (any one member finds it); extra plain element ids are added to the component. Instances keep their position, size, label, properties, colours and arrows; fields an instance overrides (placed with its own label/properties) are not taken into the definition.",
   { drawing, name: z.string().describe("Component name or id"), ids },
   call("update_component"),
+);
+// tables (item 20)
+tool(
+  "add_table",
+  "Add a table (IP plans, port maps, VLAN lists, host inventories, revision tables, ER entities): real rows x columns of cells, the first row a header by default. Rows grow with wrapped text. Position: x/y = top-left, or right_of/left_of/above/below an element id (gap default 80), inside a frame/zone; default right of everything. Returns the table id (connect arrows to it; update_table changes it). get_scene lists it as type \"table\" with its cells.",
+  {
+    drawing,
+    rows: z.array(z.array(z.union([z.string(), z.number()]))).describe("Cell texts, row by row (first row = header unless header: false); short rows are padded"),
+    header: z.boolean().optional().describe("First row is a header (default true)"),
+    columnWidths: z.array(z.number()).optional().describe("Column widths in px (default: fitted to the text, 80-320)"),
+    align: alignArg.optional(),
+    style: tableStyleArg.optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    right_of: z.string().optional(),
+    left_of: z.string().optional(),
+    above: z.string().optional(),
+    below: z.string().optional(),
+    inside: z.string().optional(),
+    gap: z.number().optional(),
+  },
+  call("add_table"),
+);
+tool(
+  "update_table",
+  "Change a table (id = the table, or any of its cells) in one undo step. Applied in this order: rows (replace all cell texts; the table takes their size), insertRow / deleteRow / insertCol / deleteCol (index, 0 = first; -1 inserts at the end), set (cell texts), columnWidths, header, align, style. Cells keep their ids, colours and arrows where they still exist. Returns the cells and the table as Markdown.",
+  {
+    drawing,
+    id: z.string().describe("The table's id (or one of its cells)"),
+    rows: z.array(z.array(z.union([z.string(), z.number()]))).optional(),
+    insertRow: z.number().int().optional(),
+    deleteRow: z.number().int().optional(),
+    insertCol: z.number().int().optional(),
+    deleteCol: z.number().int().optional(),
+    set: z.array(z.object({ r: z.number().int(), c: z.number().int(), text: z.union([z.string(), z.number()]) })).optional().describe("Cell texts to set, by row r and column c (0-based)"),
+    columnWidths: z.array(z.number()).optional(),
+    header: z.boolean().optional(),
+    align: alignArg.optional(),
+    style: tableStyleArg.optional(),
+  },
+  call("update_table"),
 );
 tool(
   "save_as_stencil",

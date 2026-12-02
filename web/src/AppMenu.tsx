@@ -344,6 +344,8 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "editComponent" })}>Edit component</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "detachInstance" })}>Detach instance</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "selectInstances" })}>Select all instances</MainMenu.Item>
+        <GroupLabel>Tables</GroupLabel>
+        <MainMenu.Item onSelect={run({ type: "insertTable" })}>Insert table</MainMenu.Item>
         <GroupLabel>Measure</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>

@@ -13,6 +13,8 @@ import { matchCount } from "../rulesSync";
 import { getComponents, getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
 import { componentSummary, elementBounds, findComponent, instanceRef, labelKey, mainKey, type CompEl } from "../../../shared/components";
 import { addComponentFilesFor, createComponent, instanceElements, updateComponentFrom } from "../componentOps";
+import { modelOf, partsOf, sizeTableNodes, swapTableNodes, tableElements, updateTable } from "../tableOps";
+import { deleteCol, deleteRow, insertCol, insertRow, normalizeStyle as normalizeTableStyle, rectangular, resizeCol, setCell, tableFromCells, toMarkdown, type CellAlign, type TableModel } from "../../../shared/table";
 import { findFlow, flowFromStepBadges, flowSummary, normalizeFlows, upsertFlow, type Flow, type FlowStep } from "../../../shared/flows";
 import { endFlow, flowGo, getFlowPlay, playFlow, withFlowExport } from "../flowPlay";
 import { stepView } from "../../../shared/flows";
@@ -765,6 +767,72 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           bounds: boundsOf(els),
           hint: `connect arrows to the node id "${main.id}"`,
         };
+      }
+
+      // ---------- tables (item 20) ----------
+      case "add_table": {
+        const { api } = await target(p);
+        if (!Array.isArray(p.rows) || !p.rows.length || !p.rows.every(Array.isArray)) throw new Error("rows must be a non-empty array of rows, each an array of cell texts");
+        const cells = rectangular(p.rows as unknown[][]);
+        const widths = Array.isArray(p.columnWidths) ? (p.columnWidths as unknown[]).map((w) => (typeof w === "number" ? w : NaN)) : undefined;
+        const align = Array.isArray(p.align) ? (p.align as CellAlign[]) : undefined;
+        const made = tableElements(cells, { header: p.header !== false, colWidths: widths, align, style: p.style, fontFamily: api.getAppState().currentItemFontFamily });
+        const box = boundsOf(made.elements);
+        const topLeft = typeof p.x === "number" || typeof p.y === "number";
+        const at = placement(api, { ...p, ...(topLeft ? { x: p.x ?? 0, y: p.y ?? 0 } : {}) }, box, topLeft ? { x: 0, y: 0, width: 0, height: 0 } : box);
+        const els = made.elements.map((e) => ({ ...e, x: e.x + at.dx, y: e.y + at.dy, frameId: at.frameId ?? e.frameId, ...(at.zone ? { customData: { ...e.customData, mydrawZoneId: at.zone } } : {}) }) as El);
+        commit(api, [], els);
+        return {
+          id: made.container.id,
+          rows: made.model.rows,
+          cols: made.model.cols,
+          bounds: boundsOf(els),
+          hint: `change it with update_table {id: "${made.container.id}"}; connect arrows to that id`,
+        };
+      }
+
+      case "update_table": {
+        const { api } = await target(p);
+        const id = String(p.id ?? "");
+        if (!partsOf(api.getSceneElements() as El[], id)) throw new Error(`"${id}" is not a table or one of its cells (get_scene lists tables as type "table")`);
+        const idx = (v: unknown, what: string): number => {
+          if (typeof v !== "number" || !Number.isInteger(v)) throw new Error(`${what} must be a row / column index (0 = first)`);
+          return v;
+        };
+        const ops: ((m: TableModel) => TableModel)[] = [];
+        if (Array.isArray(p.rows)) {
+          const rows = rectangular(p.rows as unknown[][]);
+          ops.push((m) => {
+            const fresh = tableFromCells(rows, { header: m.header, style: m.style });
+            const keepW = fresh.colWidths.map((w, c) => m.colWidths[c] ?? w);
+            const ids = rows.map((r, i) => r.map((_, c) => m.ids?.[i]?.[c] ?? ""));
+            return { ...fresh, colWidths: keepW, ids, ...(m.align ? { align: rows[0].map((_, c) => m.align![c] ?? "left") } : {}) };
+          });
+        }
+        if (p.insertRow !== undefined) ops.push((m) => insertRow(m, p.insertRow === -1 ? m.rows : idx(p.insertRow, "insertRow")));
+        if (p.deleteRow !== undefined) ops.push((m) => deleteRow(m, idx(p.deleteRow, "deleteRow")));
+        if (p.insertCol !== undefined) ops.push((m) => insertCol(m, p.insertCol === -1 ? m.cols : idx(p.insertCol, "insertCol")));
+        if (p.deleteCol !== undefined) ops.push((m) => deleteCol(m, idx(p.deleteCol, "deleteCol")));
+        if (Array.isArray(p.set)) {
+          for (const raw of p.set as Record<string, unknown>[]) {
+            const r = idx(raw?.r, "set[].r");
+            const c = idx(raw?.c, "set[].c");
+            ops.push((m) => {
+              if (r >= m.rows || c >= m.cols) throw new Error(`set: no cell (${r}, ${c}) in a ${m.rows} x ${m.cols} table`);
+              return setCell(m, r, c, String(raw.text ?? ""));
+            });
+          }
+        }
+        if (Array.isArray(p.columnWidths)) ops.push((m) => (p.columnWidths as unknown[]).reduce<TableModel>((acc, w, c) => (typeof w === "number" ? resizeCol(acc, c, w) : acc), m));
+        if (typeof p.header === "boolean") ops.push((m) => ({ ...m, header: p.header as boolean }));
+        if (Array.isArray(p.align)) ops.push((m) => ({ ...m, align: Array.from({ length: m.cols }, (_, c) => ((p.align as string[])[c] === "center" || (p.align as string[])[c] === "right" ? (p.align as CellAlign[])[c] : "left")) }));
+        if (p.style !== undefined) ops.push((m) => ({ ...m, style: normalizeTableStyle(p.style, m.style) }));
+        if (!ops.length) throw new Error("nothing to change: give rows, set, insertRow, deleteRow, insertCol, deleteCol, columnWidths, header, align or style");
+        const restyle = p.style !== undefined || typeof p.header === "boolean";
+        const next = updateTable(api, id, (m) => ops.reduce((acc, f) => f(acc), m), { restyle });
+        if (!next) throw new Error(`"${id}" is not a table`);
+        const tableId = partsOf(api.getSceneElements() as El[], id)!.container.id;
+        return { id: tableId, rows: next.rows, cols: next.cols, cells: next.cells, markdown: toMarkdown(modelOf(api.getSceneElements() as El[], tableId) ?? next) };
       }
 
       case "update_component": {
@@ -1757,8 +1825,12 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     const gone = new Set(replace?.elements.map((e) => e.id) ?? []);
     // The replaced diagram's ids are free again (deleted elements keep their ids, so they are left out entirely).
     const scene = api.getSceneElementsIncludingDeleted().filter((e) => !gone.has(e.id));
+    // Tables (item 20): their nodes are laid out at the table's size, then built as tables.
+    const font = api.getAppState().currentItemFontFamily;
+    spec = sizeTableNodes(spec, font);
     const b = await buildDiagram(scene, api.getAppState(), spec, items, replace ? { diagramId: replace.id } : {});
     b.added = swapComponentNodes(api, b.added, spec);
+    b.added = swapTableNodes(b.added, spec, font);
     // Pins (shared/pin.ts): spec nodes/zones with pinned, and on a rebuild whatever was pinned before;
     // a rebuild keeps those where they were.
     const pinnedIds = new Set([...spec.nodes, ...(spec.zones ?? [])].filter((x) => x.pinned).map((x) => x.id));

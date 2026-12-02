@@ -127,6 +127,10 @@ import { COMPONENT_DRAG_TYPE, STENCIL_DRAG_TYPE, StencilPanel } from "./library/
 import { ComponentEditBar, ComponentNameDialog } from "./ComponentEdit";
 import { createComponent, deleteComponent, detachInstances, dropEdit, instancesOfIds, placeComponent, renameComponent, selectAllInstances, selectedIds as selectedIdList, startEdit, stencilCopy } from "./componentOps";
 import { findComponent } from "../../shared/components";
+import { insertTable, syncTables, tableOp, tableOfElement, tableText, modelOf, type CellTarget } from "./tableOps";
+import { cellAtPoint, pasteTable, tableBorderCursor, tableBorderDown, tableDoubleClick, tableEditKey } from "./tableEdit";
+import { inventoryEntries } from "../../shared/inventory";
+import { extractGraph } from "../../shared/sceneGraph";
 import { applyPanelPinned, loadPanelPinned } from "./panelPin";
 import { attachTextStyleHost, TextStyle } from "./TextStyle";
 import { toggleTextStyle } from "./textStyleOps";
@@ -680,6 +684,7 @@ export function App() {
         syncDimensions(zoneApi, elements, appState);
         deselectHidden(zoneApi, elements, appState);
         syncPlaceholders(zoneApi, elements, appState);
+        syncTables(zoneApi, elements, appState);
         syncRules(zoneApi, elements, appState.cursorButton === "down");
         showTemplateWhileEditing(id, elements, appState);
       }
@@ -810,6 +815,10 @@ export function App() {
     [showToast],
   );
 
+  /** Tables: the cell under the last right-click, and the pointer's last spot on the canvas (paste). */
+  const ctxTableCell = useRef<CellTarget | null>(null);
+  const lastCanvasPointer = useRef<{ x: number; y: number } | null>(null);
+
   // Zones are locked so clicks inside them reach their contents; a click on a zone's title unlocks
   // and selects that zone (web/src/zoneEdit.ts). The click itself is swallowed.
   useEffect(() => {
@@ -818,21 +827,72 @@ export function App() {
     const onPointerDown = (e: PointerEvent) => {
       if (!(e.target instanceof HTMLCanvasElement)) return;
       const api = apis.current.get(activeRef.current);
-      if (!api || !zoneTitleClick(api, e)) return;
+      // Tables (item 20): a press on a column / row border drags it.
+      if (!api || !(zoneTitleClick(api, e) || tableBorderDown(api, e, root))) return;
       e.preventDefault();
       e.stopPropagation();
     };
-    // A hand cursor over a zone title says it can be clicked.
+    // A hand cursor over a zone title says it can be clicked; a resize cursor over a table border.
     const onPointerMove = (e: PointerEvent) => {
       const api = apis.current.get(activeRef.current);
-      const over = !!api && e.target instanceof HTMLCanvasElement && e.buttons === 0 && isOverZoneTitle(api, e);
+      const canvas = e.target instanceof HTMLCanvasElement;
+      if (canvas) lastCanvasPointer.current = { x: e.clientX, y: e.clientY };
+      const over = !!api && canvas && e.buttons === 0 && isOverZoneTitle(api, e);
       root.classList.toggle("md-zone-title-hover", over);
+      const border = api && canvas && !over ? tableBorderCursor(api, e) : "";
+      root.classList.toggle("md-table-col-hover", border === "col");
+      root.classList.toggle("md-table-row-hover", border === "row");
+    };
+    // A double-click on a table cell types into it straight away.
+    const onDblClick = (e: MouseEvent) => {
+      if (!(e.target instanceof HTMLCanvasElement)) return;
+      const api = apis.current.get(activeRef.current);
+      if (!api || !tableDoubleClick(api, e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    // Where the last right-click was, so the context menu's table rows act on that cell.
+    const onContext = (e: MouseEvent) => {
+      const api = apis.current.get(activeRef.current);
+      if (!api || !(e.target instanceof HTMLCanvasElement)) return;
+      const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, api.getAppState());
+      const hit = cellAtPoint(api, x, y);
+      ctxTableCell.current = hit ? { table: hit.parts.container as unknown as El, r: hit.r, c: hit.c } : null;
+    };
+    // Tab / Enter / arrows while a cell is being typed in.
+    const onKey = (e: KeyboardEvent) => {
+      const api = apis.current.get(activeRef.current);
+      if (api && tableEditKey(api, e)) return;
+    };
+    // Pasted TSV / CSV: fill the selected table or make a new one.
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (paletteOpenRef.current) return;
+      const api = apis.current.get(activeRef.current);
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (!api || !text || api.getAppState().editingTextElement) return;
+      const p = lastCanvasPointer.current;
+      const at = p ? viewportCoordsToSceneCoords({ clientX: p.x, clientY: p.y }, api.getAppState()) : undefined;
+      const done = pasteTable(api, text, at);
+      if (!done) return;
+      e.preventDefault();
+      e.stopPropagation();
+      showToast(done.created ? "Pasted as a new table" : "Pasted into the table");
     };
     root.addEventListener("pointerdown", onPointerDown, true);
     root.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
+    root.addEventListener("dblclick", onDblClick, true);
+    root.addEventListener("contextmenu", onContext, true);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("paste", onPaste, true);
     return () => {
       root.removeEventListener("pointerdown", onPointerDown, true);
       root.removeEventListener("pointermove", onPointerMove, true);
+      root.removeEventListener("dblclick", onDblClick, true);
+      root.removeEventListener("contextmenu", onContext, true);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("paste", onPaste, true);
     };
   }, []);
 
@@ -1146,11 +1206,39 @@ export function App() {
               ]
             : [make("md-ctx-compcreate", "Create component…", "", () => void onCommandRef.current({ type: "createComponent" }))],
         )!;
+        // Tables (item 20): row / column ops on the right-clicked cell.
+        const els = api.getSceneElements() as El[];
+        const selTable = selectedIdList(api).map((id) => tableOfElement(els, els.find((e) => e.id === id))).find(Boolean);
+        const tcell = ctxTableCell.current && selTable && ctxTableCell.current.table.id === selTable.id ? ctxTableCell.current : selTable ? { table: selTable, r: null, c: null } : null;
+        const tmodel = tcell ? modelOf(els, tcell.table.id) : null;
+        const top = (op: Parameters<typeof tableOp>[1]) => () => {
+          const r = tableOp(api, op, tcell);
+          showToast(r.message, r.warn);
+        };
+        const copyT = (format: "csv" | "markdown") => () => {
+          const text = tableText(api, format, tcell);
+          if (text) void bridge.copyToClipboard({ text }).then(() => showToast(`Copied the table as ${format === "csv" ? "CSV" : "Markdown"}`));
+        };
+        const tableSub =
+          tcell && tmodel
+            ? ctxSubmenu(menu, "md-ctx-tablesub", "Table", [
+                make("md-ctx-table-rowabove", "Insert row above", "", top("rowAbove")),
+                make("md-ctx-table-rowbelow", "Insert row below", "", top("rowBelow")),
+                make("md-ctx-table-colleft", "Insert column left", "", top("colLeft")),
+                make("md-ctx-table-colright", "Insert column right", "", top("colRight")),
+                "sep",
+                ...(tcell.r !== null ? [make("md-ctx-table-delrow", "Delete row", "", top("deleteRow")), make("md-ctx-table-delcol", "Delete column", "", top("deleteCol"))] : []),
+                make(`md-ctx-table-header${tmodel.header ? " md-ctx-checked" : ""}`, `${tmodel.header ? "✓ " : ""}Header row`, "", top("toggleHeader")),
+                "sep",
+                make("md-ctx-table-csv", "Copy as CSV", "", copyT("csv")),
+                make("md-ctx-table-md", "Copy as Markdown", "", copyT("markdown")),
+              ])
+            : null;
         const stencil = ctxSubmenu(menu, "md-ctx-stencilsub", "Stencil", [
           make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
           make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
         ])!;
-        anchor.before(...traceItems, ...replaceItems, component, stencil, ctxSeparator());
+        anchor.before(...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), component, stencil, ctxSeparator());
       }
       tidySeparators(menu);
     };
@@ -1664,6 +1752,41 @@ export function App() {
           const r = addPlaceholderToLabels(api, cmd.key);
           showToast(r.changed ? `Labels show %${cmd.key}%: ${r.changed} shape${r.changed === 1 ? "" : "s"}` : `No shapes with ${cmd.key} (select shapes to add it anyway)`, !r.changed);
           return;
+        }
+        case "insertTable": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const rows = cmd.rows ?? 3;
+          const cols = cmd.cols ?? 3;
+          insertTable(api, Array.from({ length: rows }, () => Array.from({ length: cols }, () => "")));
+          showToast(`Table inserted (${rows} × ${cols}): double-click a cell to type, Tab moves to the next`);
+          return;
+        }
+        case "tableOp": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const r = tableOp(api, cmd.op);
+          return showToast(r.message, r.warn);
+        }
+        case "copyTable": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const text = tableText(api, cmd.format);
+          if (!text) return showToast("Select a table first", true);
+          await bridge.copyToClipboard({ text });
+          return showToast(`Copied the table as ${cmd.format === "csv" ? "CSV" : "Markdown"}`);
+        }
+        case "inventoryTable": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const entries = inventoryEntries(extractGraph(api.getSceneElements() as never)).filter((e) => !cmd.ids || cmd.ids.includes(e.id));
+          if (!entries.length) return showToast("No nodes to list: label shapes or add properties first", true);
+          const cols = ["name", "kind", "zone", "ip", "hostname", "vlan", "role", "owner", "notes"] as const;
+          const used = cols.filter((c) => c === "name" || entries.some((e) => e[c]));
+          const head = used.map((c) => c[0].toUpperCase() + c.slice(1));
+          insertTable(api, [head, ...entries.map((e) => used.map((c) => e[c]))], { header: true });
+          setInventoryOpen(false);
+          return showToast(`Inventory inserted as a table (${entries.length} row${entries.length === 1 ? "" : "s"})`);
         }
         case "createComponent":
         case "editComponent":
@@ -2732,6 +2855,7 @@ export function App() {
           key={activeId}
           api={activeApi}
           onClose={() => setInventoryOpen(false)}
+          onInsertTable={(ids) => void onCommand({ type: "inventoryTable", ids })}
           onExportCsv={() => {
             setInventoryOpen(false);
             setExportFormat("csv");

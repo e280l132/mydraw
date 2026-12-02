@@ -5,6 +5,7 @@
 // - icon node (container + image + caption) -> one image vertex labelled below the icon
 // - zone (customData.mydrawZone + title) -> container vertex; members become its children
 // - frame -> container vertex labelled above; children inside it
+// - table (customData.mydrawTable) -> shape=table > tableRow > partialRectangle cells
 // - arrow/line -> edge (source/target when bound, waypoints, arrowheads, dashed, elbow/curved)
 // - user customData (keys not starting with "mydraw") and links -> <object> attributes
 // - freedraw, embeds and iframes are skipped (reported in `warnings`)
@@ -16,6 +17,7 @@ import { escapeXml } from "./xml";
 import { shadowKind, shadowOf } from "./shadow";
 import { dashArrayFor, drawioDashPattern, NATIVE_DASH } from "./dash";
 import { drawioDirection, gradientOf } from "./gradient";
+import { modelFromScene, TABLE_KEY, tableParts, type TableEl } from "./table";
 
 export interface DrawioEl extends SceneEl {
   angle?: number;
@@ -388,6 +390,116 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
         mydrawZone: 1,
       }),
     });
+  }
+
+  // Tables (item 20): shape=table > tableRow > partialRectangle cells, the way draw.io's own
+  // table is built; the reader turns them back into tables. Arrows to a cell attach to the table.
+  for (const el of live) {
+    if (consumed.has(el.id) || containers.has(el.id) || !el.customData?.[TABLE_KEY]) continue;
+    const p = tableParts(el as unknown as TableEl, live as unknown as TableEl[]);
+    if (!p) continue;
+    const m = modelFromScene(p) ?? p.model;
+    for (const mem of p.members) if (mem.id !== el.id) {
+      consumed.add(mem.id);
+      cellIdOf.set(mem.id, el.id);
+    }
+    const pid = parentId(el);
+    const first = p.texts.flat().find(Boolean) as DrawioEl | undefined;
+    const size = (first?.fontSize as number | undefined) ?? m.style.fontSize;
+    cells.push({
+      id: el.id,
+      parent: pid,
+      value: "",
+      kind: "vertex",
+      geometry: geom(el, pid),
+      props: props(el),
+      style: styleString({
+        shape: "table",
+        startSize: 0,
+        container: 1,
+        collapsible: 0,
+        childLayout: "tableLayout",
+        fixedRows: 1,
+        rowLines: 1,
+        columnLines: 1,
+        fontSize: size,
+        strokeColor: drawioColor(el.strokeColor),
+        fillColor: "none",
+        html: 1,
+        mydrawTable: 1,
+        mydrawHeader: m.header ? 1 : 0,
+      }),
+    });
+    let y = 0;
+    for (let r = 0; r < m.rows; r++) {
+      const rowCells = p.cells[r];
+      const h = (rowCells[0]?.height as number | undefined) ?? 36;
+      const rowId = `${el.id}-row${r}`;
+      cells.push({
+        id: rowId,
+        parent: el.id,
+        value: "",
+        kind: "vertex",
+        geometry: `<mxGeometry y="${r2(y)}" width="${r2(el.width)}" height="${r2(h)}" as="geometry"/>`,
+        props: {},
+        style: styleString({
+          shape: "tableRow",
+          horizontal: 0,
+          startSize: 0,
+          swimlaneHead: 0,
+          swimlaneBody: 0,
+          strokeColor: "inherit",
+          top: 0,
+          left: 0,
+          bottom: 0,
+          right: 0,
+          collapsible: 0,
+          dropTarget: 0,
+          fillColor: "none",
+          points: "[[0,0.5],[1,0.5]]",
+          portConstraint: "eastwest",
+          fontSize: size,
+          html: 1,
+        }),
+      });
+      let x = 0;
+      for (let c = 0; c < m.cols; c++) {
+        const cell = rowCells[c] as DrawioEl | undefined;
+        const text = p.texts[r][c] as DrawioEl | undefined;
+        const w = m.colWidths[c];
+        cells.push({
+          id: cell?.id ?? `${el.id}-r${r}c${c}`,
+          parent: rowId,
+          value: htmlLabel(m.cells[r][c]),
+          kind: "vertex",
+          geometry: `<mxGeometry x="${r2(x)}" width="${r2(w)}" height="${r2(h)}" as="geometry"><mxRectangle width="${r2(w)}" height="${r2(h)}" as="alternateBounds"/></mxGeometry>`,
+          props: {},
+          attrs: 'connectable="0"',
+          style: styleString({
+            shape: "partialRectangle",
+            html: 1,
+            whiteSpace: "wrap",
+            connectable: 0,
+            strokeColor: "inherit",
+            overflow: "hidden",
+            fillColor: drawioColor(cell?.backgroundColor) ?? "none",
+            top: 0,
+            left: 0,
+            bottom: 0,
+            right: 0,
+            pointerEvents: 1,
+            align: text?.textAlign ?? m.align?.[c] ?? "left",
+            verticalAlign: "middle",
+            spacingLeft: 4,
+            spacingRight: 4,
+            ...fontOf(text),
+          }),
+        });
+        x += w;
+      }
+      y += h;
+    }
+    consumed.add(el.id);
   }
 
   const edges: DrawioEl[] = [];

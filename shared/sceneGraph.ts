@@ -113,7 +113,8 @@ function byPosition<T extends SceneEl>(a: T, b: T): number {
 }
 
 export function extractGraph(elements: readonly SceneEl[], opts: GraphOptions = {}): SceneGraph {
-  const live = elements.filter((e) => !e.isDeleted && !e.customData?.mydrawLegend);
+  // Tables (item 20) are not nodes: their cells would otherwise read as labelled shapes.
+  const live = elements.filter((e) => !e.isDeleted && !e.customData?.mydrawLegend && !e.customData?.mydrawCellOf && !e.customData?.mydrawTable);
   const map = new Map(live.map((e) => [e.id, e]));
   const labelOf = (el: SceneEl): string => {
     const ref = el.boundElements?.find((b) => b.type === "text");

@@ -894,6 +894,7 @@ function ShapeIcon({ shape }: { shape: QuickShape }) {
       {shape === "cloud" && <path d="M7 15h11a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.4-1.3A4.7 4.7 0 0 0 7 15z" {...common} />}
       {shape === "document" && <path d="M3 2.5h18v11.5c-3 -2.5-6 2.5-9 1s-6-2.5-9 0z" {...common} />}
       {shape === "hexagon" && <path d="M6 2.5h12l4 6.5-4 6.5H6L2 9z" {...common} />}
+      {shape === "table" && <path d="M2 2.5h20v13H2zM2 7h20M2 11.3h20M8.7 2.5v13M15.3 2.5v13" {...common} />}
     </svg>
   );
 }

@@ -188,15 +188,18 @@ export function lintScene(elements: readonly LintEl[], opts: LintOptions = {}): 
   const isStep = (e: LintEl) => !!e.customData?.mydrawStep || !!e.customData?.mydrawSteps;
   const isZone = (e: LintEl) => !!e.customData?.mydrawZone;
   const isIcon = (e: LintEl) => e.customData?.mydrawNode === "icon";
+  /** Tables (item 20) count as one node box; their cells are not nodes. */
+  const isTable = (e: LintEl) => !!e.customData?.mydrawTable;
+  const isCell = (e: LintEl) => !!e.customData?.mydrawCellOf;
   const stencilName = (e: LintEl) => (e.customData?.mydrawStencil as { name?: string } | undefined)?.name;
 
   // Nodes as the exporters see them: icon nodes + shapes with a label or user data.
   const graph = extractGraph(live);
   const graphNodes = new Map(graph.nodes.map((n) => [n.id, n]));
-  const nodes = graph.nodes.map((n) => map.get(n.id)!).filter(Boolean);
+  const nodes = [...graph.nodes.map((n) => map.get(n.id)!).filter(Boolean), ...live.filter(isTable)];
 
   // Node-like elements: shapes and icon nodes that are not zones or legend (also unlabeled ones).
-  const nodeLike = live.filter((e) => (isIcon(e) || SHAPES.has(e.type)) && !isZone(e) && !isLegend(e) && !isStep(e));
+  const nodeLike = live.filter((e) => (isIcon(e) || SHAPES.has(e.type)) && !isZone(e) && !isLegend(e) && !isStep(e) && !isCell(e));
 
   // Free text labels a shape when its centre is inside the shape (hand-drawn diagrams do that).
   const freeTexts = live.filter((e) => e.type === "text" && !e.containerId && !e.customData?.mydrawZoneTitle && !isLegend(e) && !isStep(e) && (e.text ?? "").trim());
@@ -215,6 +218,7 @@ export function lintScene(elements: readonly LintEl[], opts: LintOptions = {}): 
     const l = labelOf(el);
     if (l) return l;
     if (isIcon(el)) return stencilName(el) ?? "icon";
+    if (isTable(el)) return "table";
     return el.type;
   };
 
@@ -293,7 +297,7 @@ export function lintScene(elements: readonly LintEl[], opts: LintOptions = {}): 
   // 3. unlabeled-node
   if (on("unlabeled-node")) {
     for (const el of nodeLike) {
-      if (labelOf(el)) continue;
+      if (labelOf(el) || isTable(el)) continue;
       if (isIcon(el)) push("unlabeled-node", el, "Icon has no caption");
       else if (!hasFreeLabel(el)) push("unlabeled-node", el, "Shape has no label");
     }
@@ -324,6 +328,14 @@ export function lintScene(elements: readonly LintEl[], opts: LintOptions = {}): 
     for (const el of live) {
       const k = canonical(el.customData?.mydrawIconColor as string | undefined);
       if (k) allowed.add(k);
+    }
+    // A table's own style colours (header fill, stripe, border, cell fill).
+    for (const el of live.filter(isTable)) {
+      const st = (el.customData?.mydrawTable as { style?: Record<string, unknown> } | undefined)?.style ?? {};
+      for (const v of Object.values(st)) {
+        const k = typeof v === "string" ? canonical(v) : null;
+        if (k) allowed.add(k);
+      }
     }
     for (const el of live) {
       if (COLOR_SKIP.has(el.type) || isLegend(el)) continue;

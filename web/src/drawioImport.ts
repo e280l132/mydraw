@@ -13,6 +13,8 @@ import type { FileId } from "@excalidraw/excalidraw/element/types";
 import { readDrawio, type ImportEdge, type ImportPage, type ImportShape } from "../../shared/drawioReader";
 import type { MydrawBridge } from "../../shared/types";
 import { makeIconNode, makeZone } from "./agent/diagram";
+import { buildTable } from "./tableOps";
+import { CELL_KEY, tableFromCells } from "../../shared/table";
 import { boundsOf, buildElements, measureText, type El } from "./agent/sceneOps";
 import { trueColorFile } from "./library/trueColor";
 
@@ -151,6 +153,23 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
     const ddx = s.x - img.x;
     const ddy = s.y + dy - img.y;
     for (const e of node) out.push({ ...e, x: e.x + ddx, y: e.y + ddy, ...(e === node[0] && keepLink(s.link, warnings) ? { link: keepLink(s.link, warnings) } : {}) } as El);
+    bindable.add(s.id);
+  }
+
+  // Tables (item 20): shape=table cells -> a mydraw table (container id = the table's).
+  for (const s of page.shapes.filter((x) => x.kind === "table" && x.table)) {
+    const t = s.table!;
+    const model = tableFromCells(t.cells, { header: t.header, colWidths: t.colWidths, style: { ...(s.stroke && s.stroke !== "transparent" ? { border: s.stroke } : {}), ...(s.fontSize ? { fontSize: s.fontSize } : {}) } });
+    model.rowHeights = t.rowHeights.map((h) => h);
+    const zone = zoneOf(s);
+    const built = buildTable(model, null, { at: { x: s.x, y: s.y + dy }, id: ids(s.id), fontFamily: font, data: data(s, zone) });
+    const frameId = s.frame ? ids(s.frame) : null;
+    for (const e of [...built.changed, ...built.added]) {
+      const ref = e.customData?.[CELL_KEY] as { r: number; c: number } | undefined;
+      let el = frameId ? ({ ...e, frameId } as El) : e;
+      if (ref && t.fills[ref.r]?.[ref.c]) el = { ...el, backgroundColor: t.fills[ref.r][ref.c] } as El;
+      out.push(el);
+    }
     bindable.add(s.id);
   }
 

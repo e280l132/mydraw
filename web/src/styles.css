@@ -6177,3 +6177,27 @@ input.md-is-range {
   font-size: 0.78rem;
   color: var(--color-gray-60, #666);
 }
+
+/* Tables (item 20): column / row border drag (web/src/tableEdit.ts). */
+.md-table-col-hover canvas,
+.md-table-resizing-col canvas {
+  cursor: col-resize !important;
+}
+.md-table-row-hover canvas,
+.md-table-resizing-row canvas {
+  cursor: row-resize !important;
+}
+.md-table-guide {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: var(--color-primary, #6965db);
+}
+.md-table-guide-col {
+  width: 2px;
+  margin-left: -1px;
+}
+.md-table-guide-row {
+  height: 2px;
+  margin-top: -1px;
+}

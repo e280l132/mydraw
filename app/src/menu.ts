@@ -200,6 +200,8 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Detach Instance", click: cmd({ type: "detachInstance" }) },
         { label: "Select All Instances", click: cmd({ type: "selectInstances" }) },
         { type: "separator" },
+        { label: "Insert Table", click: cmd({ type: "insertTable" }) },
+        { type: "separator" },
         { label: "Drawing Scale…", click: cmd({ type: "drawingScale" }) },
         { label: "Dimension Line", click: cmd({ type: "dimensionLine" }) },
         { label: "Measure Selected Lines", click: cmd({ type: "measureLines" }) },

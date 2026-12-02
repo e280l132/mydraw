@@ -61,7 +61,8 @@ export function qualityInputOf(elements: readonly QEl[]): QualityInput & { arrow
   const nodes = new Map<string, QNode>();
   const zones = new Map<string, QZone>();
   for (const e of live) {
-    if (isLegend(e)) continue;
+    // Table cells (item 20) are not nodes: the table's container is the one node box.
+    if (isLegend(e) || e.customData?.mydrawCellOf) continue;
     if (isZone(e)) {
       const title = live.find((t) => t.type === "text" && t.customData?.mydrawZoneTitle === e.id);
       const parent = e.customData?.mydrawZoneId as string | undefined;

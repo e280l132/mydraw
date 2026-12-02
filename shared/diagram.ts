@@ -37,6 +37,13 @@ export type NodeShape = "rectangle" | "ellipse" | "diamond" | SvgShape;
 /** Excalidraw's solid / dashed / dotted plus the extra dash styles (shared/dash.ts). */
 export type LineStyle = StrokeStyleName;
 
+export interface DiagramTable {
+  rows: string[][];
+  header?: boolean;
+  columnWidths?: number[];
+  style?: Record<string, unknown>;
+}
+
 export interface DiagramNode {
   id: string;
   label?: string;
@@ -45,6 +52,8 @@ export interface DiagramNode {
   icon?: string;
   /** A component of the drawing (name or id, item 19): the node becomes a linked instance of it, `label` its label, `data` its properties. */
   component?: string;
+  /** A table (item 20): the node becomes a table of these rows (build_diagram `tables` make such nodes). */
+  table?: DiagramTable;
   /** Recolor an SVG icon (hex). */
   iconColor?: string;
   /** Hand-drawn icon / drawn shape (null = original). Default: hand-drawn with look "sketch". */
@@ -351,6 +360,21 @@ function originOf(raw: unknown): InfraOrigin | null {
   return out;
 }
 
+function tableIn(v: unknown, id: string): DiagramTable | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error(`node ${id} table must be an object`);
+  const t = v as Record<string, unknown>;
+  if (!Array.isArray(t.rows) || !t.rows.length || !t.rows.every(Array.isArray)) throw new Error(`table ${id}: rows must be a non-empty array of rows (arrays of cell texts)`);
+  const rows = (t.rows as unknown[][]).map((r) => r.map((c) => (c === null || c === undefined ? "" : String(c))));
+  const widths = Array.isArray(t.columnWidths) ? t.columnWidths.filter((w): w is number => typeof w === "number" && Number.isFinite(w) && w > 0) : undefined;
+  return {
+    rows,
+    ...(typeof t.header === "boolean" ? { header: t.header } : {}),
+    ...(widths?.length ? { columnWidths: widths } : {}),
+    ...(t.style && typeof t.style === "object" && !Array.isArray(t.style) ? { style: t.style as Record<string, unknown> } : {}),
+  };
+}
+
 export function normalizeSpec(raw: unknown): DiagramSpec {
   if (!raw || typeof raw !== "object") throw new Error("diagram must be an object with nodes");
   const r = raw as Loose;
@@ -376,7 +400,12 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       pinned: flag(z.pinned, `zone ${id} pinned`),
     };
   });
-  const nodes: DiagramNode[] = arr(r.nodes, "nodes").map((n, i) => {
+  // Tables (item 20) are nodes laid out as boxes of their size, then built as tables.
+  const tableNodes = arr(r.tables, "tables").map((t) => {
+    const { rows, header, columnWidths, style, ...rest } = t;
+    return { ...rest, table: { rows, header, columnWidths, style } } as Loose;
+  });
+  const nodes: DiagramNode[] = [...arr(r.nodes, "nodes"), ...tableNodes].map((n, i) => {
     const id = str(n.id, `nodes[${i}].id`, true)!;
     claim(id, "nodes");
     const data = n.data && typeof n.data === "object" && !Array.isArray(n.data) ? (n.data as Loose) : undefined;
@@ -386,6 +415,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       shape: oneOf(n.shape, SHAPES, `node ${id} shape`),
       icon: str(n.icon ?? n.stencil, `node ${id} icon`),
       component: str(n.component, `node ${id} component`),
+      table: tableIn(n.table, id),
       iconColor: color(n.iconColor, `node ${id} iconColor`),
       iconStyle: iconStyleOf(n.iconStyle, id),
       zone: str(n.zone, `node ${id} zone`),
