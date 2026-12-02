@@ -5855,23 +5855,29 @@ input.md-is-range {
   margin: 0.45rem 0 0;
 }
 
-/* Flow animation section (web/src/FlowSection.tsx): two dropdowns, stacked so neither is cut off in the narrow panel. */
+/* Flow animation section (web/src/FlowSection.tsx): style + speed dropdowns on one line (short labels so they fit the narrow panel). */
 .md-flow-row {
   width: 100%;
   display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+  flex-wrap: nowrap;
+  gap: 0.3rem;
 }
 .md-flow-row select {
-  width: 100%;
   min-width: 0;
   height: 2rem;
-  padding: 0 0.3rem;
-  font-size: 0.78rem;
+  padding: 0 0.15rem;
+  font-size: 0.74rem;
   color: inherit;
   background: var(--button-gray-1, var(--color-surface-low, #f1f0ff));
   border: 1px solid var(--default-border-color, #e0e0e0);
   border-radius: 6px;
+  text-overflow: ellipsis;
+}
+.md-flow-row .md-flow-style {
+  flex: 1 1 0;
+}
+.md-flow-row .md-flow-speed {
+  flex: 0 0 4.1rem;
 }
 .md-present-slide {
   width: 100vw;

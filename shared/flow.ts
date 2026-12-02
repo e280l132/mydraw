@@ -28,8 +28,8 @@ export const FLOW_CLASS = "md-flow";
 export const FLOW_SPEEDS: readonly FlowSpeed[] = ["slow", "normal", "fast"];
 export const FLOW_STYLES: readonly FlowStyle[] = ["dashes", "reverse", "both", "packets", "pulse", "comet", "breathe", "draw"];
 export const FLOW_STYLE_LABEL: Record<FlowStyle, string> = {
-  dashes: "Marching dashes",
-  reverse: "Reverse dashes",
+  dashes: "Dashes",
+  reverse: "Reverse",
   both: "Both ways",
   packets: "Packets",
   pulse: "Pulse",

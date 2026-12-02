@@ -12,7 +12,7 @@ interface Props {
   onToast(msg: string, isError?: boolean): void;
 }
 
-const SPEED_LABEL: Record<FlowSpeed, string> = { slow: "Slow", normal: "Normal", fast: "Fast" };
+const SPEED_LABEL: Record<FlowSpeed, string> = { slow: "Slow", normal: "Med", fast: "Fast" };
 
 export function FlowSection({ api, tick }: Props) {
   if (!api) return null;
