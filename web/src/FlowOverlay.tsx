@@ -4,10 +4,10 @@
 // in flowRender.ts while an overlay exists, so the arrow is never seen twice. Same scroll and zoom as the
 // drawing (DrawingView's `gridView`). The loop runs only while there are flow arrows, the tab is shown,
 // the window is visible and the user does not prefer reduced motion (then the arrows stand still).
-// The overlay draws the line and the common arrowheads cleanly (no sketch wobble): what the static
-// canvas draws for the same arrow in "architect" roughness 0 is a close match; exports are exact.
+// The overlay draws the line and the common arrowheads cleanly (no sketch wobble); exports are exact.
+// Every flow style (shared/flow.ts) is drawn here from the arrow flattened to a polyline.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { dashOffsetAt, flowDashArray, flowOf, flowPeriod } from "../../shared/flow";
+import { breatheAlpha, dashOffsetAt, drawProgress, flattenPath, flowDashArray, flowOf, flowPeriod, measure, offsetPath, packetsAt, pointAt, slicePath, slicesAt, stillTime } from "../../shared/flow";
 import { THEME_FILTER } from "./darkImages";
 import { flowOverlayMounted } from "./flowRender";
 import type { GridViewRef } from "./GridOverlay";
@@ -43,18 +43,6 @@ interface Props {
 }
 
 type Pt = readonly [number, number];
-
-/** Catmull-Rom through the points as cubic segments (how Excalidraw's curved arrows bend). */
-function curveThrough(ctx: CanvasRenderingContext2D, pts: readonly Pt[]) {
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
-  }
-}
 
 const HEAD_SIZE: Record<string, number> = { arrow: 25, bar: 15, dot: 15, circle: 15, circle_outline: 15, triangle: 15, triangle_outline: 15, diamond: 12, diamond_outline: 12 };
 
@@ -153,26 +141,80 @@ export function FlowOverlay({ arrows, viewRef, dark, active, registerRedraw }: P
       for (const a of list) {
         const flow = flowOf(a);
         if (!flow) continue;
-        const pts = a.points.map((p) => [a.x + p[0], a.y + p[1]] as Pt);
-        ctx.save();
-        ctx.globalAlpha = (a.opacity ?? 100) / 100;
-        ctx.strokeStyle = a.strokeColor;
-        ctx.fillStyle = a.strokeColor;
-        ctx.lineWidth = a.strokeWidth;
-        const offset = still ? 0 : dashOffsetAt(flow.speed, now, flowPeriod(a));
-        first ??= offset;
-        ctx.setLineDash(flowDashArray(a));
-        ctx.lineDashOffset = offset;
-        ctx.beginPath();
-        if (a.roundness && !a.elbowed && pts.length > 2) curveThrough(ctx, pts);
-        else {
+        const raw = a.points.map((p) => [a.x + p[0], a.y + p[1]] as Pt);
+        const poly = flattenPath(raw, !!a.roundness && !a.elbowed);
+        const m = measure(poly);
+        const t = still ? stillTime(flow.style, flow.speed, m.length) : now;
+        const w = a.strokeWidth;
+        const line = (pts: readonly Pt[], width = w, alpha = 1, dash: number[] = [], offset = 0) => {
+          if (pts.length < 2) return;
+          ctx.save();
+          ctx.globalAlpha = ((a.opacity ?? 100) / 100) * alpha;
+          ctx.lineWidth = width;
+          ctx.setLineDash(dash);
+          ctx.lineDashOffset = offset;
+          ctx.beginPath();
           ctx.moveTo(pts[0][0], pts[0][1]);
           for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+          ctx.stroke();
+          ctx.restore();
+        };
+        const heads = (alpha = 1) => {
+          ctx.save();
+          ctx.globalAlpha = ((a.opacity ?? 100) / 100) * alpha;
+          const n = raw.length;
+          if (a.endArrowhead) drawHead(ctx, a.endArrowhead, raw[n - 1], raw[n - 2], w);
+          if (a.startArrowhead) drawHead(ctx, a.startArrowhead, raw[0], raw[1], w);
+          ctx.restore();
+        };
+        ctx.save();
+        ctx.strokeStyle = a.strokeColor;
+        ctx.fillStyle = a.strokeColor;
+        const ownDash = a.strokeStyle === "dashed" || a.strokeStyle === "dotted" || !!a.customData?.mydrawDash ? flowDashArray(a) : [];
+        let offset = 0;
+        let headAlpha = 1;
+        if (flow.style === "dashes" || flow.style === "reverse") {
+          offset = dashOffsetAt(flow.speed, t, flowPeriod(a)) * (flow.style === "reverse" ? -1 : 1);
+          line(poly, w, 1, flowDashArray(a), offset);
+        } else if (flow.style === "both") {
+          const dash = flowDashArray(a);
+          const period = flowPeriod(a);
+          const lane = w * 0.7;
+          offset = dashOffsetAt(flow.speed, t, period);
+          line(offsetPath(poly, w * 0.9), lane, 1, dash, offset);
+          line(offsetPath(poly, -w * 0.9), lane, 1, dash, -offset);
+        } else if (flow.style === "packets") {
+          line(poly, w, 0.45, ownDash);
+          const r = Math.max(2.5, w * 1.4);
+          for (const d of packetsAt(flow.speed, t, m.length)) {
+            const at = pointAt(m, d);
+            ctx.save();
+            ctx.globalAlpha = (a.opacity ?? 100) / 100;
+            ctx.beginPath();
+            ctx.arc(at[0], at[1], r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            offset = d;
+          }
+        } else if (flow.style === "pulse" || flow.style === "comet") {
+          line(poly, w, 0.45, ownDash);
+          for (const sl of slicesAt(flow.style, flow.speed, t, m.length)) {
+            line(slicePath(m, sl.from, sl.to), w * sl.width, sl.alpha);
+            offset = sl.to;
+          }
+        } else if (flow.style === "breathe") {
+          const f = breatheAlpha(flow.speed, t);
+          offset = f;
+          line(poly, w, f, ownDash);
+          headAlpha = f;
+        } else {
+          const p = drawProgress(flow.speed, t, m.length);
+          offset = p;
+          line(slicePath(m, 0, m.length * p), w, 1, ownDash);
+          headAlpha = p >= 0.999 ? 1 : 0;
         }
-        ctx.stroke();
-        const n = pts.length;
-        if (a.endArrowhead) drawHead(ctx, a.endArrowhead, pts[n - 1], pts[n - 2], a.strokeWidth);
-        if (a.startArrowhead) drawHead(ctx, a.startArrowhead, pts[0], pts[1], a.strokeWidth);
+        first ??= offset;
+        heads(headAlpha);
         ctx.restore();
       }
       c.dataset.flowOffset = String(Math.round((first ?? 0) * 100) / 100);

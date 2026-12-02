@@ -4962,16 +4962,47 @@ await waitFor(async () => (await fwOffset()) !== fwS1, "the animation resumes");
 // The flow arrow is still exported as a still dashed arrow in PNG (not hidden by the overlay).
 await call("export", { path: path.join(work, "flow.png") });
 assert.ok(fs.statSync(path.join(work, "flow.png")).size > 500, "PNG export draws it");
-// Panel: Flow toggle + speed, one undo step each.
+// Panel: style + speed dropdowns, one undo step each.
 await call("select", { ids: [fwArrow.id] });
-await waitFor(async () => (await page.locator('.md-flow-section[data-flow="fast"]').count()) === 1, "the Flow row shows the arrow's speed");
-await page.locator('.md-flow-speed[data-speed="slow"]').click();
-await waitFor(async () => (await fwEl(fwArrow.id)).flow === "slow", "the speed buttons set the speed");
-await page.locator("button.md-flow").click();
-await waitFor(async () => (await fwEl(fwArrow.id)).flow === undefined, "the Flow toggle turns it off");
+await waitFor(async () => (await page.locator('.md-flow-section[data-flow="dashes"][data-speed="fast"]').count()) === 1, "the Flow row shows the arrow's style and speed");
+await page.locator(".md-flow-speed").selectOption("slow");
+await waitFor(async () => (await fwEl(fwArrow.id)).flow === "slow", "the speed dropdown sets the speed");
+await page.locator(".md-flow-style").selectOption("off");
+await waitFor(async () => (await fwEl(fwArrow.id)).flow === undefined, "Off in the style dropdown stops it");
 await waitFor(async () => (await page.locator(fwCanvas).getAttribute("data-flow-count")) === "0", "no flow arrows left on the overlay");
 await call("undo", {});
 await waitFor(async () => (await fwEl(fwArrow.id)).flow === "slow", "one undo step");
+// Every style: set from the dropdown, drawn by the overlay, and animated in the SVG export.
+const fwMarks = {
+  dashes: /class="md-flow"/,
+  reverse: /class="md-flow"[^>]*style="--md-flow-d:\d/,
+  both: /display:none/,
+  packets: /<animateMotion/,
+  pulse: /class="md-flow-run"/,
+  comet: /class="md-flow-run"/,
+  breathe: /class="md-flow-breathe"/,
+  draw: /class="md-flow-draw"/,
+};
+for (const [style, mark] of Object.entries(fwMarks)) {
+  await page.locator(".md-flow-style").selectOption(style);
+  await waitFor(async () => JSON.stringify((await fwEl(fwArrow.id)).flow).includes(style) || (style === "dashes" && (await fwEl(fwArrow.id)).flow === "slow"), `the dropdown picks ${style}`);
+  await page.waitForTimeout(120);
+  const f = path.join(work, `flow-${style}.svg`);
+  await call("export", { path: f, padding: 0 });
+  const text = fs.readFileSync(f, "utf8");
+  assert.match(text, mark, `the SVG export animates the ${style} style`);
+  if (style !== "packets") assert.ok(text.includes("@keyframes md-flow"), `and carries the keyframes (${style}; packets use SMIL, no CSS)`);
+  assert.equal(await page.locator(fwCanvas).getAttribute("data-flow-count"), "1", `the overlay draws the ${style} style`);
+  if (style !== "dashes" && style !== "draw") {
+    const o1 = await fwOffset();
+    await page.waitForTimeout(250);
+    const o2 = await fwOffset();
+    assert.notEqual(o1, o2, `the ${style} style moves between frames (${o1} -> ${o2})`);
+  }
+}
+assert.equal((await fwEl(fwArrow.id)).strokeStyle, "dashed", "the dash styles kept the dash");
+await page.locator(".md-flow-style").selectOption("dashes");
+await waitFor(async () => (await fwEl(fwArrow.id)).flow === "slow", "back to marching dashes");
 // Palette entry toggles the selected arrows.
 await page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) .excalidraw')?.focus());
 await page.keyboard.press(`${MOD}+Shift+P`);
@@ -4981,9 +5012,12 @@ await waitFor(async () => (await fwEl(fwArrow.id)).flow === undefined, "the pale
 // MCP: update_elements, add_elements and build_diagram edges / kinds.
 await call("update_elements", { updates: [{ id: fwArrow.id, flow: true }] });
 assert.equal((await fwEl(fwArrow.id)).flow, "normal", "flow: true = normal speed");
+await call("update_elements", { updates: [{ id: fwArrow.id, flow: { style: "comet", speed: "fast" } }] });
+assert.deepEqual((await fwEl(fwArrow.id)).flow, { style: "comet", speed: "fast" }, "get_scene shows style and speed for the other styles");
 await call("update_elements", { updates: [{ id: fwArrow.id, flow: "none" }] });
 assert.equal((await fwEl(fwArrow.id)).flow, undefined, "flow none removes it");
-await call("add_elements", { elements: [{ type: "arrow", id: "fwX", x: 300, y: 700, points: [[0, 0], [300, 0]], flow: "slow" }] });
+await call("add_elements", { elements: [{ type: "arrow", id: "fwX", x: 300, y: 700, points: [[0, 0], [300, 0]], flow: "slow" }, { type: "arrow", id: "fwP", x: 300, y: 760, points: [[0, 0], [300, 0]], flow: "packets" }] });
+assert.notEqual((await fwEl("fwP")).strokeStyle, "dashed", "a packets arrow keeps its solid line");
 assert.equal((await fwEl("fwX")).flow, "slow", "add_elements takes flow");
 assert.equal((await fwEl("fwX")).strokeStyle, "dashed", "and dashes a solid arrow");
 await assert.rejects(call("update_elements", { updates: [{ id: "fwA", flow: true }] }), /flow applies to arrows/, "flow on a shape is refused");

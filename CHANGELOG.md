@@ -6,7 +6,7 @@ under "What's new" when it offers the update.
 
 ## 0.6
 
-- Flow animation: select arrows and press Flow in the style panel (Slow / Normal / Fast; also "Animate arrows (flow)" in the command palette) and the dashes march toward the arrowhead. It runs on screen (paused while the window is hidden, still with reduced motion), in presentation mode and in SVG / HTML exports; PNG, PDF and PowerPoint show a still dashed arrow. Claude can set it with `flow` on arrows and arrow kinds; draw.io files keep it as `flowAnimation=1`.
+- Flow animation: select arrows and pick a style in the new Flow animation dropdown of the style panel, then a speed (Slow / Normal / Fast; also "Animate arrows (flow)" and "Flow style: …" in the command palette). Styles: marching dashes, reverse dashes, both ways, packets, pulse, comet, breathe and draw on. It runs on screen (paused while the window is hidden, still with reduced motion), in presentation mode and in SVG / HTML exports; PNG, PDF and PowerPoint show a still arrow. Claude can set it with `flow` on arrows and arrow kinds; draw.io files keep it as `flowAnimation=1`.
 - Presentation mode shows slides as SVG instead of PNG images, so they stay sharp at any window size and can animate.
 
 ## 0.5.1

@@ -24,7 +24,7 @@ import { ARRANGE_ACTIONS, runArrange } from "./arrange";
 import { applyShadow, shadowTargets, type ShadowChange } from "./shadowOps";
 import { applyJump, jumpTargets } from "./jumpOps";
 import { applyFlow, flowTargets } from "./flowOps";
-import { FLOW_SPEEDS } from "../../shared/flow";
+import { FLOW_SPEEDS, FLOW_STYLES, FLOW_STYLE_LABEL, resolveFlowInput } from "../../shared/flow";
 import { JUMP_SIZE_DEFAULT } from "../../shared/lineJumps";
 import { ICON_STYLE_PRESET_IDS, ICON_STYLE_PRESETS, ICON_STYLE_SETTINGS, lookOfSetting, newSketchSeed, presetSketch, type CaptionFontMode, type IconSketch, type IconStylePreset } from "../../shared/iconSketch";
 import { iconSketchOf, isSketchableIcon, restyleIcons, type IconPatchFor } from "./library/iconColor";
@@ -265,17 +265,28 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
         if (!els.length) return c.toast("Select the arrows to animate first.");
         // On when any arrow is still: a second run stops them all.
         const anyOff = els.some((e) => !(e.customData as Record<string, unknown> | undefined)?.mydrawFlow);
-        applyFlow(api, (cur) => (anyOff ? (cur ?? { speed: "normal" }) : null));
+        applyFlow(api, (cur) => (anyOff ? (cur ?? resolveFlowInput(true)) : null));
       },
       { keywords: "flow animate animation marching ants dashes move arrows data traffic" },
     );
+    for (const style of FLOW_STYLES) {
+      add(
+        "Flow animation",
+        `Flow style: ${FLOW_STYLE_LABEL[style]}`,
+        () => {
+          if (!flowTargets(api).length) return c.toast("Select the arrows to animate first.");
+          applyFlow(api, (cur) => resolveFlowInput({ style }, cur));
+        },
+        { keywords: `flow animate animation arrows style ${style} marching dashes packets pulse comet breathe draw reverse both` },
+      );
+    }
     for (const speed of FLOW_SPEEDS) {
       add(
         "Flow animation",
         `Flow speed: ${speed}`,
         () => {
           if (!flowTargets(api).length) return c.toast("Select the arrows to animate first.");
-          applyFlow(api, () => ({ speed }));
+          applyFlow(api, (cur) => resolveFlowInput({ speed }, cur));
         },
         { keywords: "flow animate animation arrows speed" },
       );

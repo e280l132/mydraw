@@ -5855,31 +5855,27 @@ input.md-is-range {
   margin: 0.45rem 0 0;
 }
 
-/* Flow animation section (web/src/FlowSection.tsx). */
+/* Flow animation section (web/src/FlowSection.tsx): two dropdowns on one line. */
 .md-flow-row {
   width: 100%;
   display: flex;
-  flex-wrap: nowrap;
-  gap: 0.25rem;
+  gap: 0.35rem;
 }
-.excalidraw .buttonList button.md-flow-speed {
-  flex: 1 1 0;
+.md-flow-row select {
   min-width: 0;
-  padding: 0;
-  letter-spacing: -0.05em;
-  font-weight: 700;
-}
-.excalidraw .buttonList button.md-flow-row-btn,
-.excalidraw .buttonList button.md-flow,
-.excalidraw .buttonList button.md-flow-speed {
-  width: auto;
-  padding: 0 0.55rem;
+  height: 2rem;
+  padding: 0 0.3rem;
   font-size: 0.78rem;
+  color: inherit;
+  background: var(--button-gray-1, var(--color-surface-low, #f1f0ff));
+  border: 1px solid var(--default-border-color, #e0e0e0);
+  border-radius: 6px;
 }
-.excalidraw .buttonList button.md-flow.on,
-.excalidraw .buttonList button.md-flow-speed.on {
-  background-color: var(--button-selected-bg, var(--color-surface-primary-container));
-  border-color: var(--button-selected-border, var(--color-surface-primary-container));
+.md-flow-row .md-flow-style {
+  flex: 3 1 0;
+}
+.md-flow-row .md-flow-speed {
+  flex: 2 1 0;
 }
 .md-present-slide {
   width: 100vw;

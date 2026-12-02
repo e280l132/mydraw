@@ -1,8 +1,8 @@
-// Flow animation section of the style panel (plan-upgrades item 27): a toggle (.md-flow) that makes the
-// selected arrows' dashes march toward the arrowhead, and a speed control (slow / normal / fast). Shown
-// only while arrows are selected. One undo step per change. Model: shared/flow.ts.
+// Flow animation section of the style panel (plan-upgrades item 27): a style dropdown (Off, marching
+// dashes, reverse, both ways, packets, pulse, comet, breathe, draw on) and a speed dropdown, in one row.
+// Shown only while arrows are selected. One undo step per change. Model: shared/flow.ts.
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { FLOW_SPEEDS, type Flow, type FlowSpeed } from "../../shared/flow";
+import { FLOW_SPEEDS, FLOW_STYLES, FLOW_STYLE_LABEL, resolveFlowInput, type FlowSpeed, type FlowStyle } from "../../shared/flow";
 import { applyFlow, commonFlow, flowTargets } from "./flowOps";
 
 interface Props {
@@ -13,8 +13,6 @@ interface Props {
 }
 
 const SPEED_LABEL: Record<FlowSpeed, string> = { slow: "Slow", normal: "Normal", fast: "Fast" };
-/** One chevron per speed step: keeps the row on one line. */
-const SPEED_MARK: Record<FlowSpeed, string> = { slow: "›", normal: "››", fast: "›››" };
 
 export function FlowSection({ api, tick }: Props) {
   if (!api) return null;
@@ -22,41 +20,51 @@ export function FlowSection({ api, tick }: Props) {
   const targets = flowTargets(api);
   if (!targets.length) return null;
   const current = commonFlow(targets);
-  const on = current !== null && current !== "mixed";
-  const speed: FlowSpeed | null = on ? current.speed : null;
-  const set = (change: (cur: Flow | null) => Flow | null) => {
-    applyFlow(api, change);
-  };
+  const mixed = current === "mixed";
+  const flow = current === "mixed" ? null : current;
 
   return (
-    <fieldset className="md-style md-flow-section" data-md-section="flow" data-flow={current === "mixed" ? "mixed" : (speed ?? "off")} onMouseDown={(e) => e.stopPropagation()}>
+    <fieldset className="md-style md-flow-section" data-md-section="flow" data-flow={mixed ? "mixed" : flow ? flow.style : "off"} data-speed={flow?.speed} onMouseDown={(e) => e.stopPropagation()}>
       <legend>
         <span className="md-legend-text">Flow animation</span>
       </legend>
-      <div className="buttonList md-flow-row" role="group" aria-label="Flow animation">
-        <button
-          type="button"
-          className={`md-flow${on ? " on" : ""}`}
-          aria-pressed={on}
-          title={on ? "Stop the flow" : "Animate the dashes toward the arrowhead"}
-          onClick={() => set((cur) => (cur ? null : { speed: "normal" }))}
+      <div className="md-flow-row" role="group" aria-label="Flow animation">
+        <select
+          className="md-flow-style"
+          aria-label="Flow style"
+          title="Animation style for the selected arrows"
+          value={mixed ? "mixed" : (flow?.style ?? "off")}
+          onChange={(e) => {
+            const v = e.target.value;
+            applyFlow(api, (cur) => (v === "off" ? null : resolveFlowInput({ style: v as FlowStyle }, cur)));
+          }}
         >
-          Flow
-        </button>
-        {FLOW_SPEEDS.map((s) => (
-          <button
-            type="button"
-            key={s}
-            className={`md-flow-speed${speed === s ? " on" : ""}`}
-            data-speed={s}
-            aria-pressed={speed === s}
-            aria-label={`${SPEED_LABEL[s]} flow`}
-            title={`${SPEED_LABEL[s]} flow`}
-            onClick={() => set(() => ({ speed: s }))}
-          >
-            {SPEED_MARK[s]}
-          </button>
-        ))}
+          {mixed && (
+            <option value="mixed" disabled>
+              Mixed
+            </option>
+          )}
+          <option value="off">Off</option>
+          {FLOW_STYLES.map((s) => (
+            <option key={s} value={s}>
+              {FLOW_STYLE_LABEL[s]}
+            </option>
+          ))}
+        </select>
+        <select
+          className="md-flow-speed"
+          aria-label="Flow speed"
+          title="Flow speed"
+          disabled={!flow}
+          value={flow?.speed ?? "normal"}
+          onChange={(e) => applyFlow(api, (cur) => (cur ? resolveFlowInput({ speed: e.target.value as FlowSpeed }, cur) : null))}
+        >
+          {FLOW_SPEEDS.map((s) => (
+            <option key={s} value={s}>
+              {SPEED_LABEL[s]}
+            </option>
+          ))}
+        </select>
       </div>
     </fieldset>
   );
