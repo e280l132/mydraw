@@ -8,9 +8,9 @@ describe("arrowhead scale", () => {
   it("keeps Excalidraw's size up to 2 px and grows after that", () => {
     expect(arrowheadScale({ strokeWidth: 1 })).toBe(1);
     expect(arrowheadScale({ strokeWidth: 2 })).toBe(1);
-    expect(arrowheadScale({ strokeWidth: 4 })).toBeCloseTo(1.6);
-    expect(arrowheadScale({ strokeWidth: 10 })).toBe(3.4);
-    expect(arrowheadScale({ strokeWidth: 100 })).toBe(4);
+    expect(arrowheadScale({ strokeWidth: 4 })).toBeCloseTo(1.3);
+    expect(arrowheadScale({ strokeWidth: 10 })).toBeCloseTo(2.2);
+    expect(arrowheadScale({ strokeWidth: 100 })).toBe(3);
     expect(arrowheadScale({})).toBe(1);
     expect(arrowheadScale(null)).toBe(1);
   });

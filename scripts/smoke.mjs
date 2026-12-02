@@ -4928,7 +4928,7 @@ const ahHeight = async (title, width) => {
 const ahThin = await ahHeight("Head thin", 2);
 const ahThick = await ahHeight("Head thick", 10);
 assert.ok(ahThin > 6 && ahThin < 30, `a 2 px arrow keeps Excalidraw's head (${ahThin} px wide)`);
-assert.ok(ahThick > 2 * ahThin, `a 10 px arrow has a much bigger head (${ahThick} vs ${ahThin} px wide)`);
+assert.ok(ahThick > 1.5 * ahThin, `a 10 px arrow has a bigger head (${ahThick} vs ${ahThin} px wide)`);
 
 step("Flow animation (item 27): SVG export animates, screen overlay moves the dashes, panel + palette + MCP + draw.io, presentation slides are inline SVG");
 await call("new_drawing", { title: "Flow" });

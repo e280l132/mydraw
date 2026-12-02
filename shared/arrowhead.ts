@@ -7,10 +7,10 @@
 /** Stroke width up to which heads keep Excalidraw's size (its default thin = 1, bold = 2). */
 export const HEAD_BASE_WIDTH = 2;
 /** Growth of the head per px of stroke width above the base, as a fraction of its normal size. */
-export const HEAD_GROWTH = 0.3;
-export const HEAD_SCALE_MAX = 4;
+export const HEAD_GROWTH = 0.15;
+export const HEAD_SCALE_MAX = 3;
 
-/** Factor on the arrowhead size for a stroke width: 1 up to 2 px, then +30% per extra px, at most 4x. */
+/** Factor on the arrowhead size for a stroke width: 1 up to 2 px, then +15% per extra px, at most 3x. */
 export function arrowheadScale(el: { strokeWidth?: number } | null | undefined): number {
   const w = el?.strokeWidth;
   if (typeof w !== "number" || !Number.isFinite(w) || w <= HEAD_BASE_WIDTH) return 1;
