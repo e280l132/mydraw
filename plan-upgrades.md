@@ -33,7 +33,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 25 Labels at both arrow ends | ✅ done 2026-11-30 | shared/endLabels.ts, free texts with mydrawEndLabelOf kept beside their arrow (commit fixer + followBadges); Properties Start / Middle / End fields (no double-click catching: a double-click on an end label edits it); MCP startLabel / endLabel, build_diagram fromLabel / toLabel, CSV from_port / to_port, draw.io edge labels at x = -1 / 1; docs/notes/arrows.md "Labels at arrow ends"; smoke "Arrow end labels" |
 | 26 Line jumps at crossings | ✅ done 2026-11-30 | shared/lineJumps.ts; drawn by a pipeline wrap stage (clip / SVG mask + arcs), no Excalidraw patch and no cache invalidation; panel row `.md-jump` + new-arrow default, palette; MCP `jump` (add/connect/update/build_diagram edge + diagram-wide), design guide; draw.io jumpStyle / jumpSize; docs/notes/arrows.md "Line jumps"; smoke "Line jumps". Follow-up: "every crossing" drawing setting (meta `jumps`, automatic stamps, MCP set_jumps) |
 | 27 Flow animation + SVG slides | ✅ done 2026-12-01 | shared/flow.ts with eight styles (dashes, reverse, both, packets, pulse, comet, breathe, draw) and a style dropdown; overlay canvas + pipeline `opacity` 0 for the static copy (not `skip`: it would hide the arrow from selection and exports); `md-flow` class + @keyframes in SVG / HTML; presentation slides are inline SVG; MCP `flow` (arrows, edges, kinds); draw.io `flowAnimation`; docs/notes/arrows.md "Flow animation"; smoke "Flow animation" |
-| 19-24, 29-32 | not started | |
+| 29 Flows / story playback | ✅ done 2026-12-02 | shared/flows.ts (stepView, flowSequence, flowFromTrace, flowFromStepBadges), flows in "mydrawData"; playback stage `flowplay` + FlowPlayer caption bar / outlines, sub-flows (Enter / ↑); FlowsPanel; Save trace as flow; presentation of a flow + HTML step player (shared/htmlRuntime.ts); MCP list_flows / set_flow / play_flow, build_diagram `flows` + numbered steps; docs/notes/flows.md; smoke "Flows (item 29)" |
+| 19-24, 30-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -81,11 +82,11 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | 24 | Swimlanes | Lucid #5 | zones (23 for folding lanes) |
 | **E. Arrows and motion** ||||
 | 25 ✅ | Labels at both arrow ends | Visio | — |
-| 26 | Line jumps at crossings | draw.io #2 | — |
-| 27 | Flow animation + SVG presentation slides | draw.io #9 | 8 |
+| 26 ✅ | Line jumps at crossings | draw.io #2 | — |
+| 27 ✅ | Flow animation + SVG presentation slides | draw.io #9 | 8 |
 | **F. Stories, change planning and interaction** ||||
 | 28 ✅ | Path tracing (upstream / downstream / between two nodes) | IcePanel, Ilograph, own | 8 (adds the `opacity` stage) |
-| 29 | Flows / story playback | IcePanel | 8, 27, 28 (dimming stage; trace → flow) |
+| 29 ✅ | Flows / story playback | IcePanel | 8, 27, 28 (dimming stage; trace → flow) |
 | 30 | Sequence view from a flow | Ilograph | 29 |
 | 31 | Drafts / future state | IcePanel | 3 |
 | 32 | Click actions (hotspots) | Lucid #6 | 10, 22, 27, 29 |
@@ -368,7 +369,8 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **MCP**: `trace {from, to?, direction?, depth?, kinds?, show?: boolean}` → `{nodes: [{id, label, depth}], arrows, paths?}` (Claude can answer "what depends on X" without a screenshot); `show: true` shows it in the app; `clear_trace`. MCP instructions mention it for impact / dependency questions.
 **Smoke**: chain A→B→C plus D→B; trace B down = B, C; up = A, D, B; path A→C = 1 path; others dimmed (`opacity` stage reports them), Esc restores.
 
-## 29. Flows / story playback  (IcePanel Flows)
+## 29. Flows / story playback  (IcePanel Flows)  ✅ done 2026-12-02 (details in docs/notes/flows.md)
+**Choices made while building** (not settled by the plan): flows live in the file's `mydrawData` block and are **not part of undo** (Excalidraw's history doesn't see the drawing meta, same as rules and data sources); an edit marks the tab unsaved instead. Camera "fit" = Excalidraw's own animated `scrollToContent` (350 ms), and Esc puts the view back where it was. A zone in a step lights everything in it. Next past a sub-flow's last step (or back before its first) returns to the step that opened it; in slides and HTML a sub-flow is played inline right after its step (no return navigation needed). HTML / presentation slides are the whole drawing dimmed and cropped to the step's box. A trace saved as a flow = one step per depth ring (path: one per hop of the first path). play_flow screenshots are the whole drawing (not cropped). No keyboard shortcut.
 **What**: named flows on a diagram: ordered steps, each = caption + elements to highlight (nodes, arrows, zones) + camera (fit them, or keep). Play: everything else dims, highlighted elements get an accent outline, caption bar at the bottom, arrows / space step, Esc ends. A step can open a more detailed flow and return. Plays in the editor, in presentation mode and in the HTML export.
 **Model** (`shared/flows.ts`, pure, tests): drawing meta `flows: [{id, name, steps: [{caption, ids, camera, sub?}]}]`; `stepView(flow, i, scene)` → highlighted ids (+ arrows between highlighted nodes), dimmed ids, camera box; missing ids dropped with a warning.
 **Render**: dimming through the pipeline's `opacity(el)` stage and the outline overlay from path tracing (28); playback state is never saved or undoable. A saved trace becomes a flow.

@@ -192,6 +192,12 @@ export type MenuCommand =
   | { type: "trace" }
   /** Path tracing: every path between the two selected nodes. */
   | { type: "tracePath" }
+  /** Flows (item 29): the Flows panel (on / off). */
+  | { type: "toggleFlows" }
+  /** Flows: play a flow of the active drawing (default: the one picked in the panel, else the first). */
+  | { type: "playFlow"; flowId?: string }
+  /** Flows: the trace shown as a new flow. */
+  | { type: "saveTraceAsFlow" }
   | { type: "labelProperty"; key: string }
   | { type: "layoutAs"; kind: LayoutKindId }
   | { type: "selectWhere"; pick: SelectPickId }

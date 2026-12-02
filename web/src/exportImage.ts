@@ -1,11 +1,14 @@
-import { MIME_TYPES, exportToBlob, exportToCanvas, exportToSvg, serializeLibraryAsJSON } from "@excalidraw/excalidraw";
+import { MIME_TYPES, exportToBlob, exportToCanvas, exportToSvg, getCommonBounds, serializeLibraryAsJSON } from "@excalidraw/excalidraw";
 import { customFonts } from "./fontRegistry";
 import { visibleElements } from "./elementPipeline";
 import type { ExcalidrawElement, ExcalidrawFrameLikeElement, NonDeleted } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { isPagedFormat } from "../../shared/agent";
 import { toDrawio, type DrawioEl } from "../../shared/drawioWriter";
-import { buildHtml } from "../../shared/htmlExport";
+import { buildHtml, type HtmlFlow } from "../../shared/htmlExport";
+import { flowSequence, stepView } from "../../shared/flows";
+import { getFlows } from "./drawingMeta";
+import { withFlowExport } from "./flowPlay";
 import { addFlowStyle } from "./flowRender";
 import { buildPdfHtml, fitOnSlide, planPdfPages, SLIDE_SIZES, svgSize, type PdfPageSize, type SlideSize } from "../../shared/pdfLayout";
 import { byPosition } from "../../shared/pageOrder";
@@ -394,11 +397,20 @@ async function renderElements(
     addFlowStyle(svg); // flow arrows (item 27) carry their @keyframes
     const text = `<?xml version="1.0" encoding="UTF-8"?>\n${svg.outerHTML}`;
     if (opts.format === "svg") return { data: text, extension, mime: MIME.svg };
+    // The drawing's flows (item 29) play in the HTML file: one picture per step, prev / next.
+    const flows: HtmlFlow[] = [];
+    if (!exportingFrame && opts.scope === "all") {
+      for (const f of getFlows(api)) {
+        const slides = await renderFlowSlides(api, f.id, opts);
+        if (slides.length) flows.push({ name: f.name, steps: slides.map((s) => ({ caption: s.caption, flow: s.flowName, depth: s.depth, svg: s.svg })) });
+      }
+    }
     const html = buildHtml({
       title: (exportingFrame as { name?: string } | null)?.name || "mydraw diagram",
       svg: text,
       dark: opts.darkMode,
       background: opts.background && !opts.darkMode ? api.getAppState().viewBackgroundColor : undefined,
+      flows,
     });
     return { data: html, extension, mime: MIME.html };
   }
@@ -488,4 +500,66 @@ export async function renderClipboard(
   if (!exportElements(api, opts.scope).length) throw new Error("nothing to copy: the drawing is empty");
   const out = await renderExport(api, opts);
   return kind === "png" ? { png: out.data as ArrayBuffer } : { text: out.data as string };
+}
+
+export interface FlowSlide {
+  /** Name of the flow the step belongs to (a sub-flow's own name). */
+  flowName: string;
+  caption: string;
+  /** Step number in its own flow (0-based) and that flow's step count. */
+  index: number;
+  count: number;
+  /** Sub-flow depth (0 = the flow itself). */
+  depth: number;
+  /** SVG text (with @keyframes for flow arrows): the whole drawing dimmed like the step, cropped to its camera. */
+  svg: string;
+}
+
+const SLIDE_MARGIN = 60;
+
+/**
+ * A flow as slides (presentation mode, HTML export): one SVG per step, sub-flows right after the step
+ * that opens them (shared/flows.ts flowSequence). Each is the whole drawing with what the step does not
+ * show dimmed, cropped to the step (camera "fit") or whole (camera "keep").
+ */
+export async function renderFlowSlides(api: ExcalidrawImperativeAPI, flowId: string, base: Pick<ExportOptions, "darkMode" | "background">): Promise<FlowSlide[]> {
+  const flows = getFlows(api);
+  const seq = flowSequence(flows, flowId);
+  if (!seq.length) return [];
+  const elements = visibleElements(api.getSceneElements().filter((e) => !e.isDeleted) as Live[]);
+  if (!elements.length) return [];
+  const opts: ExportOptions = { ...DEFAULT_EXPORT_OPTIONS, format: "svg", scope: "all", embedScene: false, scale: 1, darkMode: base.darkMode, background: base.background };
+  const appState = exportAppState(api, opts, false);
+  const pad = shadowPadding(elements, 40);
+  const [minX, minY] = getCommonBounds(elements as readonly ExcalidrawElement[]);
+  const files = api.getFiles();
+  return withFlowExport(async (setDim) => {
+    const out: FlowSlide[] = [];
+    for (const item of seq) {
+      const flow = flows.find((f) => f.id === item.flowId)!;
+      const view = stepView(flow, item.index, elements as never);
+      setDim(view.dim);
+      const svg = await exportToSvg({ elements, appState, files, exportPadding: pad, exportingFrame: null });
+      addFlowStyle(svg);
+      if (view.camera) {
+        const x = view.camera.x - minX + pad - SLIDE_MARGIN;
+        const y = view.camera.y - minY + pad - SLIDE_MARGIN;
+        const w = view.camera.width + SLIDE_MARGIN * 2;
+        const h = view.camera.height + SLIDE_MARGIN * 2;
+        svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+        svg.setAttribute("width", String(w));
+        svg.setAttribute("height", String(h));
+        // The background rectangle covers the whole picture only: widen it to the cropped box.
+        const bg = svg.querySelector(":scope > rect");
+        if (bg && opts.background) {
+          bg.setAttribute("x", String(Math.min(0, x)));
+          bg.setAttribute("y", String(Math.min(0, y)));
+          bg.setAttribute("width", String(Math.max(Number(bg.getAttribute("width")) || 0, x + w) - Math.min(0, x)));
+          bg.setAttribute("height", String(Math.max(Number(bg.getAttribute("height")) || 0, y + h) - Math.min(0, y)));
+        }
+      }
+      out.push({ flowName: flow.name, caption: item.step.caption, index: item.index, count: flow.steps.length, depth: item.depth, svg: svg.outerHTML });
+    }
+    return out;
+  });
 }

@@ -5105,6 +5105,127 @@ assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("
 await page.keyboard.press("Escape");
 await waitFor(async () => !(await page.$(".md-present")), "Escape leaves the presentation");
 
+step("Flows (item 29): set_flow / list_flows / play_flow (screenshot per step), playback dims the rest and steps with the keys, Esc restores; saved in the file and dirties the tab; Save trace as flow; panel + Step from selection; HTML export plays the steps; presentation of a flow; build_diagram steps make a flow");
+await call("new_drawing", { title: "Flows" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "flA", x: 300, y: 400, width: 140, height: 70, label: "Client" },
+    { type: "rectangle", id: "flB", x: 600, y: 400, width: 140, height: 70, label: "API" },
+    { type: "rectangle", id: "flC", x: 900, y: 400, width: 140, height: 70, label: "DB" },
+    { type: "rectangle", id: "flD", x: 600, y: 650, width: 140, height: 70, label: "Cache" },
+    { type: "arrow", id: "flAB", from: "flA", to: "flB" },
+    { type: "arrow", id: "flBC", from: "flB", to: "flC" },
+    { type: "arrow", id: "flBD", from: "flB", to: "flD" },
+  ],
+});
+await call("zoom_to_fit", {});
+const flPath = path.join(work, "flows.excalidraw");
+await call("save", { path: flPath });
+const flSet = await call("set_flow", {
+  name: "Request",
+  steps: [
+    { caption: "The client calls the API", ids: ["flA"] },
+    { caption: "API reads the DB", ids: ["flB", "flC"] },
+    { caption: "API fills the cache", ids: ["flB", "flD", "gone"], camera: "keep" },
+  ],
+});
+assert.equal(flSet.flow.steps.length, 3, "set_flow stores three steps");
+assert.match(flSet.warning ?? "", /gone/, "set_flow warns about ids not in the drawing");
+assert.equal(flSet.flow.steps[1].labels.join(), "API,DB", "steps list the labels of what they show");
+// Unsaved now, unless autosave has already written the flow.
+await waitFor(async () => (await t((x) => x.state())).tabs.find((tb) => tb.filePath === flPath)?.dirty === true || /"flows"/.test(fs.readFileSync(flPath, "utf8")), "a flow edit marks the drawing unsaved");
+assert.deepEqual((await call("get_scene")).flows, [{ id: flSet.flow.id, name: "Request", steps: 3 }], "get_scene lists the flows");
+await call("save", { path: flPath });
+assert.equal(JSON.parse(fs.readFileSync(flPath, "utf8")).mydrawData.flows[0].steps[1].caption, "API reads the DB", "flows are saved in the file's mydrawData");
+// play_flow: a screenshot per step, then the app plays it.
+const flPlayed = await callRaw("play_flow", { flow: "Request" });
+assert.ok(!flPlayed.isError, `play_flow works (${flPlayed.content?.[0]?.text})`);
+assert.equal(flPlayed.content.filter((c) => c.type === "image").length, 3, "play_flow returns one screenshot per step");
+assert.deepEqual(JSON.parse(flPlayed.content[0].text).steps[2].missing, ["gone"], "...and names the missing ids");
+await waitFor(async () => (await page.locator(".md-flowplay[data-index='0']").count()) === 1, "the caption bar shows step 1");
+assert.match(await page.locator(".md-flowplay-caption").textContent(), /client calls/, "step 1 caption");
+assert.equal((await t((x) => x.pipelineStats())).stages.includes("flowplay"), true, "the flowplay stage is on while playing");
+await page.keyboard.press("ArrowRight");
+await waitFor(async () => (await page.locator(".md-flowplay[data-index='1']").count()) === 1, "→ goes to step 2");
+await waitFor(async () => {
+  const d = (await t((x) => x.pipelineStats())).dimmedIds;
+  return d.includes("flA") && d.includes("flD") && d.includes("flBD") && !d.includes("flB") && !d.includes("flC") && !d.includes("flBC");
+}, "step 2 dims Client and Cache, not API, DB or the arrow between them");
+await waitFor(async () => (await page.locator(".md-flow-box").count()) === 2, "step 2 outlines its two nodes");
+await page.locator(".md-flowplay-prev").click();
+await waitFor(async () => (await page.locator(".md-flowplay[data-index='0']").count()) === 1, "← button goes back");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-flowplay").count()) === 0, "Esc ends the flow");
+await waitFor(async () => !(await t((x) => x.pipelineStats())).stages.includes("flowplay"), "...and removes the stage");
+// Save trace as flow (the HUD button), into the panel.
+await call("trace", { from: "flA", show: true });
+await waitFor(async () => (await page.locator(".md-trace-hud").count()) === 1, "a trace shows");
+await page.locator(".md-trace-saveflow").click();
+await waitFor(async () => (await call("list_flows")).flows.length === 2, "Save as flow adds a flow");
+const flTraced = (await call("list_flows")).flows[1];
+assert.deepEqual(flTraced.steps.map((st) => st.caption.replace("Cache, DB", "DB, Cache")), ["Start: Client", "Downstream 1: API", "Downstream 2: DB, Cache"], "one step per depth of the trace");
+await waitFor(async () => (await page.locator(".md-flows").count()) === 1, "the Flows panel opens");
+await call("clear_trace", {});
+// Panel: + Step from selection, then play from the panel; a trace and a flow never show together.
+await call("select", { ids: ["flD"] });
+await page.locator(".md-flows-addstep").click();
+await waitFor(async () => (await call("list_flows")).flows[1].steps.length === 4, "+ Step from selection adds a step");
+assert.deepEqual((await call("list_flows")).flows[1].steps[3].ids, ["flD"], "...showing the selection");
+await page.locator(".md-flows-step[data-index='3'] .md-flows-caption").fill("Cache warm");
+await waitFor(async () => (await call("list_flows")).flows[1].steps[3].caption === "Cache warm", "captions are edited in the panel");
+await page.locator(".md-flows-play").click();
+await waitFor(async () => (await page.locator(".md-flowplay[data-count='4']").count()) === 1, "Play in the panel plays the picked flow");
+await call("trace", { from: "flB", show: true });
+await waitFor(async () => (await page.locator(".md-flowplay").count()) === 0, "a trace ends the flow");
+await call("clear_trace", {});
+// HTML export plays the flows: one dimmed picture per step.
+const flHtml = path.join(work, "flows.html");
+await call("export", { path: flHtml });
+const flHtmlText = fs.readFileSync(flHtml, "utf8");
+assert.ok(flHtmlText.includes('data-play="0"') && flHtmlText.includes('data-play="1"'), "the HTML export has a button per flow");
+assert.equal((flHtmlText.match(/class="md-step"/g) ?? []).length, 7, "...and a picture per step (3 + 4)");
+assert.ok(/opacity="0\.18"/.test(flHtmlText) && flHtmlText.includes("API reads the DB") && flHtmlText.includes('id="player-next"'), "...dimmed like the step, with captions and prev / next");
+assert.ok(!/opacity="0\.18"/.test(flHtmlText.slice(0, flHtmlText.indexOf('id="flows"'))), "the main picture is not dimmed");
+// Presentation of a flow: a slide per step with its caption.
+await page.locator(".md-flows-pick").selectOption(flSet.flow.id);
+await page.locator(".md-flows-present").click();
+await page.waitForSelector(".md-present .md-present-slide svg", { timeout: 15000 });
+assert.equal(await page.locator(".md-present").getAttribute("data-count"), "3", "the presentation has a slide per step");
+assert.match(await page.locator(".md-present-caption").textContent(), /client calls/, "the slide shows the step's caption");
+await page.keyboard.press("ArrowRight");
+await waitFor(async () => /reads the DB/.test((await page.locator(".md-present-caption").textContent()) ?? ""), "→ goes to the next step's slide");
+await page.keyboard.press("Escape");
+await waitFor(async () => !(await page.$(".md-present")), "Escape leaves the presentation");
+await t((x) => x.command({ type: "toggleFlows" }));
+await waitFor(async () => (await page.locator(".md-flows").count()) === 0, "toggleFlows closes the panel");
+assert.deepEqual(await call("set_flow", { name: "Request", delete: true }), { deleted: flSet.flow.id }, "set_flow delete");
+// build_diagram: numbered edge steps make a flow; `flows` adds named ones (a sub-flow by name).
+await call("new_drawing", { title: "Flow steps" });
+const flBuilt = await call("build_diagram", {
+  title: "Checkout",
+  nodes: [{ id: "u", label: "User" }, { id: "w", label: "Web" }, { id: "p", label: "Pay" }],
+  edges: [{ id: "uw", from: "u", to: "w", step: 1 }, { id: "wp", from: "w", to: "p", step: 2 }],
+  steps: ["User opens the cart", "Web charges the card"],
+  flows: [
+    { name: "Overview", steps: [{ caption: "All of it", ids: ["u", "w", "p"], sub: "Payment" }] },
+    { name: "Payment", steps: [{ caption: "Pay", ids: ["p"] }] },
+  ],
+  legend: false,
+});
+assert.deepEqual(flBuilt.flows, ["Checkout steps", "Overview", "Payment"], "build_diagram reports the flows it made");
+const flList = (await call("list_flows")).flows;
+assert.deepEqual(flList.find((f) => f.name === "Checkout steps").steps.map((st) => st.caption), ["1. User opens the cart", "2. Web charges the card"], "numbered steps make a flow with the steps' text");
+assert.equal(flList.find((f) => f.name === "Overview").steps[0].sub, flList.find((f) => f.name === "Payment").id, "a sub-flow named before it is defined resolves");
+// Sub-flow playback: Enter opens it, ↑ goes back.
+await call("play_flow", { flow: "Overview", screenshots: false });
+await waitFor(async () => (await page.locator(".md-flowplay-sub").count()) === 1, "a step with a detail flow offers it");
+await page.keyboard.press("Enter");
+await waitFor(async () => (await page.locator(".md-flowplay[data-depth='1']").count()) === 1, "Enter opens the detailed flow");
+await page.keyboard.press("ArrowUp");
+await waitFor(async () => (await page.locator(".md-flowplay[data-depth='0']").count()) === 1, "↑ goes back to the flow that opened it");
+assert.deepEqual(await call("play_flow", { stop: true }), { stopped: true }, "play_flow stop ends it");
+await waitFor(async () => (await page.locator(".md-flowplay").count()) === 0, "...and the bar goes");
+
 step("Label placeholders: %ip% in a label shows the property, follows set_properties, the editor shows the template; build_diagram labelTemplate; Show IP under label");
 await call("new_drawing", { title: "Placeholders" });
 await call("add_elements", { elements: [{ type: "rectangle", id: "ph1", x: 300, y: 400, width: 180, height: 90, label: "web\n%ip%" }] });

@@ -7,6 +7,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { addToPalette, emptyMeta, newHistoryId, type DrawingMeta } from "../../shared/drawingMeta";
 import { normalizeRules, type Rule } from "../../shared/rules";
 import { normalizeSources, type DataSource } from "../../shared/dataLink";
+import { normalizeFlows, type Flow } from "../../shared/flows";
 
 /** Fired when a drawing's data sources change (detail: its API): links are restarted. */
 export const DATA_EVENT = "mydraw-data-sources";
@@ -35,11 +36,28 @@ export function getMeta(api: ExcalidrawImperativeAPI): DrawingMeta {
 }
 
 export function setMeta(api: ExcalidrawImperativeAPI, meta: DrawingMeta): void {
-  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])] });
+  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])], flows: [...(meta.flows ?? [])] });
   window.dispatchEvent(new CustomEvent(DATA_EVENT, { detail: api }));
   window.dispatchEvent(new CustomEvent(GUIDES_EVENT));
   window.dispatchEvent(new CustomEvent(RULES_EVENT));
   window.dispatchEvent(new CustomEvent(JUMPS_EVENT, { detail: api }));
+  window.dispatchEvent(new CustomEvent(FLOWS_EVENT, { detail: { api, edited: false } }));
+}
+
+/** Fired when a drawing's flows change (detail: {api, edited}: edited = by the user or Claude, so the tab is unsaved). */
+export const FLOWS_EVENT = "mydraw-flows";
+
+/** The drawing's flows (shared/flows.ts). */
+export function getFlows(api: ExcalidrawImperativeAPI): Flow[] {
+  return getMeta(api).flows ?? [];
+}
+
+/** Replace the drawing's flows (normalized; marks the drawing unsaved, saved with the next save). */
+export function setFlows(api: ExcalidrawImperativeAPI, flows: unknown): Flow[] {
+  const list = normalizeFlows(flows);
+  getMeta(api).flows = list;
+  window.dispatchEvent(new CustomEvent(FLOWS_EVENT, { detail: { api, edited: true } }));
+  return list;
 }
 
 /** Fired when a drawing's "line jumps everywhere" setting changes (detail: its API). */

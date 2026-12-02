@@ -5893,6 +5893,136 @@ input.md-is-range {
   border-width: 1.5px;
 }
 
+/* Flows (item 29): the floating Flows panel (web/src/FlowsPanel.tsx) and the caption bar while one plays (FlowPlayer.tsx). */
+.md-flows {
+  position: fixed;
+  z-index: 6;
+  width: 340px;
+  max-height: calc(100vh - 160px);
+  overflow: auto;
+  padding: 0 8px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--island-bg-color, #fff);
+  color: var(--text-primary-color, #1e1e1e);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+}
+.md-flows-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 2px 4px;
+  font-weight: 600;
+  color: var(--md-muted, #666);
+  background: inherit;
+  cursor: grab;
+  user-select: none;
+}
+.md-flows-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.md-flows-pick,
+.md-flows-name {
+  flex: 1;
+  min-width: 0;
+}
+.md-flows input,
+.md-flows select,
+.md-flows textarea {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--md-muted, #888) 40%, transparent);
+  border-radius: 5px;
+  padding: 3px 5px;
+}
+.md-flows .md-brush-chip {
+  color: inherit;
+}
+.md-flows-steps {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.md-flows-step {
+  padding: 5px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--md-muted, #888) 8%, transparent);
+}
+.md-flows-step.current {
+  outline: 2px solid var(--md-accent);
+}
+.md-flows-step-row {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+}
+.md-flows-step-tools {
+  flex-wrap: wrap;
+  margin-top: 4px;
+  align-items: center;
+}
+.md-flows-num {
+  min-width: 16px;
+  font-weight: 600;
+  padding-top: 3px;
+}
+.md-flows-caption {
+  flex: 1;
+  resize: vertical;
+}
+.md-flows-sub {
+  max-width: 110px;
+}
+.md-flows-empty {
+  margin: 4px 2px;
+  opacity: 0.75;
+}
+.md-flowplay {
+  position: fixed;
+  bottom: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  width: min(640px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(20, 20, 24, 0.9);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.md-flowplay-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+.md-flowplay-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-flowplay-caption {
+  margin: 4px 0 8px;
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+}
+.md-flowplay-buttons {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
 /* Line jumps popover (web/src/JumpSection.tsx): the drawing-wide switch. */
 .md-jump-row {
   width: 100%;
@@ -5960,4 +6090,27 @@ input.md-is-range {
   display: block;
   width: 100%;
   height: 100%;
+}
+/* A flow's step slide (item 29) leaves room for its caption. */
+.md-present-slide.md-present-step {
+  height: calc(100vh - 110px);
+}
+.md-present-caption {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  max-width: min(900px, 86vw);
+  padding: 8px 16px;
+  font-size: 20px;
+  line-height: 1.35;
+  text-align: center;
+  white-space: pre-wrap;
+  color: #fff;
+  background: rgba(20, 20, 24, 0.85);
+  border-radius: 10px;
+  pointer-events: none;
+}
+.md-present-caption:empty {
+  display: none;
 }

@@ -114,7 +114,7 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     const items: Record<string, LibraryItem | null> = {};
     const all = deps.store.getIndex().items;
     for (const n of spec.nodes) if (n.icon && !(n.icon in items)) items[n.icon] = lookupStencil(all, n.icon, true);
-    return renderer("build_diagram", { drawing: params.drawing, zoom: params.zoom, replace: params.replace, keepPositions: params.keepPositions, adopt: params.adopt, spec, items, renameOnClash });
+    return renderer("build_diagram", { drawing: params.drawing, zoom: params.zoom, replace: params.replace, keepPositions: params.keepPositions, adopt: params.adopt, flows: params.flows, spec, items, renameOnClash });
   }
 
   /**
@@ -383,6 +383,11 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
         }
         clipboard.writeText(out.data as string);
         return { copied: format, chars: (out.data as string).length };
+      }
+      case "play_flow": {
+        // Step screenshots come back as bytes: base64 for the MCP server, like screenshot.
+        const out = (await renderer("play_flow", params)) as Record<string, unknown> & { screenshots?: { png: ArrayBuffer }[] };
+        return out.screenshots ? { ...out, screenshots: out.screenshots.map((s) => ({ ...s, png: Buffer.from(s.png).toString("base64") })) } : out;
       }
       case "screenshot": {
         const out = (await renderer("render_export", {

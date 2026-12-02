@@ -219,6 +219,7 @@ const server = new McpServer(
       "Fonts: list_fonts, then fontFamily by name (\"Inter Bold\", \"Caveat\") on text, labels, update_elements and style presets. Node data (ip, hostname, vlan, role, owner, url, notes): set_properties / build_diagram `data`; review with get_inventory. A label may hold `%key%` placeholders (\"web-1\\n%ip%\", or build_diagram labelTemplate \"{label}\\n%ip%\"): the canvas shows the property value and updates when it changes (get_scene labelTemplate).",
       "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
       "Impact and dependency questions (\"what breaks if the DB is down\", \"what depends on X\", \"how does A reach B\"): trace {from, direction down|up|both, depth?, kinds?} or trace {from, to} for the paths between two nodes; read-only, answers with node labels and depths; show: true highlights it in the app (clear_trace ends it).",
+      "Walkthroughs (\"show how a request flows\", \"explain step by step\", a story for a presentation): flows are named lists of steps (caption + node / zone / arrow ids) saved in the drawing; playing one dims everything but the step and shows the caption. set_flow {name, steps} (or build_diagram `flows`; numbered edge `step`s make a flow by themselves), list_flows, play_flow {flow} (returns a screenshot per step; the user presses ← → to step, Esc ends). Presentation mode and HTML export play them too.",
       "Network links and ER diagrams: put ports / interfaces / cardinality at the arrow ends with startLabel / endLabel (add_elements, connect, update_elements; build_diagram edge fromLabel / toLabel; CSV columns from_port / to_port); the middle label stays for the link itself (10G, VLAN 20). get_scene shows startLabel / endLabel on arrows.",
       "Crossing arrows: jump: \"arc\" | \"gap\" (or {style, size 6-16}) on add_elements / connect / update_elements arrows and build_diagram edges (or diagram-wide `jump`) makes the upper arrow hop over (arc) or break at (gap) the arrows below it; use it when build_diagram's quality reports crossings you can't lay out away. set_jumps {style: \"arc\"} turns jumps on for EVERY crossing in the drawing (also arrows added later). get_scene shows `jump` on arrows and `jumps` for the drawing.",
       "Animated flow: flow: true | a speed (slow | normal | fast) | a style (dashes, reverse, both, packets, pulse, comet, breathe, draw) | {style, speed} on arrows (add_elements, connect, update_elements, build_diagram edges and kinds) animates the arrow on screen, in presentations and in SVG / HTML exports; other formats show it still. Use it on the one path the viewer should follow; get_scene shows flow on those arrows.",
@@ -278,6 +279,15 @@ const shadowArg = z
 function ok(result: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 1) }] };
 }
+
+// Flows (item 29): a step of a walkthrough.
+const flowStepArg = z.object({
+  caption: z.string().describe("What happens in this step (shown under the picture)"),
+  ids: z.array(z.string()).describe("Element ids to highlight: nodes, zones (with their contents), arrows"),
+  camera: z.enum(["fit", "keep"]).optional().describe("fit (default): zoom to the step; keep: leave the view"),
+  sub: z.string().optional().describe("Name or id of a more detailed flow this step opens"),
+});
+const walkthroughArg = z.object({ name: z.string(), steps: z.array(flowStepArg) });
 
 type Args = Record<string, unknown>;
 
@@ -608,6 +618,59 @@ tool(
   call("trace"),
 );
 tool(
+  "list_flows",
+  "The drawing's flows (walkthroughs): id, name, steps with caption, ids and the labels of what each step shows (missing = ids no longer in the drawing). `playing` when one is shown in the app.",
+  { drawing },
+  call("list_flows"),
+  { readOnlyHint: true },
+);
+tool(
+  "set_flow",
+  [
+    "Create or replace a flow (a walkthrough of the diagram, saved in the drawing; not part of undo): ordered steps, each a caption and the ids to highlight (nodes, zones = with everything in them, arrows; arrows between highlighted nodes light up by themselves).",
+    "Playing it dims everything else, outlines the step's nodes, shows the caption, and zooms to the step (camera fit) or keeps the view (camera keep). A step's `sub` names a more detailed flow it can open (set that flow first).",
+    "Same name (or id) replaces that flow. delete: true removes it. Good for: request paths, deployment steps, incident timelines, onboarding tours.",
+  ].join(" "),
+  {
+    drawing,
+    name: z.string().optional().describe("Flow name (required unless deleting by id)"),
+    id: z.string().optional().describe("Flow id to replace or delete (default: found by name)"),
+    steps: z.array(flowStepArg).optional(),
+    delete: z.boolean().optional().describe("Delete the flow"),
+  },
+  call("set_flow"),
+);
+tool(
+  "play_flow",
+  "Play a flow in the app (the rest dims, caption bar; the user steps with ← → and ends with Esc) and return a screenshot of every step (at most 20) to check it. step: start at step n (1-based). show: false only returns the screenshots; screenshots: false only shows it; stop: true ends the playback. Never changes the drawing.",
+  {
+    drawing,
+    flow: z.string().optional().describe("Flow name or id (default: the only flow)"),
+    step: z.number().int().min(1).optional(),
+    show: z.boolean().optional(),
+    screenshots: z.boolean().optional(),
+    maxSize: z.number().optional().describe("Screenshot longest side in px, default 1000"),
+    stop: z.boolean().optional(),
+  },
+  async (args) => {
+    const r = (await rpc("play_flow", args)) as Record<string, unknown> & { screenshots?: { step: number; caption: string; png: string; missing?: string[] }[] };
+    if (!r.screenshots) return r;
+    const shots = r.screenshots;
+    const { screenshots: _drop, ...rest } = r;
+    void _drop;
+    return {
+      content: [
+        { type: "text" as const, text: JSON.stringify({ ...rest, steps: shots.map((s) => ({ step: s.step, caption: s.caption, ...(s.missing ? { missing: s.missing } : {}) })) }, null, 2) },
+        ...shots.flatMap((s) => [
+          { type: "text" as const, text: `Step ${s.step}: ${s.caption}` },
+          { type: "image" as const, data: s.png, mimeType: "image/png" },
+        ]),
+      ],
+    };
+  },
+  { readOnlyHint: true },
+);
+tool(
   "clear_trace",
   "End the trace shown in the app (trace with show: true). Returns whether one was shown.",
   { drawing },
@@ -815,7 +878,7 @@ const edge = z.object({
   tail: arrowhead.optional().describe("Arrowhead at the start"),
   routing: z.enum(["elbow", "straight", "curved"]).optional(),
   kind: z.string().optional().describe('Relationship type, e.g. "Traffic", "Replication": every arrow of a kind is drawn the same (see kinds) and the legend lists it'),
-  step: z.number().int().min(1).max(99).optional().describe("Step number in a request/data flow: a numbered badge on the arrow (describe the steps in the diagram's `steps`)"),
+  step: z.number().int().min(1).max(99).optional().describe("Step number in a request/data flow: a numbered badge on the arrow (describe the steps in the diagram's `steps`); numbered steps also make a playable flow"),
   fromLabel: z.string().optional().describe("Small label beside the arrow's start: the source port / interface (eth0, ge-0/0/1) or cardinality (1)"),
   toLabel: z.string().optional().describe("Small label beside the arrow's end: the target port / interface or cardinality (1..*)"),
   jump: jumpArg,
@@ -891,6 +954,7 @@ tool(
     shadow: shadowArg.describe("Default shadow for every node (a node's own shadow wins); e.g. \"soft\" for a card look. Same values as node shadow"),
     jump: jumpArg.describe("Default line jump for every arrow (an edge's own jump wins): arc or gap where arrows cross; good when quality.crossings stays above 0"),
     replace: z.union([z.string(), z.boolean()]).optional().describe("Rebuild an earlier diagram in its place (its `diagram` id, or true when the drawing has only one): the old elements go, the new ones take its spot, one undo step"),
+    flows: z.array(walkthroughArg).optional().describe("Named walkthroughs saved with the drawing (see set_flow): steps name node, zone and edge ids of this spec. Numbered edge `step`s also make a flow \"<title> steps\" by themselves"),
     ...placeOpts,
   },
   call("build_diagram"),

@@ -2,10 +2,14 @@
 // keys / space / click move between slides, Esc leaves. Slides are the same SVG export as everything
 // else, inlined (so flow arrows animate, plan-upgrades item 27, and later click areas can work), so what
 // you see is what exports. A drawing without frames is one slide.
+// With `flowId` (item 29) the slides are the flow's steps instead (renderFlowSlides: the drawing dimmed
+// like the step, cropped to it), with the caption under the picture.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { sanitizeSvg } from "../../shared/htmlExport";
-import { DEFAULT_EXPORT_OPTIONS, listFrames, renderExport } from "./exportImage";
+import { DEFAULT_EXPORT_OPTIONS, listFrames, renderExport, renderFlowSlides, type FlowSlide } from "./exportImage";
+import { flowSequence } from "../../shared/flows";
+import { getFlows } from "./drawingMeta";
 
 interface Slide {
   /** Frame id, or null for the whole drawing. */
@@ -16,19 +20,27 @@ interface Slide {
 interface Props {
   api: ExcalidrawImperativeAPI;
   darkMode: boolean;
+  /** Present this flow's steps instead of the frames. */
+  flowId?: string;
   onClose(): void;
 }
 
 /** `svg` is the sanitized inline SVG of the slide. */
-type Rendered = { svg: string } | { error: string };
+type Rendered = { svg: string; caption?: string } | { error: string };
 
 export function slidesOf(api: ExcalidrawImperativeAPI): Slide[] {
   const frames = listFrames(api);
   return frames.length ? frames.map((f) => ({ id: f.id, name: f.name })) : [{ id: null, name: "Drawing" }];
 }
 
-export function PresentationMode({ api, darkMode, onClose }: Props) {
-  const [slides] = useState<Slide[]>(() => slidesOf(api));
+export function PresentationMode({ api, darkMode, flowId, onClose }: Props) {
+  const [slides] = useState<Slide[]>(() =>
+    flowId
+      ? flowSequence(getFlows(api), flowId).map((s) => ({ id: null, name: `${getFlows(api).find((f) => f.id === s.flowId)?.name ?? ""} · ${s.index + 1}` }))
+      : slidesOf(api),
+  );
+  // A flow's slides are rendered together (one dimmed export per step).
+  const flowSlides = useRef<Promise<FlowSlide[]> | null>(null);
   const [index, setIndex] = useState(() => {
     // Start on the selected frame, if there is one.
     const sel = api.getAppState().selectedElementIds;
@@ -48,6 +60,14 @@ export function PresentationMode({ api, darkMode, onClose }: Props) {
       pending.current.add(i);
       const s = slides[i];
       try {
+        if (flowId) {
+          flowSlides.current ??= renderFlowSlides(api, flowId, { darkMode, background: true });
+          const all = await flowSlides.current;
+          all.forEach((f, k) => cache.current.set(k, { svg: sanitizeSvg(f.svg), caption: f.caption }));
+          pending.current.delete(i);
+          bump((n) => n + 1);
+          return;
+        }
         const out = await renderExport(api, {
           ...DEFAULT_EXPORT_OPTIONS,
           format: "svg",
@@ -65,7 +85,7 @@ export function PresentationMode({ api, darkMode, onClose }: Props) {
       pending.current.delete(i);
       bump((n) => n + 1);
     },
-    [api, darkMode, slides],
+    [api, darkMode, slides, flowId],
   );
 
   useEffect(() => {
@@ -128,7 +148,8 @@ export function PresentationMode({ api, darkMode, onClose }: Props) {
         go(e.clientX < third ? index - 1 : index + 1);
       }}
     >
-      {current && "svg" in current && <div key={index} className="md-present-slide" role="img" aria-label={slide.name} dangerouslySetInnerHTML={{ __html: current.svg }} />}
+      {current && "svg" in current && <div key={index} className={`md-present-slide${flowId ? " md-present-step" : ""}`} role="img" aria-label={slide.name} dangerouslySetInnerHTML={{ __html: current.svg }} />}
+      {current && "svg" in current && current.caption !== undefined && <div className="md-present-caption">{current.caption}</div>}
       {current && "error" in current && <div className="md-present-msg">{slide.name}: {current.error}</div>}
       {!current && <div className="md-present-msg">Rendering…</div>}
       <div className="md-present-hud">

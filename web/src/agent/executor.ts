@@ -10,7 +10,11 @@ import { emitActivity, userTouchedSince } from "../activityBus";
 import { specToMermaid, specToYaml } from "../../../shared/specWriter";
 import { normalizeRules } from "../../../shared/rules";
 import { matchCount } from "../rulesSync";
-import { getDataSources, getRules, setDataSources, setRules } from "../drawingMeta";
+import { getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
+import { findFlow, flowFromStepBadges, flowSummary, normalizeFlows, upsertFlow, type Flow, type FlowStep } from "../../../shared/flows";
+import { endFlow, flowGo, getFlowPlay, playFlow, withFlowExport } from "../flowPlay";
+import { stepView } from "../../../shared/flows";
+import { visibleElements } from "../elementPipeline";
 import { normalizeSources } from "../../../shared/dataLink";
 import { refreshAll, refreshSource, sourceStatus } from "../dataLinkSync";
 import { formatLength, isScaleUnit, SCALE_UNITS, scaleFrom } from "../../../shared/scale";
@@ -663,6 +667,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           background: st.viewBackgroundColor,
           ...(getScale(api) ? { scale: `${getScale(api)!.pxPerUnit} px = 1 ${getScale(api)!.unit}` } : {}),
           ...(getJumps(api) ? { jumps: getJumps(api) } : {}),
+          ...(getFlows(api).length ? { flows: getFlows(api).map((f) => ({ id: f.id, name: f.name, steps: f.steps.length })) } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
           bounds: all.length ? boundsOf(all) : null,
           elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => describe(e, map)),
@@ -988,6 +993,67 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           return { ...traceSummary(startTrace(tabId, api, req)), shown: true };
         }
         return traceSummary(computeTrace(api, req));
+      }
+      case "list_flows": {
+        const { api } = await target(p);
+        const els = api.getSceneElements() as unknown as SceneEl[];
+        const play = getFlowPlay();
+        return {
+          flows: getFlows(api).map((f) => flowSummary(f, els)),
+          ...(play && play.api === api ? { playing: { flow: play.flow.id, step: play.index } } : {}),
+        };
+      }
+      case "set_flow": {
+        const { api } = await target(p);
+        const flows = getFlows(api);
+        if (p.delete === true) {
+          const f = findFlow(flows, String(p.id ?? p.name ?? ""));
+          if (!f) throw new Error(`no flow "${String(p.id ?? p.name ?? "")}" (flows: ${flows.map((x) => x.name).join(", ") || "none"})`);
+          setFlows(api, flows.filter((x) => x.id !== f.id));
+          return { deleted: f.id };
+        }
+        if (typeof p.name !== "string" || !p.name.trim()) throw new Error("set_flow needs a name");
+        if (!Array.isArray(p.steps)) throw new Error("steps must be a list of {caption, ids, camera?, sub?}");
+        const live = new Set(api.getSceneElements().map((e) => e.id));
+        const steps = parseFlowSteps(p.steps, flows);
+        const missing = [...new Set(steps.flatMap((s) => s.ids.filter((id) => !live.has(id))))];
+        const { flows: next, flow } = upsertFlow(flows, { id: typeof p.id === "string" ? p.id : undefined, name: p.name.trim(), steps });
+        setFlows(api, next);
+        return { flow: flowSummary(flow, api.getSceneElements() as unknown as SceneEl[]), ...(missing.length ? { warning: `not in the drawing (dropped when played): ${missing.join(", ")}` } : {}) };
+      }
+      case "play_flow": {
+        const { api, tabId } = await target(p);
+        const flows = getFlows(api);
+        if (p.stop === true) {
+          const was = getFlowPlay();
+          const stopped = !!was && was.api === api;
+          if (stopped) endFlow();
+          return { stopped };
+        }
+        const flow = findFlow(flows, String(p.flow ?? "")) ?? (p.flow === undefined && flows.length === 1 ? flows[0] : null);
+        if (!flow) throw new Error(p.flow === undefined ? `give the flow (flows: ${flows.map((f) => f.name).join(", ") || "none"})` : `no flow "${String(p.flow)}" (flows: ${flows.map((f) => f.name).join(", ") || "none"})`);
+        if (!flow.steps.length) throw new Error(`flow "${flow.name}" has no steps`);
+        const step = typeof p.step === "number" ? Math.max(0, Math.min(flow.steps.length - 1, Math.floor(p.step) - 1)) : 0;
+        const shots: { step: number; caption: string; png: ArrayBuffer; missing?: string[] }[] = [];
+        if (p.screenshots !== false) {
+          const els = visibleElements(api.getSceneElements().filter((e) => !e.isDeleted) as never) as unknown as SceneEl[];
+          const maxSize = Math.min(Math.max(Number(p.maxSize) || 1000, 200), 2000);
+          await withFlowExport(async (setDim) => {
+            for (let i = 0; i < Math.min(flow.steps.length, 20); i++) {
+              const v = stepView(flow, i, els);
+              setDim(v.dim);
+              // The whole picture with what the step does not show dimmed (as the user sees it played).
+              const out = await renderExport(api, { ...DEFAULT_EXPORT_OPTIONS, format: "png", scope: "all", padding: 40 }, maxSize);
+              shots.push({ step: i + 1, caption: flow.steps[i].caption, png: out.data as ArrayBuffer, ...(v.missing.length ? { missing: v.missing } : {}) });
+            }
+          });
+        }
+        if (p.show !== false) {
+          if (tabId !== host.activeId()) host.activate(tabId);
+          playFlow(tabId, api, flow.id, step, { animate: false });
+          flowGo(step, { animate: false });
+        }
+        return { flow: flow.id, name: flow.name, steps: flow.steps.length, ...(p.show !== false ? { shown: step + 1 } : {}), screenshots: shots };
       }
       case "clear_trace": {
         const t = getTrace();
@@ -1445,7 +1511,10 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           keep = true;
         }
         if (p.renameOnClash) spec = uniquifySpec(spec, new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id)));
-        return buildAndCommit(api, spec, (p.items ?? {}) as Record<string, LibraryItem | null>, p.zoom !== false, old, keep);
+        const built = (await buildAndCommit(api, spec, (p.items ?? {}) as Record<string, LibraryItem | null>, p.zoom !== false, old, keep)) as Record<string, unknown>;
+        // Flows (item 29): numbered edge steps become a flow by themselves; `flows` adds named ones.
+        const made = diagramFlows(api, spec.title, spec.steps, p.flows);
+        return made.length ? { ...built, flows: made } : built;
       }
 
       case "get_diagram_code": {
@@ -1727,4 +1796,51 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       }
     });
   };
+}
+
+// ---------- flows (item 29) ----------
+
+/** Agent steps -> flow steps: ids (or nodes), caption, camera, sub (a flow name or id). */
+function parseFlowSteps(raw: unknown[], flows: readonly Flow[]): FlowStep[] {
+  return raw.map((r, i) => {
+    if (!r || typeof r !== "object") throw new Error(`step ${i + 1} must be {caption, ids, camera?, sub?}`);
+    const s = r as Params;
+    const ids = s.ids ?? s.nodes;
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) throw new Error(`step ${i + 1}: ids must be a list of element ids (nodes, zones, arrows)`);
+    if (s.camera !== undefined && s.camera !== "fit" && s.camera !== "keep") throw new Error(`step ${i + 1}: camera must be fit or keep`);
+    let sub: string | undefined;
+    if (typeof s.sub === "string" && s.sub.trim()) {
+      const f = findFlow(flows, s.sub);
+      if (!f) throw new Error(`step ${i + 1}: no flow "${s.sub}" to open (set the detailed flow first)`);
+      sub = f.id;
+    }
+    return { caption: typeof s.caption === "string" ? s.caption : "", ids: ids as string[], camera: s.camera === "keep" ? "keep" : "fit", ...(sub ? { sub } : {}) };
+  });
+}
+
+/**
+ * build_diagram's flows: a flow from the numbered edge steps (named after the diagram; a rebuild
+ * replaces it) and the named `flows` given (steps name node / zone / edge ids). Returns their names.
+ */
+function diagramFlows(api: ExcalidrawImperativeAPI, title: string | undefined, captions: readonly string[] | undefined, raw: unknown): string[] {
+  let flows = getFlows(api);
+  const made: string[] = [];
+  const auto = flowFromStepBadges(api.getSceneElements() as unknown as SceneEl[], `${title?.trim() || "Diagram"} steps`, captions ?? []);
+  if (auto) {
+    flows = upsertFlow(flows, auto).flows;
+    made.push(auto.name);
+  }
+  if (raw !== undefined) {
+    if (!Array.isArray(raw)) throw new Error("flows must be a list of {name, steps: [{caption, ids, camera?, sub?}]}");
+    // Detailed flows may be listed after the flow that opens them: names first, then steps.
+    for (const f of raw as Params[]) if (typeof f?.name === "string" && f.name.trim()) flows = upsertFlow(flows, { name: f.name.trim(), steps: findFlow(flows, f.name)?.steps ?? [] }).flows;
+    for (const f of raw as Params[]) {
+      if (typeof f?.name !== "string" || !f.name.trim()) throw new Error("each flow needs a name");
+      if (!Array.isArray(f.steps)) throw new Error(`flow "${f.name}": steps must be a list`);
+      flows = upsertFlow(flows, { name: f.name.trim(), steps: parseFlowSteps(f.steps, flows) }).flows;
+      made.push(f.name.trim());
+    }
+  }
+  if (made.length) setFlows(api, normalizeFlows(flows));
+  return made;
 }

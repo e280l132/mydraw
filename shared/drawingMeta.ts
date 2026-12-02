@@ -10,6 +10,7 @@ import { normalizeGuides, type Guide } from "./canvasGuides";
 import { FONTS_KEY, type EmbeddedFonts } from "./fonts";
 import { normalizeRules, type Rule } from "./rules";
 import { normalizeSources, type DataSource } from "./dataLink";
+import { normalizeFlows, type Flow } from "./flows";
 
 export const META_KEY = "mydraw";
 /**
@@ -35,6 +36,8 @@ export interface DrawingMeta {
   rules?: Rule[];
   /** Live data sources (shared/dataLink.ts), in the file's "mydrawData" key. */
   dataSources?: DataSource[];
+  /** Flows / story playback (shared/flows.ts), in the file's "mydrawData" key. */
+  flows?: Flow[];
 }
 
 /** The "mydrawData" part of a drawing's meta (absent when empty). */
@@ -42,15 +45,17 @@ export function dataBlockOf(meta: DrawingMeta): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   if (meta.rules?.length) out.rules = meta.rules;
   if (meta.dataSources?.length) out.dataSources = meta.dataSources;
+  if (meta.flows?.length) out.flows = meta.flows;
   return Object.keys(out).length ? out : null;
 }
 
 /** Untrusted "mydrawData" value -> the meta fields it holds. */
-export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources"> {
+export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources" | "flows"> {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const rules = normalizeRules(r.rules);
   const dataSources = normalizeSources(r.dataSources);
-  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}) };
+  const flows = normalizeFlows(r.flows);
+  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}), ...(flows.length ? { flows } : {}) };
 }
 
 const HEX = /^#[0-9a-f]{6}$/;

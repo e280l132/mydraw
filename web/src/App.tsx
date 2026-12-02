@@ -54,6 +54,10 @@ import { selectionPinState, togglePinSelection } from "./pinOps";
 import { PinMarks } from "./PinMarks";
 import { AgentActivity } from "./AgentActivity";
 import { TraceHud } from "./TraceHud";
+import { FlowPlayer } from "./FlowPlayer";
+import { FlowsPanel } from "./FlowsPanel";
+import { endFlow, getFlowPlay, playFlow, refreshFlow } from "./flowPlay";
+import { flowFromTrace, upsertFlow } from "../../shared/flows";
 import { endTrace, getTrace, selectedTraceNodes, startTrace } from "./traceOps";
 import { HIGHLIGHT_MS } from "../../shared/askClaude";
 import { forgetTab, noteUserTouch, onUnseenChange, unseenTabs } from "./activityBus";
@@ -102,7 +106,7 @@ import { fileLink } from "../../shared/links";
 import { selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
-import { addDrawingColor, DATA_EVENT, forkHistory, getMeta, RULES_EVENT, setMeta } from "./drawingMeta";
+import { addDrawingColor, DATA_EVENT, FLOWS_EVENT, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
 import type { DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
@@ -364,7 +368,15 @@ export function App() {
   // A trace is view state of one drawing: switching tabs ends it.
   useEffect(() => {
     if (getTrace() && getTrace()!.tabId !== activeId) endTrace();
+    if (getFlowPlay() && getFlowPlay()!.tabId !== activeId) endFlow(false);
   }, [activeId]);
+  // Flows (item 29): the panel, and a flow presented as slides.
+  const [flowsOpen, setFlowsOpen] = useState(() => localStorage.getItem("mydraw.flowsPanel") === "1");
+  const setFlowsPanel = useCallback((open: boolean) => {
+    localStorage.setItem("mydraw.flowsPanel", open ? "1" : "0");
+    setFlowsOpen(open);
+  }, []);
+  const [presentFlow, setPresentFlow] = useState<string | null>(null);
   // Menu commands for handlers set up before onCommand exists (the context menu).
   const onCommandRef = useRef<(cmd: MenuCommand) => unknown>(() => undefined);
   useEffect(() => {
@@ -1656,6 +1668,41 @@ export function App() {
         case "present":
           if (apis.current.get(activeRef.current)) setPresenting(true);
           return;
+        case "toggleFlows":
+          setFlowsOpen((v) => {
+            localStorage.setItem("mydraw.flowsPanel", v ? "0" : "1");
+            return !v;
+          });
+          return;
+        case "playFlow": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const flows = getFlows(api).filter((f) => f.steps.length);
+          const pick = flows.find((f) => f.id === (cmd.flowId ?? localStorage.getItem("mydraw.flowsPanelFlow"))) ?? flows[0];
+          if (!pick) {
+            showToast("This drawing has no flows yet: make one in the Flows panel", true);
+            setFlowsPanel(true);
+            return;
+          }
+          playFlow(activeRef.current, api, pick.id);
+          return;
+        }
+        case "saveTraceAsFlow": {
+          const t = getTrace();
+          const api = apis.current.get(activeRef.current);
+          if (!t || !api || t.api !== api) {
+            showToast("Trace something first (⇧⌥⌘T), then save it as a flow", true);
+            return;
+          }
+          const label = (id: string) => t.graph.nodes.get(id)?.label || id;
+          const name = t.to !== undefined ? `${label(t.from[0])} → ${label(t.to)}` : `Trace ${t.from.map(label).join(", ")}`;
+          const { flows, flow } = upsertFlow(getFlows(api), { ...flowFromTrace(name, t.graph, t.result, t.paths), name: getFlows(api).some((f) => f.name === name) ? `${name} (${getFlows(api).length + 1})` : name });
+          setFlows(api, flows);
+          localStorage.setItem("mydraw.flowsPanelFlow", flow.id);
+          setFlowsPanel(true);
+          showToast(`Saved as flow "${flow.name}" (${flow.steps.length} steps)`);
+          return;
+        }
         case "versionHistory":
         case "saveNamedVersion":
           if (!apis.current.get(activeRef.current)) return;
@@ -1756,7 +1803,7 @@ export function App() {
           return pasteLook();
       }
     },
-    [closeTab, newTab, openFiles, openSaveStencil, quickSaveStencil, copyLook, pasteLook, save, setActive, showToast, toggleLint, togglePinPanel, togglePages, togglePanel, setGridPanel],
+    [closeTab, newTab, openFiles, openSaveStencil, quickSaveStencil, copyLook, pasteLook, save, setActive, showToast, toggleLint, togglePinPanel, togglePages, togglePanel, setGridPanel, setFlowsPanel],
   );
   onCommandRef.current = onCommand;
 
@@ -2105,6 +2152,25 @@ export function App() {
         : null,
     );
   }, [libraryIndex]);
+
+  // Flows changed (panel, MCP, Save trace as flow): the drawing is unsaved, a flow playing re-shows its step.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ api: ExcalidrawImperativeAPI; edited: boolean }>).detail;
+      if (!d?.api) return;
+      refreshFlow(d.api);
+      if (!d.edited) return;
+      for (const [id, a] of apis.current) {
+        if (a !== d.api) continue;
+        // Not part of the scene hash: a baseline that never matches keeps the tab unsaved until saved.
+        baselines.current.set(id, RECOVERED);
+        if (!getTab(id)?.dirty) patchTab(id, { dirty: true });
+        scheduleBackground(id);
+      }
+    };
+    window.addEventListener(FLOWS_EVENT, on);
+    return () => window.removeEventListener(FLOWS_EVENT, on);
+  }, [patchTab, scheduleBackground]);
 
   // Conditional formatting: a drawing's rules changed -> apply them now.
   useEffect(() => {
@@ -2489,7 +2555,9 @@ export function App() {
         />
       )}
       {activeId && <PinMarks key={`pins-${activeId}`} getApi={getActiveApi} />}
-      {activeId && <TraceHud key={`trace-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
+      {activeId && <TraceHud key={`trace-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} onCommand={(c) => void onCommandRef.current(c)} />}
+      {activeId && <FlowPlayer key={`flowplay-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
+      {activeId && flowsOpen && <FlowsPanel key={`flows-${activeId}`} tabId={activeId} getApi={getActiveApi} onClose={() => setFlowsPanel(false)} onToast={showToast} onPresent={(id) => { endFlow(); setPresentFlow(id); setPresenting(true); }} />}
       {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} hold={HIGHLIGHT_MS[settings?.askClaude.highlight ?? "normal"]} />}
       {activeId && settings?.rulers && <Rulers key={`rulers-${activeId}`} getApi={getActiveApi} onToast={showToast} />}
       {activeId && minimapOpen && <Minimap key={`map-${activeId}`} getApi={getActiveApi} onClose={toggleMinimap} />}
@@ -2501,7 +2569,18 @@ export function App() {
           blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen || rulesOpen || dataOpen}
         />
       )}
-      {presenting && activeApi && <PresentationMode key={activeId} api={activeApi} darkMode={theme === "dark"} onClose={() => setPresenting(false)} />}
+      {presenting && activeApi && (
+        <PresentationMode
+          key={activeId}
+          api={activeApi}
+          darkMode={theme === "dark"}
+          flowId={presentFlow ?? undefined}
+          onClose={() => {
+            setPresenting(false);
+            setPresentFlow(null);
+          }}
+        />
+      )}
       {historyOpen && activeApi && active?.filePath && (
         <VersionHistoryDialog key={activeId} api={activeApi} filePath={active.filePath} title={active.title} nameFirst={historyNameFirst} onClose={() => setHistoryOpen(false)} onDone={showToast} />
       )}

@@ -1,5 +1,7 @@
 // Single-file HTML viewer: the exported SVG inline, pan (drag) / zoom (wheel, pinch buttons,
-// double-click to fit) and working links (Excalidraw wraps linked elements in <a>).
+// double-click to fit) and working links (Excalidraw wraps linked elements in <a>). The drawing's
+// flows (item 29) come along as step pictures played by the shared step player (shared/htmlRuntime.ts).
+import { STEP_PLAYER_CSS, STEP_PLAYER_SCRIPT } from "./htmlRuntime";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -12,12 +14,47 @@ export function sanitizeSvg(svg: string): string {
     .replace(/(href\s*=\s*["'])\s*javascript:[^"']*/gi, "$1#");
 }
 
+export interface HtmlFlowStep {
+  caption: string;
+  /** Name of the flow the step belongs to (differs from the flow's for a detailed sub-flow). */
+  flow: string;
+  depth: number;
+  svg: string;
+}
+
+export interface HtmlFlow {
+  name: string;
+  steps: HtmlFlowStep[];
+}
+
 export interface HtmlOptions {
   title: string;
   svg: string;
   dark?: boolean;
   /** Page background (the drawing's own background when exported with one). */
   background?: string;
+  /** Flows to play, one picture per step. */
+  flows?: HtmlFlow[];
+}
+
+/** The flow buttons and the step player's markup (empty without flows). */
+export function flowsHtml(flows: readonly HtmlFlow[] | undefined): string {
+  const list = (flows ?? []).filter((f) => f.steps.length);
+  if (!list.length) return "";
+  const buttons = list.map((f, n) => `<button type="button" data-play="${n}" title="Play this flow step by step">▶ ${esc(f.name)}</button>`).join("");
+  const players = list
+    .map(
+      (f) =>
+        `<div class="md-flow" hidden data-name="${esc(f.name)}">${f.steps
+          .map(
+            (s, k) =>
+              `<section class="md-step" data-step="${k}" hidden><div class="md-step-text"><div class="md-step-crumb">${esc(s.depth > 0 ? `${f.name} › ${s.flow}` : f.name)}</div><div class="md-step-caption">${esc(s.caption)}</div></div><div class="md-step-pic">${sanitizeSvg(s.svg)}</div></section>`,
+          )
+          .join("")}</div>`,
+    )
+    .join("");
+  return `<div id="flows">${buttons}</div>
+<div id="player" hidden>${players}<div id="player-bar"><button type="button" id="player-prev" title="Previous (←)">←</button><span id="player-count"></span><button type="button" id="player-next" title="Next (→ or space)">→</button><button type="button" id="player-close" title="Back to the diagram (Esc)">Close</button></div></div>`;
 }
 
 const SCRIPT = `
@@ -82,13 +119,16 @@ html, body { margin: 0; height: 100%; background: ${bg}; color: ${fg}; font: 14p
 #bar { position: fixed; right: 12px; top: 12px; display: flex; gap: 6px; z-index: 1; }
 #bar button { width: 32px; height: 32px; border: 1px solid #8884; border-radius: 6px; background: ${o.dark ? "#2b2b2b" : "#f1f3f5"}; color: ${fg}; font-size: 16px; cursor: pointer; }
 #title { position: fixed; left: 12px; top: 12px; opacity: .6; z-index: 1; pointer-events: none; }
+${o.flows?.some((f) => f.steps.length) ? STEP_PLAYER_CSS : ""}
 </style>
 </head>
 <body>
 <div id="title">${esc(o.title)}</div>
 <div id="bar"><button id="in" title="Zoom in">+</button><button id="out" title="Zoom out">−</button><button id="fit" title="Fit (or double-click)">⤢</button></div>
 <div id="stage"><div id="view">${sanitizeSvg(o.svg)}</div></div>
+${flowsHtml(o.flows)}
 <script>${SCRIPT}</script>
+${o.flows?.some((f) => f.steps.length) ? `<script>${STEP_PLAYER_SCRIPT}</script>` : ""}
 </body>
 </html>
 `;

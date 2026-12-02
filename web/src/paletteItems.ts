@@ -117,6 +117,9 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Diagram", "Show hostname under label", { type: "labelProperty", key: "hostname" }, { keywords: "placeholder %hostname% host label template property value data" });
   cmd("Diagram", "Trace dependencies (what it reaches / what reaches it)", { type: "trace" }, { hint: sc("trace"), keywords: "trace path upstream downstream depends dependency dependencies impact blast radius reach reaches what breaks highlight dim" });
   cmd("Diagram", "Trace path between the two selected nodes", { type: "tracePath" }, { keywords: "trace path paths route between connection how connected from to" });
+  cmd("Diagram", "Flows (story steps): open / close the panel", { type: "toggleFlows" }, { keywords: "flow flows story stories walkthrough walk through steps tour scenario sequence narrative playback" });
+  cmd("Diagram", "Play flow", { type: "playFlow" }, { keywords: "flow flows story play playback walkthrough steps tour present dim highlight caption" });
+  cmd("Diagram", "Save trace as flow", { type: "saveTraceAsFlow" }, { keywords: "trace flow save story steps path dependencies" });
   cmd("Arrange", "Pin / unpin selection (layout, tidy, align and snap leave it in place)", { type: "togglePin" }, { hint: sc("pin"), keywords: "pin unpin fix fixed keep place anchor hold freeze lock position layout tidy" });
   cmd("Claude", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
   cmd("Claude", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });

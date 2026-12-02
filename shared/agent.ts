@@ -108,6 +108,9 @@ export const READ_ONLY_TOOLS = [
   // View state only: a trace dims the canvas, never changes the drawing.
   "trace",
   "clear_trace",
+  // Flows (item 29): reading them and playing one dims the canvas, never changes the drawing.
+  "list_flows",
+  "play_flow",
 ] as const;
 
 /** Why a read-only run may not make this call, or null when it may. */

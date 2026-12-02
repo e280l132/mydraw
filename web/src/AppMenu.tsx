@@ -336,6 +336,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
           Trace dependencies
         </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "tracePath" })}>Trace path between two nodes</MainMenu.Item>
+        <GroupLabel>Flows</GroupLabel>
+        <MainMenu.Item onSelect={run({ type: "toggleFlows" })}>Flows…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "playFlow" })}>Play flow</MainMenu.Item>
         <GroupLabel>Measure</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>

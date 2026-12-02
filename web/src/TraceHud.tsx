@@ -10,11 +10,13 @@ import { traceListText } from "../../shared/trace";
 import { elementAt } from "./library/pickColor";
 import { selectInApp } from "./selectOps";
 import { endTrace, getTrace, onTraceChange, retrace, setTraceInExports, traceNodeOf, type TraceState } from "./traceOps";
+import type { MenuCommand } from "../../shared/types";
 
 interface Props {
   tabId: string;
   getApi(): ExcalidrawImperativeAPI | undefined;
   onToast(msg: string, warn?: boolean): void;
+  onCommand(cmd: MenuCommand): void;
 }
 
 interface Outline {
@@ -59,7 +61,7 @@ function nodeBoxes(t: TraceState): SceneBox[] {
   return out;
 }
 
-export function TraceHud({ tabId, getApi, onToast }: Props) {
+export function TraceHud({ tabId, getApi, onToast, onCommand }: Props) {
   const [t, setT] = useState<TraceState | null>(() => getTrace());
   const [outlines, setOutlines] = useState<Outline[]>([]);
   useEffect(() => onTraceChange(() => setT(getTrace())), []);
@@ -212,6 +214,9 @@ export function TraceHud({ tabId, getApi, onToast }: Props) {
         </button>
         <button type="button" className="md-brush-chip md-trace-copy" onClick={() => void copyList()}>
           Copy list
+        </button>
+        <button type="button" className="md-brush-chip md-trace-saveflow" title="Save this trace as a flow to play step by step (one step per depth, or per hop of a path)" onClick={() => onCommand({ type: "saveTraceAsFlow" })}>
+          Save as flow
         </button>
         <button type="button" className={`md-brush-chip md-trace-export${mine.inExports ? " active" : ""}`} title="Exports, Copy as and previews dim like the screen while this is on" onClick={() => setTraceInExports(!mine.inExports)}>
           Export trace
