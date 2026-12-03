@@ -9,6 +9,7 @@
 // - arrow/line -> edge (source/target when bound, waypoints, arrowheads, dashed, elbow/curved)
 // - user customData (keys not starting with "mydraw") and links -> <object> attributes
 // - freedraw, embeds and iframes are skipped (reported in `warnings`)
+import { DEFAULT_LAYER_ID, defaultLayer, isPlainLayers, layerMap, layersOf, type Layer } from "./layers";
 import { endLabelRef, endLabelsOf } from "./endLabels";
 import { jumpOf } from "./lineJumps";
 import { flowOf } from "./flow";
@@ -53,6 +54,8 @@ export interface DrawioOptions {
   background?: string;
   /** Names of fonts outside Excalidraw's own set (mydraw's extra fonts), by font id. */
   fontNames?: Record<number, string>;
+  /** mydraw layers (item 22), bottom first: written as draw.io layers (hidden ones with visible="0", locked ones locked=1). */
+  layers?: readonly Layer[];
 }
 
 export interface DrawioResult {
@@ -224,6 +227,26 @@ const withCellIds = (c: Cell): Cell => ({
   source: c.source === undefined ? undefined : cellId(c.source),
   target: c.target === undefined ? undefined : cellId(c.target),
 });
+
+/** draw.io layer cell id for a mydraw layer: the default layer is "1". */
+const layerCellId = (id: string) => (id === DEFAULT_LAYER_ID ? "1" : `${ID_PREFIX}layer-${id}`);
+
+/** The root's layer cells: "1" alone, or one per mydraw layer (bottom first). */
+function layerCellsXml(layers: readonly Layer[] | undefined): string {
+  if (!layers || isPlainLayers(layers)) return `<mxCell id="1" parent="0"/>`;
+  const list = layersOf(layers);
+  const withDefault = list.some((l) => l.id === DEFAULT_LAYER_ID) ? list : [defaultLayer(), ...list];
+  return withDefault
+    .map((l) => `<mxCell id="${escapeXml(layerCellId(l.id))}" value="${escapeXml(l.name)}"${l.locked ? ' style="locked=1;"' : ""} parent="0"${l.visible ? "" : ' visible="0"'}/>`)
+    .join("");
+}
+
+/** A top-level cell (parent = the default layer) goes in its element's layer. */
+function inLayer(c: Cell, raw: Cell, layerOfEl: Map<string, string> | null): Cell {
+  if (!layerOfEl || raw.parent !== LAYER) return c;
+  const l = layerOfEl.get(raw.id);
+  return l && l !== DEFAULT_LAYER_ID ? { ...c, parent: layerCellId(l) } : c;
+}
 
 function cellXml(c: Cell): string {
   const kindAttr = (c.kind === "vertex" ? 'vertex="1"' : 'edge="1"') + (c.attrs ? ` ${c.attrs}` : "");
@@ -685,11 +708,13 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
 
   for (const [what, n] of Object.entries(skipped)) warnings.add(`skipped ${n} ${what}`);
 
+  const layerOfEl = opts.layers && !isPlainLayers(opts.layers) ? layerMap(live as never, opts.layers) : null;
   const bg = drawioColor(opts.background);
   const model =
     `<mxGraphModel dx="0" dy="0" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" math="0" shadow="0"${bg && bg !== "none" ? ` background="${bg}"` : ""}>` +
-    `<root><mxCell id="0"/><mxCell id="1" parent="0"/>` +
-    cells.map((c) => cellXml(withCellIds(c))).join("") +
+    `<root><mxCell id="0"/>` +
+    layerCellsXml(opts.layers) +
+    cells.map((c) => cellXml(inLayer(withCellIds(c), c, layerOfEl))).join("") +
     `</root></mxGraphModel>`;
   return `<diagram id="page-${index + 1}" name="${escapeXml(page.name || `Page-${index + 1}`)}">${model}</diagram>`;
 }

@@ -1,6 +1,7 @@
 // Headless export runner for the `mydraw` CLI. app/src/cli.ts loads index.html#headless in a hidden
 // window and calls window.__mydrawHeadless.run(job). One off-screen <Excalidraw> holds the input
 // drawing, and the app's own export code renders it (same output as the export dialog and MCP).
+import { emptyMeta } from "../../shared/drawingMeta";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useEffect, useState } from "react";
@@ -28,6 +29,7 @@ export interface HeadlessJob {
   pageSize?: PdfPageSize;
   actualSize: boolean;
   slideSize?: SlideSize;
+  layers?: "visible" | "all" | string[];
   /** Document title (format doc): the input file's name. */
   title?: string;
 }
@@ -80,6 +82,7 @@ async function run(api: ExcalidrawImperativeAPI, job: HeadlessJob): Promise<Head
     warnings.push(...scene.warnings);
     api.updateScene({ elements: scene.elements });
     api.addFiles(scene.files);
+    if (scene.layers) setMeta(api, { ...emptyMeta(), layers: scene.layers });
   } else {
     const scene = await parseDrawing(job.content);
     api.updateScene({ elements: scene.elements, appState: scene.appState as AppState });
@@ -113,6 +116,7 @@ async function run(api: ExcalidrawImperativeAPI, job: HeadlessJob): Promise<Head
     pageSize: job.pageSize ?? "fit",
     actualSize: job.actualSize,
     slideSize: job.slideSize ?? "16:9",
+    ...(job.layers ? { layers: job.layers } : {}),
     title: job.title,
   };
   if (job.scope === "frames" && !isPagedFormat(opts.format)) {

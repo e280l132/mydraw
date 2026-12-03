@@ -226,6 +226,7 @@ const server = new McpServer(
       "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
       "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
       "Title block / page numbers on every page: set_master {template: \"engineering\" | \"simple\" | \"network\", anchor: {corner, dx, dy}, fields: {title, author}} (or ids of elements you drew, with {page} / {pages} / {date} / {title} / {file} / {version} / {author} in their text) puts one locked copy on every frame; export {master: false} leaves it out; get_scene shows `master` and `masterOf` (the frame) on the copies.",
+      "Layers: set_layer {layer: \"Physical\"} creates one; put things in it with layer on add_elements / update_elements / build_diagram nodes and zones; set_layer {layer, visible: false} hides it (left out of exports unless export layers: \"all\"); tags on elements + set_layer {tagFilter} show a subset. get_scene shows layer and tags per element.",
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
@@ -396,6 +397,10 @@ tool(
     slideSize: z.enum(["16:9", "4:3"]).optional().describe("PPTX slide size, default 16:9"),
     trace: z.boolean().optional().describe("Dim the export like the trace shown in the app (trace {show: true} first); exports ignore a trace otherwise"),
     master: z.boolean().optional().describe("false = leave the master page (title block) out; default true (set_master)"),
+    layers: z
+      .union([z.enum(["visible", "all"]), z.array(z.string())])
+      .optional()
+      .describe("Which layers: visible (default: what the screen shows, hidden layers left out), all, or a list of layer names / ids (list_layers)"),
   },
   call("export"),
 );
@@ -463,6 +468,7 @@ tool(
     'Text: {type:"text", x, y, text, fontSize, fontFamily (a name from list_fonts, e.g. "Inter Bold" or "Caveat"), textAlign, textOutline:{color, width?} (outline around the letters)}; labels take fontFamily too. Any shape, text, line, arrow, freedraw or image takes shadow: true | "soft"|"drop"|"lifted"|"hard"|"glow"|"long"|"inner"|"elevated"|"neon"|"extrude"|"float" | {preset?, kind: drop|inner|layered|extrude|contact, color, opacity, blur, distance, angle, amount}. Rectangles, diamonds and ellipses take gradient: "sky"|"sunset"|"mint"|"grape"|"slate"|"peach"|"glow"|"spot" (preset) or {from, to (names or hex), kind: "linear"|"radial", angle (degrees, 90 = top to bottom)}. Rectangles, diamonds, ellipses and closed lines with a pattern fill (hachure, cross-hatch, ...) take fillPattern: {weight (line width 0.25-8 px), gap (spacing 2-48 px)}; otherwise the hatch follows strokeWidth (weight = strokeWidth/2, gap = strokeWidth*4). Frames: {type:"frame", x, y, width, height, name, children:[ids]}.',
     'Arrows/lines: {type:"arrow"|"line", from:id, to:id, label, startLabel, endLabel, routing:"straight"|"elbow"|"curved"} draws a bound connector edge to edge (ids may be earlier in the same call or already in the drawing); or give x, y, points:[[0,0],[dx,dy],...] for a free line. startLabel / endLabel = small labels beside the arrow\'s ends ("eth0", "port 12", "1..*"), free texts that follow the arrow and go with it. jump: "arc" | "gap" | {style, size} = hop over / break at crossings with arrows below it. flow: true | speed | style | {style, speed} on an arrow animates it.',
     "pinned: true on a shape, text, image or zone keeps it in place for auto_layout, tidy, align, distribute and snap.",
+    "layer: a layer name or id (list_layers; a new name creates the layer) puts the element in that layer; tags: [\"prod\", \"phase-2\"] adds free-form tags (the Layers panel filters by them). Default layer: the active one.",
     "badges (data badges drawn on a shape or icon node from its properties, moving and exporting with it: a list of {kind dot|text|progress|icon, key (property shown) or value, position top-right|top-left|bottom-right|bottom-left|top|bottom, colorMap {value: color} for dots/pills (default: up/ok/running green, warn/degraded orange, down/error/stopped red), color, icon (glyph like \"⚠\"), stencil (an icon badge drawn from a stencil: id or \"Collection:query\", e.g. \"Dashboard Icons:grafana\"; the glyph shows until it loads)}; \"status\" = a status dot from the status property; null removes).",
     'Dimension lines: {type:"dimension", start:[x,y], end:[x,y]} = an arrow with bar ends labelled with its length in the drawing\'s units (set_scale); the label follows when it is moved.',
     "Colors are hex. Unset style fields use the drawing's current style.",
@@ -506,6 +512,7 @@ tool(
     "Change elements: [{id, ...fields}]. Fields: x, y, dx, dy, width, height, angle, strokeColor, backgroundColor, fillStyle (solid|hachure|cross-hatch|zigzag|zigzag-line|dots|dashed), strokeWidth, strokeStyle (solid|dashed|dotted|short-dash|long-dash|dash-dot|dash-dot-dot|fine-dot|sparse-dot), roughness, opacity, roundness, text, fontSize, fontFamily, textAlign, link, locked, name (frames), startArrowhead, endArrowhead,",
     "label (shape/arrow label text, icon-node caption or zone title; null removes it), startLabel / endLabel (arrows and lines: the small labels beside the start / end, e.g. ports; null removes), data (merged into custom properties, e.g. {ip, hostname}), routing (arrows: straight|elbow|curved), jump (arrows and lines: arc | gap | none, or {style, size 6-16 px}: hop over / break at crossings with arrows below), flow (arrows: true | slow | normal | fast | a style such as packets, pulse, comet | {style, speed} animates the arrow; false stops it), textOutline ({color, width?} = a colored outline around the letters, width 0.5-16 px, default 2, drawn at most fontSize/4; on a shape or arrow it outlines the label; null removes it),",
     "shadow (true = soft, a preset soft|drop|lifted|hard|glow|long|inner|elevated|neon|extrude|float, or {preset?, kind drop|inner|layered|extrude|contact, color hex, opacity 0-1, blur 0-80, distance 0-80, angle degrees with 90 = down, amount 0-100}; null removes; on an icon node it goes under the icon), shadowLabel (true: the label or caption gets the same shadow; false removes it). gradient (rectangles/diamonds/ellipses: preset sky|sunset|mint|grape|slate|peach|glow|spot, or {from, to, kind linear|radial, angle}; null = flat fill). fillPattern (pattern fills: {weight?, gap?} px = hatch line width and spacing; null = follow the stroke width again; changing strokeWidth alone keeps the hatch as it was). iconStyle (icons, icon nodes and drawn shapes: original | pen | marker | pencil | crayon | ink | line-art | hatch | wobble, or {preset, roughness, fill, outline, weight, offset, hatchGap, hatchAngle, doubleStroke, texture, seed}; a new seed redraws the strokes). pinned (true/false: keep it in place for auto_layout, tidy, align, distribute and snap; on a label or icon image it pins the shape or node). badges (data badges drawn on a shape or icon node from its properties, moving and exporting with it: a list of {kind dot|text|progress|icon, key (property shown) or value, position top-right|top-left|bottom-right|bottom-left|top|bottom, colorMap {value: color} for dots/pills (default: up/ok/running green, warn/degraded orange, down/error/stopped red), color, icon (glyph like \"⚠\"), stencil (an icon badge drawn from a stencil: id or \"Collection:query\", e.g. \"Dashboard Icons:grafana\"; the glyph shows until it loads)}; \"status\" = a status dot from the status property; null removes).",
+    "layer (a layer name or id; new names create the layer) and tags (a list; null clears) go on the shape or node (a label counts as its shape). Layer changes are not undo steps.",
     "Moved or resized shapes keep their label centred and their arrows attached.",
   ].join(" "),
   { drawing, updates: z.array(loose) },
@@ -742,7 +749,7 @@ tool("group", "Group elements (their existing groups and labels come along). Ret
 tool("ungroup", "Remove a group: by groupId, or the outermost group of each of the given elements.", { drawing, ids: ids.optional(), groupId: z.string().optional() }, call("ungroup"));
 tool(
   "select",
-  "Select elements in the app (empty list clears the selection). With `where`, select by what things are instead (whole groups, like a click): type shape|arrow|line|text|icon|zone|image|frame|freedraw, kind (legend category), color (stroke, fill or icon color), zone (inside that zone, any depth), pinned; combined with ids it narrows those. Returns the ids selected.",
+  "Select elements in the app (empty list clears the selection). With `where`, select by what things are instead (whole groups, like a click): type shape|arrow|line|text|icon|zone|image|frame|freedraw, kind (legend category), color (stroke, fill or icon color), zone (inside that zone, any depth), pinned, layer (name or id), tag; combined with ids it narrows those. Returns the ids selected.",
   {
     drawing,
     ids: ids.optional(),
@@ -753,6 +760,8 @@ tool(
         color: z.string().optional(),
         zone: z.string().optional(),
         pinned: z.boolean().optional(),
+        layer: z.string().optional().describe("Layer name or id"),
+        tag: z.string().optional(),
       })
       .optional(),
   },
@@ -854,6 +863,8 @@ const node = z
     link: z.string().optional(),
     pinned: z.boolean().optional().describe("Keep this node in place: auto_layout, tidy, align and rebuilds (replace) don't move it"),
     badges: badgeList.optional().describe("Data badges from the node's data, e.g. [{kind: \"dot\", key: \"status\"}, {kind: \"text\", key: \"vlan\", position: \"top\"}]"),
+    layer: z.string().optional().describe("Layer name or id (a new name creates the layer), e.g. \"Physical\" / \"Logical\""),
+    tags: z.array(z.string()).optional().describe("Free-form tags, e.g. [\"prod\"]"),
   })
   .describe("A node: a shape with a label, or an icon with a caption");
 const zone = z.object({
@@ -865,6 +876,8 @@ const zone = z.object({
   style: lineStyle.optional(),
   locked: z.boolean().optional().describe("Default true (users can't drag it by accident)"),
   pinned: z.boolean().optional().describe("Keep the zone and its contents in place for auto_layout, tidy and rebuilds"),
+  layer: z.string().optional().describe("Layer name or id (a new name creates the layer)"),
+  tags: z.array(z.string()).optional(),
   kind: z
     .enum(["cloud", "region", "az", "vpc", "subnet-public", "subnet-private", "security-group", "autoscaling", "cluster", "namespace", "network", "dmz", "onprem", "trust", "tier", "group"])
     .optional()
@@ -1184,6 +1197,30 @@ tool(
   "Remove the master page: every frame loses its title block (one undo step). The component stays in the drawing as a plain component.",
   { drawing },
   call("remove_master"),
+);
+// layers and tags (item 22)
+tool(
+  "list_layers",
+  "The drawing's layers, top first: id, name, visible, locked, element count, which one is active (new shapes go there); plus every tag in use with its count and the tag filter if one is on.",
+  { drawing },
+  call("list_layers"),
+);
+tool(
+  "set_layer",
+  "Create or change a layer (a new name creates it). visible false hides its elements (not drawn, not selectable, left out of exports by default); locked true keeps them shown but unselectable; name renames; index moves it (0 = top); active true makes new shapes land in it; ids moves those elements into it; delete true removes it (its elements go to the default layer). tagFilter (a list of tags, or null) shows only elements with one of those tags (layer optional then). Saved with the drawing; not undo steps.",
+  {
+    drawing,
+    layer: z.string().optional().describe("Layer name or id"),
+    name: z.string().optional(),
+    visible: z.boolean().optional(),
+    locked: z.boolean().optional(),
+    index: z.number().optional().describe("Position, 0 = top"),
+    active: z.boolean().optional(),
+    ids: ids.optional().describe("Elements to move into the layer (whole groups, labels and zone titles follow)"),
+    delete: z.boolean().optional(),
+    tagFilter: z.union([z.array(z.string()), z.null()]).optional(),
+  },
+  call("set_layer"),
 );
 // tables (item 20)
 tool(

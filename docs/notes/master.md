@@ -13,3 +13,4 @@ Agent notes (read when working on this area).
 - **Not undoable**: the master flag, anchor and fields are component meta (like components): undo reverts the copies, not the spec; the next sync puts copies back in step with the spec.
 - **Limits**: no revision table in the starter blocks (a table inside a component copy is not supported); a master copy is never scaled (frames of any size get the same block); rotated masters are not supported; {version} updates after a save (it is read from version history, not from the open drawing); the per-page opt-out is not shown on the frame itself (dialog only).
 - Smoke "Master page (item 21)".
+- **Layers** (item 22, `docs/notes/layers.md`): copies carry `mydrawLayer: "master"`; `setMaster` adds the "Master" layer (`ensureMasterLayer`), so hiding / locking that layer hides / locks every title block.

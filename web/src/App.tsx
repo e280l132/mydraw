@@ -68,6 +68,8 @@ import { Rulers } from "./Rulers";
 import { ScaleDialog } from "./ScaleDialog";
 import { MasterPageDialog } from "./MasterPageDialog";
 import { setMasterInfo, syncMaster } from "./masterSync";
+import { LayersPanel } from "./LayersPanel";
+import { forgetLayers, refreshLayers, syncLayers } from "./layerOps";
 import { RulesDialog } from "./RulesDialog";
 import { DataSourcesDialog } from "./DataSourcesDialog";
 import { armDimension, measureSelection, selectionMeasure, syncDimensions } from "./dimensionOps";
@@ -108,8 +110,8 @@ import { fileLink } from "../../shared/links";
 import { selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
-import { addDrawingColor, COMPONENTS_EVENT, DATA_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
-import type { DrawingMeta } from "../../shared/drawingMeta";
+import { addDrawingColor, LAYERS_EVENT, COMPONENTS_EVENT, DATA_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
+import { emptyMeta, type DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
 import { ToolbarExtras } from "./ToolbarExtras";
@@ -457,6 +459,13 @@ export function App() {
       return !v;
     });
   }, []);
+  const [layersOpen, setLayersOpen] = useState(() => localStorage.getItem("mydraw.layersPanel") === "1");
+  const toggleLayers = useCallback(() => {
+    setLayersOpen((v) => {
+      localStorage.setItem("mydraw.layersPanel", v ? "0" : "1");
+      return !v;
+    });
+  }, []);
   const [addLabels, setAddLabels] = useState(() => localStorage.getItem("mydraw.addLabels") !== "0");
   const [saveSelection, setSaveSelection] = useState<(StencilContent & { suggestedName: string }) | null>(null);
   const [renaming, setRenaming] = useState<LibraryItem | null>(null);
@@ -501,10 +510,10 @@ export function App() {
   const menuPanels = useMemo<MenuPanels>(
     () => {
       const api = apis.current.get(activeId);
-      return { stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned, minimap: minimapOpen, code: codeOpen, jumps: !!(api && getJumps(api)) };
+      return { stencils: panelOpen, pages: pagesOpen, lint: lintOpen, pinned: panelPinned, minimap: minimapOpen, layers: layersOpen, code: codeOpen, jumps: !!(api && getJumps(api)) };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen, codeOpen, activeId, jumpsTick],
+    [panelOpen, pagesOpen, lintOpen, panelPinned, minimapOpen, layersOpen, codeOpen, activeId, jumpsTick],
   );
   const dataLinks = useRef(new Map<string, () => void>());
   // Pinned units stay put when dragged or nudged (web/src/pinDrag.ts looks the drawing up here).
@@ -695,6 +704,7 @@ export function App() {
         if (!pt) patternTrackers.current.set(id, (pt = newPatternTracker()));
         pinPatterns(zoneApi, pt, elements);
         syncDimensions(zoneApi, elements, appState);
+        syncLayers(zoneApi, elements, appState);
         deselectHidden(zoneApi, elements, appState);
         syncPlaceholders(zoneApi, elements, appState);
         syncTables(zoneApi, elements, appState);
@@ -1454,6 +1464,7 @@ export function App() {
               dirty: true,
               conflict: null,
               keep: true,
+              ...(imported.layers ? { meta: { ...emptyMeta(), layers: imported.layers } } : {}),
               initialData: initialDataFor({ elements: imported.elements, appState: {}, files: Object.fromEntries(imported.files.map((x) => [x.id, x])) }, style),
             });
             if (imported.warnings.length) showToast(`Imported ${f.path.split(/[\\/]/).pop()} with notes: ${imported.warnings.join("; ")}`);
@@ -1530,6 +1541,8 @@ export function App() {
       clearTimers(id);
       dataLinks.current.get(id)?.();
       dataLinks.current.delete(id);
+      const closing = apis.current.get(id);
+      if (closing) forgetLayers(closing);
       forgetTab(id);
       dropEdit(id);
       apis.current.delete(id);
@@ -1668,6 +1681,8 @@ export function App() {
           return togglePinPanel();
         case "toggleMinimap":
           return toggleMinimap();
+        case "toggleLayers":
+          return toggleLayers();
         case "toggleCodePane":
           return toggleCodePane();
         case "toggleJumpsEverywhere":
@@ -2263,6 +2278,13 @@ export function App() {
         void onCommand({ type: "trace" });
         return;
       }
+      if (e.altKey && e.shiftKey && e.code === "KeyL") {
+        // ⇧⌥⌘L: layers panel.
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "toggleLayers" });
+        return;
+      }
       if (e.altKey && e.shiftKey && e.code === "KeyO") {
         // ⇧⌥⌘O: minimap.
         e.preventDefault();
@@ -2464,6 +2486,24 @@ export function App() {
         .catch(() => undefined);
     }
   }, [tabs, componentsTick]);
+
+  // Layers changed (item 22): hidden / locked sets follow; an edit leaves the drawing unsaved.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ api: ExcalidrawImperativeAPI; edited: boolean }>).detail;
+      if (!d?.api) return;
+      refreshLayers(d.api);
+      if (!d.edited) return;
+      for (const [id, a] of apis.current) {
+        if (a !== d.api) continue;
+        baselines.current.set(id, RECOVERED);
+        if (!getTab(id)?.dirty) patchTab(id, { dirty: true });
+        scheduleBackground(id);
+      }
+    };
+    window.addEventListener(LAYERS_EVENT, on);
+    return () => window.removeEventListener(LAYERS_EVENT, on);
+  }, [patchTab, scheduleBackground]);
 
   // Components changed (item 19): the panel's "This drawing" tab re-reads them; an edit leaves the drawing unsaved.
   useEffect(() => {
@@ -2902,6 +2942,7 @@ export function App() {
       {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} hold={HIGHLIGHT_MS[settings?.askClaude.highlight ?? "normal"]} />}
       {activeId && settings?.rulers && <Rulers key={`rulers-${activeId}`} getApi={getActiveApi} onToast={showToast} />}
       {activeId && minimapOpen && <Minimap key={`map-${activeId}`} getApi={getActiveApi} onClose={toggleMinimap} />}
+      {activeId && layersOpen && <LayersPanel key={`layers-${activeId}`} getApi={getActiveApi} onClose={toggleLayers} onToast={showToast} />}
       {activeId && (
         <PropertyTip
           key={`tip-${activeId}`}

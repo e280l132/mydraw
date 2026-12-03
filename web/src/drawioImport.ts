@@ -2,6 +2,7 @@
 // the same builders as the agent tools: zones are mydraw zones (makeZone), labelled images are icon
 // nodes (makeIconNode), shapes/text/edges go through buildElements (bound arrows). Several pages
 // become frames stacked top to bottom. Used by the CLI (`mydraw convert x.drawio`).
+import { normalizeLayers, withLayer, type Layer } from "../../shared/layers";
 import { RENDERED_KEY, TEMPLATE_KEY } from "../../shared/placeholders";
 import { strokeFromDrawio } from "../../shared/dash";
 import { gradientFromDrawio } from "../../shared/gradient";
@@ -29,6 +30,8 @@ export interface DrawioScene {
   files: BinaryFileData[];
   warnings: string[];
   pages: number;
+  /** draw.io layers (item 22), bottom first; absent when the file has only its default layer. */
+  layers?: Layer[];
 }
 
 async function fileFromDataUrl(dataURL: string): Promise<BinaryFileData | null> {
@@ -283,6 +286,8 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
   const frameOf = new Map(page.shapes.filter((s) => s.frame).map((s) => [ids(s.id), ids(s.frame!)]));
   // draw.io placeholders=1 labels keep their template (label placeholders, web/src/placeholderSync.ts).
   const templates = new Map(page.shapes.filter((s) => s.labelTemplate).map((s) => [ids(s.id), s]));
+  // draw.io layers (item 22): cells outside the default layer keep theirs.
+  const layerOf = new Map(Object.entries(page.layerOf ?? {}).map(([k, v]) => [ids(k), v]));
   const placed = all.map((el) => {
     const owner = (el as El & { containerId?: string | null }).containerId ?? el.id;
     const base = owner.replace(/\.(img|title|start|end)$/, ""); // icon image / zone title / end label -> its node / zone / arrow
@@ -290,6 +295,8 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
     let out = f ? newElementWith(el, { frameId: f }) : el;
     const tpl = el.type === "text" ? templates.get(base) : undefined;
     if (tpl) out = newElementWith(out, { customData: { ...(out.customData ?? {}), [TEMPLATE_KEY]: tpl.labelTemplate, [RENDERED_KEY]: (out as El & { originalText?: string }).originalText ?? tpl.label } } as never);
+    const layer = layerOf.get(base);
+    if (layer) out = newElementWith(out, { customData: withLayer(out.customData as Loose | undefined, layer) } as never);
     return out;
   });
   return { elements: [...placed, ...frames], files };
@@ -338,5 +345,8 @@ export async function drawioToScene(xml: string, st: AppState): Promise<DrawioSc
     }
   }
   if (!elements.length) throw new Error("the draw.io file has nothing that can be imported");
-  return { elements, files, warnings: [...warnings], pages: doc.pages.length };
+  // Layers of every page, by id (the first page's name wins).
+  const layers: Layer[] = [];
+  for (const page of doc.pages) for (const l of page.layers ?? []) if (!layers.some((x) => x.id === l.id)) layers.push(l);
+  return { elements, files, warnings: [...warnings], pages: doc.pages.length, ...(layers.length ? { layers: normalizeLayers(layers) } : {}) };
 }

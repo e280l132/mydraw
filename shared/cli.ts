@@ -35,6 +35,8 @@ Options:
   --page <fit|a4|letter>  pdf page size (default fit: page = drawing size)
   --actual-size           pdf on a4/letter at 100%, over several sheets if needed
   --slides <16:9|4:3>     pptx slide size (default 16:9)
+  --layers <which>        visible (default: hidden layers left out), all, or layer names
+                          separated by commas, e.g. --layers "Physical,Notes"
   -q, --quiet             print nothing but errors
 
 Inputs: .excalidraw (also .json) and .drawio/.xml (draw.io; best effort, skipped parts are
@@ -57,6 +59,8 @@ export interface CliExport {
   pageSize?: PdfPageSize;
   actualSize: boolean;
   slideSize?: SlideSize;
+  /** Layers (item 22): visible (default), all, or layer names / ids. */
+  layers?: "visible" | "all" | string[];
   quiet: boolean;
 }
 
@@ -64,7 +68,7 @@ export type CliCommand = { command: "help" } | { command: "version" } | CliExpor
 
 export class CliUsageError extends Error {}
 
-const VALUE_OPTS = new Set(["-o", "--output", "-f", "--format", "--to", "--frame", "--scope", "--padding", "--scale", "--background", "--quality", "--page", "--slides"]);
+const VALUE_OPTS = new Set(["-o", "--output", "-f", "--format", "--to", "--frame", "--scope", "--padding", "--scale", "--background", "--quality", "--page", "--slides", "--layers"]);
 
 export function parseCliArgs(argv: readonly string[]): CliCommand {
   const args = [...argv];
@@ -149,6 +153,14 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
   if (bg !== undefined && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(bg)) throw new CliUsageError("--background must be a hex color like #ffffff");
   if (bg !== undefined && flags.has("--no-background")) throw new CliUsageError("--background and --no-background conflict");
 
+  const layersOpt = opt["--layers"];
+  let layers: CliExport["layers"];
+  if (layersOpt !== undefined) {
+    const v = layersOpt.trim();
+    if (!v) throw new CliUsageError("--layers needs visible, all or layer names");
+    layers = v === "visible" || v === "all" ? v : v.split(",").map((x) => x.trim()).filter(Boolean);
+  }
+
   return {
     command: "export",
     input: pos[0],
@@ -166,6 +178,7 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
     pageSize: page as PdfPageSize | undefined,
     actualSize: flags.has("--actual-size"),
     slideSize: slides as SlideSize | undefined,
+    ...(layers ? { layers } : {}),
     quiet: flags.has("--quiet"),
   };
 }

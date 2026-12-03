@@ -2,6 +2,8 @@
 // panel next to the Colors & styles section, for one selected shape or icon node. Values live in the
 // element's customData (shared/properties.ts) and feed the inventory table, CSV and `get_inventory`.
 // Note: Excalidraw's undo does not track customData, so property edits are not undoable.
+import { normalizeTags, tagsOf } from "../../shared/layers";
+import { setTags } from "./layerOps";
 import { placeholderKeys } from "../../shared/placeholders";
 import { badgesOf, BADGE_POSITIONS, type BadgeKind, type BadgePosition } from "../../shared/badges";
 import { setBadges } from "./badgeOps";
@@ -142,6 +144,7 @@ export function PropertiesSection({ api, tick }: Props) {
         </div>
       )}
       {!collapsed && <BadgeRow api={api} target={target} />}
+      {!collapsed && <TagRow api={api} target={target} />}
       {!collapsed && inLabel.length > 0 && (
         <div className="md-props-inlabel" title="The label shows these values and updates when they change">
           Used in label: {inLabel.map((k) => PROPERTY_FIELDS.find((f) => f.key === k)?.label ?? k).join(", ")}
@@ -179,6 +182,46 @@ export function PropertiesSection({ api, tick }: Props) {
 }
 
 /** Data badges (shared/badges.ts) of the node: chips with ×, and a small adder. */
+/** Tags (item 22): chips with ×, type and Enter (or comma) to add. The Layers panel filters by them. */
+function TagRow({ api, target }: { api: ExcalidrawImperativeAPI; target: El }) {
+  const tags = tagsOf(target);
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const t = normalizeTags(draft);
+    if (t.length) setTags(api, [target.id], t, "add");
+    setDraft("");
+  };
+  return (
+    <div className="md-props-badges md-props-tags">
+      <span className="md-props-badges-title">Tags</span>
+      {tags.map((t) => (
+        <span key={t} className="md-tag-chip md-props-tag" data-tag={t}>
+          {t}
+          <button type="button" className="md-props-tag-x" aria-label={`Remove tag ${t}`} onClick={() => setTags(api, [target.id], [t], "remove")}>
+            ×
+          </button>
+        </span>
+      ))}
+      <input
+        className="md-props-tag-input"
+        value={draft}
+        placeholder="add tag"
+        aria-label="Add a tag"
+        spellCheck={false}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter" || e.key === ",") {
+            e.preventDefault();
+            add();
+          }
+        }}
+        onBlur={add}
+      />
+    </div>
+  );
+}
+
 function BadgeRow({ api, target }: { api: ExcalidrawImperativeAPI; target: El }) {
   const own = badgesOf(target.customData);
   const ruled = Array.isArray(target.customData?.mydrawRuleBadges) ? (target.customData.mydrawRuleBadges as unknown[]).length : 0;

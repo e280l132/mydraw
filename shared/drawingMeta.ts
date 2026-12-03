@@ -12,6 +12,7 @@ import { normalizeRules, type Rule } from "./rules";
 import { normalizeSources, type DataSource } from "./dataLink";
 import { normalizeFlows, type Flow } from "./flows";
 import { normalizeComponents, type ComponentDef } from "./components";
+import { isPlainLayers, normalizeLayers, type Layer } from "./layers";
 
 export const META_KEY = "mydraw";
 /**
@@ -41,6 +42,8 @@ export interface DrawingMeta {
   flows?: Flow[];
   /** Components (shared/components.ts), in the file's "mydrawData" key. */
   components?: ComponentDef[];
+  /** Layers (shared/layers.ts), bottom to top, in the file's "mydrawData" key; absent = the default layer only. */
+  layers?: Layer[];
 }
 
 /** The "mydrawData" part of a drawing's meta (absent when empty). */
@@ -50,17 +53,19 @@ export function dataBlockOf(meta: DrawingMeta): Record<string, unknown> | null {
   if (meta.dataSources?.length) out.dataSources = meta.dataSources;
   if (meta.flows?.length) out.flows = meta.flows;
   if (meta.components?.length) out.components = meta.components;
+  if (meta.layers?.length && !isPlainLayers(meta.layers)) out.layers = meta.layers;
   return Object.keys(out).length ? out : null;
 }
 
 /** Untrusted "mydrawData" value -> the meta fields it holds. */
-export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources" | "flows" | "components"> {
+export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources" | "flows" | "components" | "layers"> {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const rules = normalizeRules(r.rules);
   const dataSources = normalizeSources(r.dataSources);
   const flows = normalizeFlows(r.flows);
   const components = normalizeComponents(r.components);
-  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}), ...(flows.length ? { flows } : {}), ...(components.length ? { components } : {}) };
+  const layers = normalizeLayers(r.layers);
+  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}), ...(flows.length ? { flows } : {}), ...(components.length ? { components } : {}), ...(layers.length ? { layers } : {}) };
 }
 
 const HEX = /^#[0-9a-f]{6}$/;

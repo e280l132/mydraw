@@ -9,6 +9,7 @@ import { normalizeRules, type Rule } from "../../shared/rules";
 import { normalizeSources, type DataSource } from "../../shared/dataLink";
 import { normalizeFlows, type Flow } from "../../shared/flows";
 import { normalizeComponents, type ComponentDef } from "../../shared/components";
+import { layersOf, normalizeLayers, type Layer } from "../../shared/layers";
 import type { BinaryFileData } from "@excalidraw/excalidraw/types";
 
 /** Fired when a drawing's data sources change (detail: its API): links are restarted. */
@@ -38,7 +39,7 @@ export function getMeta(api: ExcalidrawImperativeAPI): DrawingMeta {
 }
 
 export function setMeta(api: ExcalidrawImperativeAPI, meta: DrawingMeta): void {
-  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])], flows: [...(meta.flows ?? [])], components: [...(meta.components ?? [])] });
+  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])], flows: [...(meta.flows ?? [])], components: [...(meta.components ?? [])], layers: [...(meta.layers ?? [])] });
   try {
     addComponentFiles(api);
   } catch {
@@ -50,6 +51,7 @@ export function setMeta(api: ExcalidrawImperativeAPI, meta: DrawingMeta): void {
   window.dispatchEvent(new CustomEvent(RULES_EVENT));
   window.dispatchEvent(new CustomEvent(JUMPS_EVENT, { detail: api }));
   window.dispatchEvent(new CustomEvent(FLOWS_EVENT, { detail: { api, edited: false } }));
+  window.dispatchEvent(new CustomEvent(LAYERS_EVENT, { detail: { api, edited: false } }));
 }
 
 /** Fired when a drawing's flows change (detail: {api, edited}: edited = by the user or Claude, so the tab is unsaved). */
@@ -156,4 +158,20 @@ export function addDrawingColor(api: ExcalidrawImperativeAPI, hex: string): stri
 /** Give a drawing a new history id: used by Save As, so the copy starts its own history. */
 export function forkHistory(api: ExcalidrawImperativeAPI): void {
   getMeta(api).id = newHistoryId();
+}
+
+/** Fired when a drawing's layers change (detail: {api, edited}: edited = the tab becomes unsaved). Not part of undo. */
+export const LAYERS_EVENT = "mydraw-layers";
+
+/** The drawing's layers, bottom to top (the default layer alone when none are stored). */
+export function getLayers(api: ExcalidrawImperativeAPI): Layer[] {
+  return layersOf(getMeta(api).layers);
+}
+
+/** Replace the drawing's layers (normalized). Not part of undo. */
+export function setLayers(api: ExcalidrawImperativeAPI, layers: unknown): Layer[] {
+  const list = normalizeLayers(layers);
+  getMeta(api).layers = list;
+  window.dispatchEvent(new CustomEvent(LAYERS_EVENT, { detail: { api, edited: true } }));
+  return layersOf(list);
 }

@@ -1,4 +1,5 @@
 import { masterState } from "./masterSync";
+import { getLayers } from "./drawingMeta";
 import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { isPagedFormat } from "../../shared/agent";
@@ -63,6 +64,8 @@ interface Props {
 
 export function ExportDialog({ api, title, filePath, autoExport, initialFormat, onAutoExport, pageView, onPageView, onClose, onDone }: Props) {
   const hasMaster = !!masterState(api).spec?.enabled;
+  // Layers (item 22): a choice only when some layer is hidden.
+  const hiddenLayers = getLayers(api).filter((l) => !l.visible).length;
   const frames = listFrames(api);
   const [opts, setOpts] = useState<ExportOptions>(() => {
     const o = { ...loadExportOptions(), ...(initialFormat ? { format: initialFormat } : {}) };
@@ -360,6 +363,12 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
                   <label className="md-check">
                     <input type="checkbox" className="md-export-master" checked={opts.master !== false} onChange={(e) => set("master", e.target.checked)} />
                     Master page (title block)
+                  </label>
+                )}
+                {hiddenLayers > 0 && (
+                  <label className="md-check">
+                    <input type="checkbox" className="md-export-layers" checked={opts.layers === "all"} onChange={(e) => set("layers", e.target.checked ? "all" : undefined)} />
+                    Include hidden layers ({hiddenLayers})
                   </label>
                 )}
                 {(opts.format === "png" || opts.format === "svg") && (

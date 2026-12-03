@@ -1,6 +1,7 @@
 // Element-level helpers for agent commands: compact descriptions, building elements from skeletons,
 // binding arrows, relabeling and rerouting. Functions here never call updateScene; the executor
 // collects their results and applies each command as one scene update (= one undo step).
+import { LAYER_KEY, normalizeTags, tagsOf, withLayer, withTags } from "../../../shared/layers";
 import { badgesOf, BADGES_KEY, normalizeBadges } from "../../../shared/badges";
 import { iconSketchPreset, storedIconSketch, type IconSketch } from "../../../shared/iconSketch";
 import { requireFillStyle } from "../../../shared/fills";
@@ -286,6 +287,9 @@ export function describe(el: El, map: ElMap): Loose {
   if (el.link) o.link = el.link;
   if (el.locked) o.locked = true;
   if (isPinned(el)) o.pinned = true;
+  if (typeof el.customData?.[LAYER_KEY] === "string") o.layer = el.customData[LAYER_KEY];
+  const tags = tagsOf(el);
+  if (tags.length) o.tags = tags;
   const ownBadges = badgesOf(el.customData);
   if (ownBadges.length) o.badges = ownBadges;
   if (el.customData?.mydrawRuleStyle) o.ruleStyled = true;
@@ -400,6 +404,16 @@ function withDefaults(sk: Loose, st: AppState): Loose {
     if (sk.type === "arrow" || sk.type === "line") throw new Error(`pinned applies to shapes, text, images and zones; arrows follow what they connect`);
     delete out.pinned;
     out.customData = withPin(out.customData as Loose | undefined, sk.pinned);
+  }
+  // Layers and tags (item 22): `layer` is a layer id here (the executor resolves names first).
+  if (sk.layer !== undefined) {
+    if (typeof sk.layer !== "string") throw new Error("layer must be a layer name");
+    delete out.layer;
+    out.customData = withLayer(out.customData as Loose | undefined, sk.layer);
+  }
+  if (sk.tags !== undefined) {
+    delete out.tags;
+    out.customData = withTags(out.customData as Loose | undefined, normalizeTags(sk.tags));
   }
   if (sk.badges !== undefined) {
     delete out.badges;
@@ -1057,7 +1071,7 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
     ids.push(id);
     const patch: Loose = {};
     for (const [k, v] of Object.entries(u)) {
-      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned" || k === "badges" || k === "startLabel" || k === "endLabel" || k === "jump" || k === "flow") continue;
+      if (k === "id" || k === "label" || k === "dx" || k === "dy" || k === "data" || k === "routing" || k === "textOutline" || k === "shadow" || k === "shadowLabel" || k === "strokeStyle" || k === "gradient" || k === "fillPattern" || k === "pinned" || k === "badges" || k === "startLabel" || k === "endLabel" || k === "jump" || k === "flow" || k === "layer" || k === "tags") continue;
       if (!UPDATABLE.has(k)) throw new Error(`"${k}" can't be updated here (use raw_update for other fields)`);
       patch[k] =
         (k === "strokeColor" || k === "backgroundColor") && typeof v === "string"
@@ -1113,6 +1127,22 @@ export function applyUpdates(updates: unknown[], scene: readonly El[], st: AppSt
       const holder = container && map.get(container) ? map.get(container)! : bindTarget(el, map);
       if (holder.id === el.id) patch.customData = withPin((patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined), u.pinned);
       else set(newElementWith(map.get(holder.id) ?? holder, { customData: withPin((map.get(holder.id) ?? holder).customData as Loose | undefined, u.pinned) } as never));
+    }
+    if (u.layer !== undefined || u.tags !== undefined) {
+      // Layers and tags (item 22) go on the unit's main element: a label or icon image counts as its shape/node.
+      const container = el.type === "text" ? ((el as El & Loose).containerId as string | null | undefined) : null;
+      const holder = container && map.get(container) ? map.get(container)! : bindTarget(el, map);
+      const apply = (data: Loose | undefined) => {
+        let d: Loose = { ...(data ?? {}) };
+        if (u.layer !== undefined) {
+          if (typeof u.layer !== "string") throw new Error(`"${id}": layer must be a layer name`);
+          d = withLayer(d, u.layer);
+        }
+        if (u.tags !== undefined) d = withTags(d, u.tags === null ? [] : normalizeTags(u.tags));
+        return d;
+      };
+      if (holder.id === el.id) patch.customData = apply((patch.customData as Loose | undefined) ?? (el.customData as Loose | undefined));
+      else set(newElementWith(map.get(holder.id) ?? holder, { customData: apply((map.get(holder.id) ?? holder).customData as Loose | undefined) } as never));
     }
     if (u.badges !== undefined) {
       // Data badges (shared/badges.ts) go on the node: a label or icon image counts as its shape/node.

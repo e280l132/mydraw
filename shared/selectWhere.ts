@@ -15,6 +15,10 @@ export interface SelectWhere {
   zone?: string;
   /** Pinned (shared/pin.ts) or not. */
   pinned?: boolean;
+  /** In this layer (id; elements without one are in "default"), shared/layers.ts. */
+  layer?: string;
+  /** Has this tag (case-insensitive). */
+  tag?: string;
 }
 
 export interface SelectEl {
@@ -81,6 +85,8 @@ export function selectWhere(scene: readonly SelectEl[], where: SelectWhere): str
       if (where.kind !== undefined && e.customData?.mydrawKind !== where.kind) return false;
       if (where.pinned !== undefined && (e.customData?.mydrawPinned === true) !== where.pinned) return false;
       if (where.zone !== undefined && (e.id === where.zone || !zoneChain(e, byId).includes(where.zone))) return false;
+      if (where.layer !== undefined && ((typeof e.customData?.mydrawLayer === "string" ? e.customData.mydrawLayer : "default") as string) !== where.layer) return false;
+      if (where.tag !== undefined && !(Array.isArray(e.customData?.mydrawTags) && (e.customData.mydrawTags as unknown[]).some((t) => typeof t === "string" && t.toLowerCase() === where.tag!.toLowerCase()))) return false;
       if (color) {
         const img = isIconNode(e) && e.groupIds.length ? imageOf.get(e.groupIds[0]) : undefined;
         const colors = [e.strokeColor, e.backgroundColor, img?.customData?.mydrawIconColor as string | undefined].filter((c): c is string => !!c).map((c) => c.toLowerCase());

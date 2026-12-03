@@ -37,7 +37,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 19 Components | ✅ done 2026-12-02 | shared/components.ts (+ shared/cloneElements.ts), definitions in "mydrawData" `components`; Edit component mode (double-click, pipeline stage `component-edit`, Done / Cancel bar), right-click Component submenu, Stencils panel This drawing tab, Properties line; MCP create_component / place_component / update_component / list_components, build_diagram `component`, get_scene instanceOf; docs/notes/components.md; smoke "Components (item 19)" |
 | 20 Table element | ✅ done 2026-12-02 | shared/table.ts (model, layout, ops, TSV/CSV in, Markdown/CSV out); container + cell rectangles + bound texts grouped, model in `customData.mydrawTable`; syncTables reads typed cells back (EVENTUALLY); double-click types, Tab / Enter / arrows between cells, border drag, TSV/CSV paste, right-click Table submenu, quick connect picker, Inventory "Insert as table"; MCP add_table / update_table, build_diagram `tables`, get_scene `type: "table"`; Markdown / CSV exports, draw.io both ways; lint / quality one node; docs/notes/tables.md; smoke "Tables (item 20)" |
 | 21 Master page | ✅ done 2026-12-02 | shared/master.ts (spec on the component: anchor corner + offset, enabled, fields title/author), copies `mydrawMasterOf` = frame, `mydrawNoMaster` opt-out; masterSync in App onChange; fields via renderFields ({title} {page} {pages} {date} {file} {version} {author}); Master page dialog with 3 starter blocks; Edit master rebuilds every copy in one step; exports `master: false`, frameless drawings at export time; MCP set_master / remove_master; docs/notes/master.md; smoke "Master page (item 21)". Left out: revision table in the starter blocks |
-| 22-24, 30-32 | not started | |
+| 22 Layers and tags | ✅ done 2026-12-02 | shared/layers.ts (meta `layers`, `mydrawLayer`, `mydrawTags`, hiddenIds / lockedIds / exportHidden); layerOps stage "layers" (skip + noHit), active layer stamps new shapes; LayersPanel (⇧⌥⌘L); tag chips in Properties + tag filter; select where layer / tag; exports `layers` (dialog, MCP, CLI `--layers`); draw.io layers both ways; master copies in a Master layer; MCP list_layers / set_layer + layer / tags on add / update / build_diagram; docs/notes/layers.md; smoke "Layers and tags (item 22)". Not undoable (documented) |
+| 23-24, 30-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -299,7 +300,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **MCP**: `set_master {ids | template, anchor}`, `remove_master`; export gets `master: false` to omit it.
 **Smoke**: master with `{page}/{pages}`, 3 frames → each has it with right numbers; PDF export of frames shows it; edit master → all pages update.
 
-## 22. Layers and tags  (draw.io #1)
+## 22. Layers and tags  (draw.io #1) ✅
 **What**: named layers (Physical, L2, L3, Notes…); each element in one layer; show/hide and lock per layer; rename, reorder, delete (contents move to the default layer). Tags = free-form labels (`prod`, `vlan10`); a tag filter shows only matching elements.
 **Model** (`shared/layers.ts`, pure, tests): drawing meta `layers: [{id, name, visible, locked}]` (first = default "Layer 1"); `customData.mydrawLayer`, `customData.mydrawTags: string[]`; `hiddenIds(elements, meta, tagFilter)` (bound text follows its container; an arrow is in its own layer), `normalizeLayers`.
 **Hide / lock**: through the pipeline (8): hidden = `skip` + hit filter; layer lock = hit filter only (visible, not selectable), never Excalidraw's `locked`, so user locks are untouched.

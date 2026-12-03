@@ -118,6 +118,24 @@ export interface ImportPage {
   name: string;
   shapes: ImportShape[];
   edges: ImportEdge[];
+  /** draw.io layers (item 22), bottom first, when the page has more than the one default layer or hides / locks it. */
+  layers?: ImportLayer[];
+  /** Cell id -> layer id, for cells outside the default layer. */
+  layerOf?: Record<string, string>;
+}
+
+export interface ImportLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+}
+
+/** mydraw layer id for a draw.io layer cell after the first (the first is the default layer); our writer's "mydraw-layer-<id>" keeps its id. */
+export function layerIdOfCell(cellId: string): string {
+  if (cellId === "1") return "default";
+  const m = /^mydraw-layer-(.+)$/.exec(cellId);
+  return m ? m[1] : `drawio-${cellId.replace(/[^\w-]/g, "_")}`;
 }
 
 export interface DrawioImport {
@@ -488,7 +506,27 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
     });
   }
   if (unplaced) warnings.add(`skipped ${unplaced} edge${unplaced === 1 ? "" : "s"} with no position`);
-  return { name, shapes, edges };
+  // Layers (item 22): the root's children are layers; every cell belongs to the layer above it.
+  const root = cells.find((c) => !c.parent);
+  const layerCells = root ? cells.filter((c) => c.parent === root.id && !c.vertex && !c.edge) : [];
+  const layerIds = new Set(layerCells.map((c) => c.id));
+  const plain = layerCells.length <= 1 && layerCells.every((c) => c.visible && c.style.locked !== "1");
+  if (plain) return { name, shapes, edges };
+  const layers: ImportLayer[] = layerCells.map((c, i) => ({ id: i === 0 ? "default" : layerIdOfCell(c.id), name: labelText(c) || (i === 0 ? "Layer 1" : `Layer ${i + 1}`), visible: c.visible, locked: c.style.locked === "1" }));
+  const layerOf: Record<string, string> = {};
+  const top = (id: string): string | undefined => {
+    const seen = new Set<string>();
+    for (let c = byId.get(id); c && !seen.has(c.id); c = c.parent ? byId.get(c.parent) : undefined) {
+      seen.add(c.id);
+      if (c.parent && layerIds.has(c.parent)) return c.parent;
+    }
+    return undefined;
+  };
+  for (const x of [...shapes, ...edges]) {
+    const l = top(x.id);
+    if (l && l !== layerCells[0]?.id) layerOf[x.id] = layerIdOfCell(l);
+  }
+  return { name, shapes, edges, layers, layerOf };
 }
 
 async function inflateDiagram(text: string): Promise<string> {

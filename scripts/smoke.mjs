@@ -5527,6 +5527,97 @@ assert.equal(JSON.parse(fs.readFileSync(mpPath, "utf8")).mydrawData.components.f
 await call("remove_master", {});
 await waitFor(async () => (await mpMembers()).length === 0, "remove_master takes it off every page");
 
+step("Layers and tags (item 22): set_layer creates a layer and moves a shape in; hidden = not drawn, not clickable, absent from the SVG (layers: all brings it back); locked = drawn but not selectable; Layers panel (rows, eye, + New layer = active layer stamps new shapes); tags + select where tag + tag filter; saved in the file; draw.io round trip keeps the layer");
+await call("new_drawing", { title: "Layers" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "ly_a", x: 300, y: 400, width: 160, height: 100, backgroundColor: "#e03131", strokeColor: "#e03131", fillStyle: "solid" },
+    { type: "rectangle", id: "ly_b", x: 600, y: 400, width: 160, height: 100, backgroundColor: "#1971c2", strokeColor: "#1971c2", fillStyle: "solid" },
+  ],
+});
+const lyMade = await call("set_layer", { layer: "Notes", ids: ["ly_a"] });
+assert.equal(lyMade.created, true, "set_layer creates a missing layer");
+assert.equal(lyMade.moved, 1, "...and moves the shape into it");
+const lyList = await call("list_layers");
+assert.deepEqual(lyList.layers.map((l) => [l.name, l.elements]), [["Notes", 1], ["Layer 1", 1]], "list_layers: top first with counts");
+const lyNotes = lyList.layers[0].id;
+assert.equal((await call("get_scene")).elements.find((e) => e.id === "ly_a").layer, lyNotes, "get_scene shows the layer");
+const lyPx = (pts) =>
+  page.evaluate((pts) => {
+    const st = window.__mydrawTest.api().getAppState();
+    const dpr = window.devicePixelRatio || 1;
+    const c = document.querySelector('.md-drawing:not([style*="display: none"]) canvas.excalidraw__canvas.static');
+    return pts.map(([sx, sy]) => {
+      const d = c.getContext("2d").getImageData(Math.round((sx + st.scrollX) * st.zoom.value * dpr), Math.round((sy + st.scrollY) * st.zoom.value * dpr), 1, 1).data;
+      return [d[0], d[1], d[2]];
+    });
+  }, pts);
+const lyRed = (p) => p[0] > 180 && p[1] < 90 && p[2] < 90;
+const lyClient = (sx, sy) => t((x, sx, sy) => { const st = x.api().getAppState(); return [(sx + st.scrollX) * st.zoom.value + st.offsetLeft, (sy + st.scrollY) * st.zoom.value + st.offsetTop]; }, sx, sy);
+const lySel = () => t((x) => Object.keys(x.api().getAppState().selectedElementIds).filter((id) => x.api().getAppState().selectedElementIds[id]).sort());
+await sleep(300);
+assert.ok(lyRed((await lyPx([[380, 450]]))[0]), "before: the red box is drawn");
+// Hidden layer: not drawn, not clickable, not in the SVG.
+await call("set_layer", { layer: "Notes", visible: false });
+await sleep(300);
+assert.ok(!lyRed((await lyPx([[380, 450]]))[0]), "a hidden layer is not drawn");
+await page.mouse.click(...(await lyClient(900, 700)));
+await page.mouse.click(...(await lyClient(380, 450)));
+await sleep(200);
+assert.deepEqual(await lySel(), [], "a click on a hidden layer's shape selects nothing");
+await call("export", { path: path.join(work, "layers.svg") });
+const lySvg = fs.readFileSync(path.join(work, "layers.svg"), "utf8").toLowerCase();
+assert.ok(!lySvg.includes("#e03131") && lySvg.includes("#1971c2"), "the SVG leaves the hidden layer out");
+await call("export", { path: path.join(work, "layers-all.svg"), layers: "all" });
+assert.ok(fs.readFileSync(path.join(work, "layers-all.svg"), "utf8").toLowerCase().includes("#e03131"), "layers: all includes it");
+assert.ok(!lyRed((await lyPx([[380, 450]]))[0]), "...without showing it on screen");
+// Locked layer: drawn, but clicks pass through.
+await call("set_layer", { layer: "Notes", visible: true, locked: true });
+await sleep(300);
+assert.ok(lyRed((await lyPx([[380, 450]]))[0]), "a locked layer is drawn");
+await page.mouse.click(...(await lyClient(380, 450)));
+await sleep(200);
+assert.deepEqual(await lySel(), [], "a locked layer's shape can't be selected");
+await page.mouse.click(...(await lyClient(680, 450)));
+await waitFor(async () => (await lySel()).includes("ly_b"), "a shape on an unlocked layer still selects");
+await call("set_layer", { layer: "Notes", locked: false });
+// The panel: rows, eye, + New layer makes it active and new shapes land in it.
+await t((x) => x.command({ type: "toggleLayers" }));
+await page.waitForSelector(".md-layers .md-layer-row");
+assert.equal(await page.locator(".md-layers .md-layer-row").count(), 2, "the panel lists both layers");
+await page.locator(`.md-layers .md-layer-row[data-layer="${lyNotes}"] .md-layer-eye`).click();
+await waitFor(async () => (await call("list_layers")).layers[0].visible === false, "the eye hides the layer");
+await page.locator(`.md-layers .md-layer-row[data-layer="${lyNotes}"] .md-layer-eye`).click();
+await waitFor(async () => (await call("list_layers")).layers[0].visible === true, "...and shows it again");
+await page.locator(".md-layers .md-layers-new").click();
+await waitFor(async () => (await page.locator(".md-layers .md-layer-row").count()) === 3, "+ New layer adds a row");
+const lyNew = (await call("list_layers")).layers.find((l) => l.active);
+assert.ok(lyNew && lyNew.name === "Layer 3", `the new layer is active (${JSON.stringify(lyNew)})`);
+await call("add_elements", { elements: [{ type: "ellipse", id: "ly_c", x: 300, y: 600, width: 80, height: 60 }] });
+await waitFor(async () => (await t((x) => x.api().getSceneElements().find((e) => e.id === "ly_c")?.customData?.mydrawLayer)) === lyNew.id, "a new shape lands in the active layer");
+await t((x) => x.command({ type: "toggleLayers" }));
+// Tags: select where tag, tag filter hides the rest.
+await call("update_elements", { updates: [{ id: "ly_b", tags: ["prod", "core"] }] });
+assert.deepEqual((await call("select", { where: { tag: "PROD" } })).selected, ["ly_b"], "select where tag");
+assert.deepEqual((await call("select", { where: { layer: "Notes" } })).selected, ["ly_a"], "select where layer");
+await call("select", { ids: [] });
+await call("set_layer", { tagFilter: ["prod"] });
+await sleep(300);
+assert.ok(!lyRed((await lyPx([[380, 450]]))[0]), "a tag filter hides what lacks the tag");
+await call("set_layer", { tagFilter: null });
+await sleep(300);
+assert.ok(lyRed((await lyPx([[380, 450]]))[0]), "clearing the filter shows it again");
+// Saved in the file.
+await call("save", { path: path.join(work, "layers.excalidraw") });
+const lyFile = JSON.parse(fs.readFileSync(path.join(work, "layers.excalidraw"), "utf8"));
+assert.deepEqual(lyFile.mydrawData.layers.map((l) => l.name), ["Layer 1", "Notes", "Layer 3"], "layers are saved (bottom first)");
+assert.equal(lyFile.elements.find((e) => e.id === "ly_b").customData.mydrawTags.join(","), "prod,core", "tags are saved");
+// draw.io keeps the layer.
+await call("set_layer", { layer: "Notes", visible: false });
+await call("export", { path: path.join(work, "layers.drawio"), layers: "all" });
+const lyDrawio = fs.readFileSync(path.join(work, "layers.drawio"), "utf8");
+assert.ok(/<mxCell id="mydraw-layer-[^"]+" value="Notes" parent="0" visible="0"\/>/.test(lyDrawio), "draw.io export writes the layer (hidden)");
+
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");

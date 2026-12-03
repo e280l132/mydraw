@@ -115,6 +115,7 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Pages Panel", ...shown("Alt+CmdOrCtrl+P"), click: cmd({ type: "togglePages" }) },
         { label: "Diagram Lint", ...shown("Alt+CmdOrCtrl+L"), click: cmd({ type: "toggleLint" }) },
         { label: "Minimap", ...shown("Alt+CmdOrCtrl+Shift+O"), click: cmd({ type: "toggleMinimap" }) },
+        { label: "Layers", ...shown("Alt+CmdOrCtrl+Shift+L"), click: cmd({ type: "toggleLayers" }) },
         { label: "Diagram as Code", ...shown("Alt+CmdOrCtrl+E"), click: cmd({ type: "toggleCodePane" }) },
         { label: "Page View", type: "checkbox", checked: settings.pageView.enabled, click: cmd({ type: "togglePageView" }) },
         { label: "Rulers", type: "checkbox", checked: settings.rulers, click: cmd({ type: "toggleRulers" }) },

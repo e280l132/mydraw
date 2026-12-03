@@ -170,6 +170,7 @@ export interface MenuPanels {
   lint: boolean;
   pinned: boolean;
   minimap: boolean;
+  layers?: boolean;
   /** The active drawing has line jumps at every crossing on. */
   jumps?: boolean;
   code: boolean;
@@ -273,6 +274,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         </CheckItem>
         <CheckItem checked={panels.minimap} shortcut={sc("minimap")} onToggle={run({ type: "toggleMinimap" })}>
           Minimap
+        </CheckItem>
+        <CheckItem checked={!!panels.layers} shortcut={sc("layers")} onToggle={run({ type: "toggleLayers" })}>
+          Layers
         </CheckItem>
         <CheckItem checked={panels.pinned} onToggle={run({ type: "togglePinPanel" })}>
           Keep style panel open

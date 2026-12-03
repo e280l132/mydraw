@@ -234,6 +234,8 @@ export type MenuCommand =
   | { type: "saveNamedVersion" }
   | { type: "replaceShape" }
   | { type: "toggleMinimap" }
+  /** Layers panel (item 22). */
+  | { type: "toggleLayers" }
   | { type: "toggleCodePane" }
   | { type: "togglePageView" }
   /** Line jumps at every crossing in the active drawing (shared/lineJumps.ts): toggle, or set a style ("none" = off). */

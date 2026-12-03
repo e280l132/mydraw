@@ -11,7 +11,7 @@
 // Stages (shared/pipeline.ts for the pure rules), in order: skip -> opacity -> wrap (shadows and
 // gradients, web/src/shadowRender.ts) -> the element itself -> after (decorations). Installed on import;
 // main.tsx imports this module before anything renders (the app and the headless CLI).
-import { hiddenSelected, isSkipped, opacityFactor, orderStages, visibleOf, withStage, withoutStage, type PipelineEl, type StageBase } from "../../shared/pipeline";
+import { hiddenSelected, isSkipped, isUnhittable, opacityFactor, orderStages, visibleOf, withStage, withoutStage, type PipelineEl, type StageBase } from "../../shared/pipeline";
 
 export type El = PipelineEl & { opacity?: number; version?: number; versionNonce?: number };
 type AnyFn = (...args: unknown[]) => unknown;
@@ -71,6 +71,7 @@ stats.dimmedIds = new Set<string>();
 
 let stages: RenderStage[] = [];
 let hasSkip = false;
+let hasNoHit = false;
 let hasOpacity = false;
 let afterCanvas: RenderStage[] = [];
 let afterSvg: RenderStage[] = [];
@@ -81,6 +82,7 @@ const listeners = new Set<() => void>();
 function rebuild() {
   const ordered = orderStages(stages);
   hasSkip = ordered.some((s) => s.skip);
+  hasNoHit = ordered.some((s) => s.noHit);
   hasOpacity = ordered.some((s) => s.opacity);
   afterCanvas = ordered.filter((s) => s.after?.canvas);
   afterSvg = ordered.filter((s) => s.after?.svg);
@@ -116,10 +118,12 @@ export function onPipelineChange(cb: () => void): () => void {
 
 /** The element is hidden by a skip stage. */
 export const isHidden = (el: El): boolean => hasSkip && !el.isDeleted && isSkipped(stages, el);
+/** The element is drawn but cannot be hit (a locked layer). */
+export const isUnhit = (el: El): boolean => hasNoHit && !el.isDeleted && isUnhittable(stages, el);
 
 /** `elements` without hidden ones (exports, minimap, thumbnails, our own hit tests). */
-export function visibleElements<E extends El>(elements: readonly E[]): E[] {
-  return hasSkip ? visibleOf(stages as unknown as StageBase<E>[], elements) : (elements as E[]);
+export function visibleElements<E extends El>(elements: readonly E[], info?: { exporting: boolean }): E[] {
+  return hasSkip ? visibleOf(stages as unknown as StageBase<E>[], elements, info) : (elements as E[]);
 }
 
 /** Selected ids that are hidden (App deselects them). */
@@ -164,10 +168,10 @@ function chain(fn: AnyFn, args: unknown[], kind: "canvas" | "svg"): unknown {
 
 function prepare(args: unknown[], kind: "canvas" | "svg"): unknown[] | null {
   const el = args[0] as El;
-  if (hasSkip && isSkipped(stages, el)) return null;
-  if (!hasOpacity) return args;
   // SVG is only drawn for exports; on canvas, renderConfig.isExporting tells exports from the screen.
   const exporting = kind === "svg" || !!(args[5] as { isExporting?: boolean } | undefined)?.isExporting;
+  if (hasSkip && isSkipped(stages, el, { exporting })) return null;
+  if (!hasOpacity) return args;
   const f = opacityFactor(stages, el, { exporting });
   if (f >= 1) return args;
   stats.dimmed++;
@@ -232,7 +236,7 @@ globalThis.__mydrawSvgRender = {
 };
 
 globalThis.__mydrawHitFilter = (el: El) => {
-  if (!isHidden(el)) return false;
+  if (!isHidden(el) && !isUnhit(el)) return false;
   stats.hitFiltered++;
   return true;
 };

@@ -6397,3 +6397,269 @@ input.md-is-range {
   height: 28px;
   margin-bottom: 6px;
 }
+
+/* Master page dialog (web/src/MasterPageDialog.tsx, item 21). */
+.md-master {
+  width: 520px;
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+}
+.md-master h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+}
+.md-master-status {
+  margin: 6px 0 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--md-hover, rgba(0, 0, 0, 0.05));
+  font-size: 12px;
+}
+.md-master-templates {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.md-master-template {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid var(--md-border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.md-master-template span {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.md-master-template:hover:not(:disabled) {
+  border-color: var(--color-primary, #6965db);
+}
+.md-master-template:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.md-master-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.md-master-anchor {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+}
+.md-master-anchor input,
+.md-master-fields input {
+  width: 4.5rem;
+  margin: 0 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.md-master-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.md-master-fields label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.md-master-fields input {
+  flex: 1;
+  width: auto;
+}
+.md-master-corners {
+  display: grid;
+  grid-template-columns: 22px 22px;
+  grid-template-rows: 16px 16px;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--md-border);
+  border-radius: 4px;
+}
+.md-master-corner {
+  width: 22px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--md-border);
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.md-master-corner.on {
+  background: var(--color-primary, #6965db);
+  border-color: var(--color-primary, #6965db);
+}
+.md-master-help {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.md-master-help td {
+  padding: 1px 8px 1px 0;
+}
+.md-master-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+}
+.md-master-pages label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Layers panel (web/src/LayersPanel.tsx, item 22); the window itself reuses .md-flows. */
+.md-layers {
+  width: 280px;
+}
+.md-layers-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.md-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+.md-layer-row.on {
+  background: var(--color-primary-light, rgba(105, 101, 219, 0.14));
+}
+.md-layer-row.drop {
+  border-top-color: var(--color-primary, #6965db);
+}
+.md-layer-row.hidden .md-layer-name {
+  opacity: 0.5;
+}
+.md-layer-row button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.md-layer-eye,
+.md-layer-lock {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  opacity: 0.55;
+}
+.md-layer-eye[aria-pressed="true"] {
+  opacity: 0.9;
+}
+.md-layer-lock[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--color-primary, #6965db);
+}
+.md-layer-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 3px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.md-layer-rename {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  padding: 2px 4px;
+  border: 1px solid var(--md-border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+.md-layer-count {
+  min-width: 26px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+.md-layer-count:disabled {
+  cursor: default;
+}
+.md-layer-delete,
+.md-layer-delete-gap {
+  width: 22px;
+  opacity: 0.5;
+}
+.md-layer-row button:hover:not(:disabled) {
+  background: var(--md-hover, rgba(0, 0, 0, 0.06));
+}
+.md-layers-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.md-layers-tagtitle {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.md-layers-notags,
+.md-layers-note {
+  font-size: 11px;
+  opacity: 0.65;
+}
+.md-layers-note {
+  margin: 6px 0 0;
+}
+.md-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border: 1px solid var(--md-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.md-tag-chip small {
+  opacity: 0.6;
+}
+.md-tag-chip.on {
+  background: var(--color-primary, #6965db);
+  border-color: var(--color-primary, #6965db);
+  color: #fff;
+}
+.md-props-tag-x {
+  padding: 0 0 0 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.md-props-tag-input {
+  width: 72px;
+  padding: 2px 6px;
+  border: 1px solid var(--md-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+}

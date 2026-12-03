@@ -383,3 +383,32 @@ describe("drawio flow animation (item 27)", () => {
     expect(edges.find((e) => e.id === "n")?.flow).toBeUndefined();
   });
 });
+
+describe("drawio layers (item 22)", () => {
+  it("writes mydraw layers as draw.io layers and reads them back", async () => {
+    const els: DrawioEl[] = [
+      { id: "a", type: "rectangle", x: 0, y: 0, width: 80, height: 40 },
+      { id: "b", type: "ellipse", x: 200, y: 0, width: 80, height: 40, customData: { mydrawLayer: "l2" } },
+    ];
+    const layers = [
+      { id: "default", name: "Base", visible: true, locked: false },
+      { id: "l2", name: "Notes", visible: false, locked: true },
+    ];
+    const { xml } = toDrawio([{ name: "P", elements: els }], {}, { layers });
+    const cells = findAll(parseXml(xml), "mxCell");
+    expect(cells.find((c) => c.attrs.id === "mydraw-layer-l2")).toMatchObject({ attrs: expect.objectContaining({ value: "Notes", parent: "0", visible: "0" }) });
+    expect(cells.find((c) => c.attrs.id === "b")?.attrs.parent).toBe("mydraw-layer-l2");
+    expect(cells.find((c) => c.attrs.id === "a")?.attrs.parent).toBe("1");
+    const p = (await readDrawio(xml)).pages[0];
+    expect(p.layers).toEqual([
+      { id: "default", name: "Base", visible: true, locked: false },
+      { id: "l2", name: "Notes", visible: false, locked: true },
+    ]);
+    expect(p.layerOf).toEqual({ b: "l2" });
+  });
+  it("a plain drawing keeps the single default layer", async () => {
+    const { xml } = toDrawio([{ name: "P", elements: [{ id: "a", type: "rectangle", x: 0, y: 0, width: 80, height: 40 }] }], {}, { layers: [] });
+    expect(xml).toContain('<mxCell id="0"/><mxCell id="1" parent="0"/>');
+    expect((await readDrawio(xml)).pages[0].layers).toBeUndefined();
+  });
+});

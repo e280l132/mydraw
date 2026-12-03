@@ -87,6 +87,7 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("View", "Rulers (on / off)", { type: "toggleRulers" }, { keywords: "ruler measure guides guide lines units" });
   cmd("View", "Remove all guide lines", { type: "clearGuides" }, { keywords: "guides delete clear rulers" });
   cmd("View", "Diagram as code (on / off)", { type: "toggleCodePane" }, { hint: sc("codePane"), keywords: "code yaml mermaid text editor spec d2 structurizr pane source" });
+  cmd("View", "Layers (on / off)", { type: "toggleLayers" }, { hint: sc("layers"), keywords: "layers layer hide show lock tags tag filter visibility physical logical l2 l3 notes" }),
   cmd("View", "Minimap (on / off)", { type: "toggleMinimap" }, { hint: sc("minimap"), keywords: "overview navigator thumbnail map pan zoom whole drawing" });
   cmd("View", "Keep style panel open (on / off)", { type: "togglePinPanel" }, { keywords: "pin unpin colors styles sidebar keep open always show stroke fill panel" });
   cmd("Text", "Bold (selected text and labels)", { type: "toggleBold" }, { hint: sc("bold"), keywords: "font weight strong heavy b" });

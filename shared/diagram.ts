@@ -1,6 +1,7 @@
 // The diagram description used by build_diagram (and produced by the Mermaid parser and the
 // templates): nodes, edges, zones. Validation and defaults live here; layout in layout.ts; the
 // renderer turns a laid-out diagram into Excalidraw elements (web/src/agent/diagram.ts).
+import { normalizeTags } from "./layers";
 import { normalizeIconSketch, type IconSketch } from "./iconSketch";
 import { resolveShadowInput, type Shadow } from "./shadow";
 import { resolveJumpInput, type Jump } from "./lineJumps";
@@ -92,6 +93,10 @@ export interface DiagramNode {
   pinned?: boolean;
   /** Data badges (shared/badges.ts): status dot, text pill, progress bar or glyph, from the node's data. */
   badges?: Badge[];
+  /** Layer name or id (shared/layers.ts; created when missing). */
+  layer?: string;
+  /** Free-form tags (shared/layers.ts). */
+  tags?: string[];
 }
 
 export interface DiagramZone {
@@ -111,6 +116,10 @@ export interface DiagramZone {
   grid?: string;
   /** Pinned (shared/pin.ts): the zone and its contents stay in place. */
   pinned?: boolean;
+  /** Layer name or id (shared/layers.ts; created when missing). */
+  layer?: string;
+  /** Free-form tags (shared/layers.ts). */
+  tags?: string[];
 }
 
 export interface DiagramEdge {
@@ -375,6 +384,20 @@ function tableIn(v: unknown, id: string): DiagramTable | undefined {
   };
 }
 
+/** `layer` (a name or id) and `tags` of a node or zone (item 22). */
+function layerTags(r: Record<string, unknown>, what: string): { layer?: string; tags?: string[] } {
+  const out: { layer?: string; tags?: string[] } = {};
+  if (r.layer !== undefined && r.layer !== null) {
+    if (typeof r.layer !== "string" || !r.layer.trim()) throw new Error(`${what} layer must be a layer name`);
+    out.layer = r.layer.trim();
+  }
+  if (r.tags !== undefined && r.tags !== null) {
+    const t = normalizeTags(r.tags);
+    if (t.length) out.tags = t;
+  }
+  return out;
+}
+
 export function normalizeSpec(raw: unknown): DiagramSpec {
   if (!raw || typeof raw !== "object") throw new Error("diagram must be an object with nodes");
   const r = raw as Loose;
@@ -398,6 +421,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       locked: z.locked === undefined ? undefined : z.locked !== false,
       kind: oneOf(z.kind, ZONE_KINDS, `zone ${id} kind`),
       pinned: flag(z.pinned, `zone ${id} pinned`),
+      ...layerTags(z, `zone ${id}`),
     };
   });
   // Tables (item 20) are nodes laid out as boxes of their size, then built as tables.
@@ -436,6 +460,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       strokeStyle: oneOf(n.strokeStyle, STYLES, `node ${id} strokeStyle`),
       role: oneOf(n.role, NODE_ROLES, `node ${id} role`),
       pinned: flag(n.pinned, `node ${id} pinned`),
+      ...layerTags(n, `node ${id}`),
       ...((): { badges?: Badge[] } => {
         const b = normalizeBadges(n.badges ?? r.badges);
         return b.length ? { badges: b } : {};

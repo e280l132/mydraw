@@ -3,13 +3,15 @@ import { customFonts } from "./fontRegistry";
 import { visibleElements } from "./elementPipeline";
 import { masterOf } from "../../shared/master";
 import { withExportMaster } from "./masterSync";
+import { withLayersExport } from "./layerOps";
+import { isPlainLayers } from "../../shared/layers";
 import type { ExcalidrawElement, ExcalidrawFrameLikeElement, NonDeleted } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { isPagedFormat } from "../../shared/agent";
 import { toDrawio, type DrawioEl } from "../../shared/drawioWriter";
 import { buildHtml, type HtmlFlow } from "../../shared/htmlExport";
 import { flowSequence, stepView } from "../../shared/flows";
-import { getFlows } from "./drawingMeta";
+import { getFlows, getLayers } from "./drawingMeta";
 import { withFlowExport } from "./flowPlay";
 import { addFlowStyle } from "./flowRender";
 import { buildPdfHtml, fitOnSlide, planPdfPages, SLIDE_SIZES, svgSize, type PdfPageSize, type SlideSize } from "../../shared/pdfLayout";
@@ -75,6 +77,8 @@ export interface ExportOptions {
   title?: string;
   /** Master page (item 21): false leaves the title block out (default: shown). */
   master?: boolean;
+  /** Layers (item 22): "visible" (default: what the screen shows), "all", or layer names / ids. */
+  layers?: "visible" | "all" | string[];
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
@@ -127,7 +131,8 @@ export function findFrame(api: ExcalidrawImperativeAPI, ref: string): FrameInfo 
  * the master page instances (item 21).
  */
 function sceneOf(api: ExcalidrawImperativeAPI, master = true): Live[] {
-  const all = visibleElements(api.getSceneElements() as Live[]);
+  // exporting: hidden layers are asked for this export (withLayersExport), not the screen.
+  const all = visibleElements(api.getSceneElements() as Live[], { exporting: true });
   return master ? all : all.filter((e) => !masterOf(e));
 }
 
@@ -259,6 +264,17 @@ export async function renderExport(
   previewMaxSize?: number,
   ids?: ReadonlySet<string>,
 ): Promise<RenderedExport> {
+  // Layers (item 22): hidden layers are left out unless asked for (also headless, where no tab state exists).
+  if (opts.layers || !isPlainLayers(getLayers(api))) return withLayersExport(api, opts.layers ?? "visible", () => renderExportNow(api, opts, previewMaxSize, ids));
+  return renderExportNow(api, opts, previewMaxSize, ids);
+}
+
+async function renderExportNow(
+  api: ExcalidrawImperativeAPI,
+  opts: ExportOptions,
+  previewMaxSize?: number,
+  ids?: ReadonlySet<string>,
+): Promise<RenderedExport> {
   if (opts.format === "doc" && opts.scope === "frames") throw new Error("a document covers one picture: use scope all, selection or frame");
   const all = sceneOf(api, opts.master);
   if (isPagedFormat(opts.format) || opts.scope === "frames") {
@@ -349,6 +365,7 @@ async function renderPaged(api: ExcalidrawImperativeAPI, opts: ExportOptions, pa
         background: api.getAppState().viewBackgroundColor,
         // draw.io gets the typeface ("Inter" for "Inter Bold"): it looks fonts up by their real name.
         fontNames: Object.fromEntries(customFonts().map((f) => [f.id, f.typeface])),
+        layers: getLayers(api),
       },
     );
     return { data: xml, extension, mime: MIME.drawio, pages: pages.length, warnings };
@@ -494,6 +511,15 @@ export async function renderDoc(
 
 /** One export per frame, named by the frame. Frames without content are skipped. */
 export async function renderFrameExports(
+  api: ExcalidrawImperativeAPI,
+  opts: ExportOptions,
+): Promise<{ name: string; extension: ExportExtension; data: ArrayBuffer | string }[]> {
+  // Layers (item 22): hidden layers are left out unless asked for (also headless, where no tab state exists).
+  if (opts.layers || !isPlainLayers(getLayers(api))) return withLayersExport(api, opts.layers ?? "visible", () => renderFrameExportsNow(api, opts));
+  return renderFrameExportsNow(api, opts);
+}
+
+async function renderFrameExportsNow(
   api: ExcalidrawImperativeAPI,
   opts: ExportOptions,
 ): Promise<{ name: string; extension: ExportExtension; data: ArrayBuffer | string }[]> {

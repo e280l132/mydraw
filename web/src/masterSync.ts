@@ -4,6 +4,8 @@
 // in step (new frames, deleted frames, frames moved or resized, page numbers, a new definition):
 // EVENTUALLY in a setTimeout(0), so it joins the change that caused it (like zone membership).
 // Commands (set / remove / anchor / fields / on-off) apply it at once as one undo step.
+import { LAYER_KEY, MASTER_LAYER_ID } from "../../shared/layers";
+import { ensureMasterLayer } from "./layerOps";
 import { CaptureUpdateAction, convertToExcalidrawElements, getCommonBounds, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -89,7 +91,7 @@ export function masterInstance(def: ComponentDef, at: { x: number; y: number }, 
   return els.map((e) => {
     const key = instanceRef(e as unknown as CompEl)?.key;
     const d = key ? byKey.get(key) : undefined;
-    let out = { ...e, locked: true, frameId, customData: { ...(e.customData ?? {}), [MASTER_OF_KEY]: frameId ?? OFF_FRAME } } as El;
+    let out = { ...e, locked: true, frameId, customData: { ...(e.customData ?? {}), [MASTER_OF_KEY]: frameId ?? OFF_FRAME, [LAYER_KEY]: MASTER_LAYER_ID } } as El;
     if (out.type === "text" && d) {
       const text = masterText(defTextOf(d), values);
       const [fitted] = fitTexts([{ ...out, text, originalText: text } as El]);
@@ -248,6 +250,8 @@ export function setMaster(api: ExcalidrawImperativeAPI, o: SetMasterOptions): { 
   };
   setComponents(api, withMaster(defs, def.id, spec));
   addComponentFilesFor(api, def);
+  // Layers (item 22): the copies live in their own "Master" layer (hide or lock them all at once).
+  ensureMasterLayer(api);
   applyMaster(api, CaptureUpdateAction.IMMEDIATELY, { changed: removed });
   const next = masterDef(getComponents(api))!;
   return { def: next, instances: masterState(api).instances };

@@ -22,7 +22,10 @@ export interface StageBase<E extends PipelineEl = PipelineEl> {
   id: string;
   /** Lower runs first (default 100). Wrap stages: lower = outermost. */
   order?: number;
-  skip?(el: E): boolean;
+  /** `info.exporting`: an export, not the screen (hidden layers: an export may ask for every layer). */
+  skip?(el: E, info?: DrawInfo): boolean;
+  /** Drawn but never hit: not clickable, hoverable or marquee-selected (locked layers). */
+  noHit?(el: E): boolean;
   /** Factor on the element's opacity, 0..1; null/undefined = leave it. `info.exporting`: an export, not the screen. */
   opacity?(el: E, info?: DrawInfo): number | null | undefined;
 }
@@ -53,11 +56,24 @@ export function withStage<S extends { id: string }>(stages: readonly S[], stage:
 export const withoutStage = <S extends { id: string }>(stages: readonly S[], id: string): S[] => stages.filter((s) => s.id !== id);
 
 /** Any stage skips the element. A throwing stage counts as "draw it" (never lose elements to a bug). */
-export function isSkipped<E extends PipelineEl>(stages: readonly StageBase<E>[], el: E): boolean {
+export function isSkipped<E extends PipelineEl>(stages: readonly StageBase<E>[], el: E, info?: DrawInfo): boolean {
   for (const s of stages) {
     if (!s.skip) continue;
     try {
-      if (s.skip(el)) return true;
+      if (s.skip(el, info)) return true;
+    } catch {
+      // ignore a broken stage
+    }
+  }
+  return false;
+}
+
+/** Any stage keeps the element from being hit (a throwing stage counts as "hit it"). */
+export function isUnhittable<E extends PipelineEl>(stages: readonly StageBase<E>[], el: E): boolean {
+  for (const s of stages) {
+    if (!s.noHit) continue;
+    try {
+      if (s.noHit(el)) return true;
     } catch {
       // ignore a broken stage
     }
@@ -98,13 +114,13 @@ export function idSetStage(id: string, ids: Iterable<string>, elements: readonly
 }
 
 /** Elements left after the skip stages (exports, minimap, thumbnails). */
-export function visibleOf<E extends PipelineEl>(stages: readonly StageBase<E>[], elements: readonly E[]): E[] {
+export function visibleOf<E extends PipelineEl>(stages: readonly StageBase<E>[], elements: readonly E[], info?: DrawInfo): E[] {
   if (!stages.some((s) => s.skip)) return [...elements];
-  return elements.filter((e) => !isSkipped(stages, e));
+  return elements.filter((e) => !isSkipped(stages, e, info));
 }
 
-/** Selected ids that a skip stage hides (to deselect them). */
+/** Selected ids that a skip stage hides or a noHit stage keeps from being picked (to deselect them). */
 export function hiddenSelected<E extends PipelineEl>(stages: readonly StageBase<E>[], elements: readonly E[], selected: Readonly<Record<string, boolean>>): string[] {
-  if (!stages.some((s) => s.skip)) return [];
-  return elements.filter((e) => selected[e.id] && !e.isDeleted && isSkipped(stages, e)).map((e) => e.id);
+  if (!stages.some((s) => s.skip || s.noHit)) return [];
+  return elements.filter((e) => selected[e.id] && !e.isDeleted && (isSkipped(stages, e) || isUnhittable(stages, e))).map((e) => e.id);
 }

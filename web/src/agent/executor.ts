@@ -2,6 +2,8 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { addLayer, deleteLayer, layersSummary, layerView, moveToLayer, patchLayer, reorderLayer, resolveLayer, resolveLayerRefs, setActiveLayer, setTagFilter, stampDiagramLayers } from "../layerOps";
+import { allTags, DEFAULT_LAYER_ID, findLayer, isPlainLayers, layerCounts, normalizeTags } from "../../../shared/layers";
 import { masterSummary, removeMaster, setFrameMaster, setMaster } from "../masterSync";
 import { CORNERS, MASTER_OF_KEY, MASTER_TEMPLATES } from "../../../shared/master";
 import { JUMP_SIZE_DEFAULT, normalizeJump } from "../../../shared/lineJumps";
@@ -25,7 +27,7 @@ import { visibleElements } from "../elementPipeline";
 import { normalizeSources } from "../../../shared/dataLink";
 import { refreshAll, refreshSource, sourceStatus } from "../dataLinkSync";
 import { formatLength, isScaleUnit, SCALE_UNITS, scaleFrom } from "../../../shared/scale";
-import { getJumps, getScale, setScale } from "../drawingMeta";
+import { getJumps, getLayers, getScale, setScale } from "../drawingMeta";
 import { dimensionFields, syncDimensions } from "../dimensionOps";
 import { REPLACE_SHAPES, replaceUnits, type ReplaceWith } from "../replaceShape";
 import { isSelectType, SELECT_TYPES, selectWhere, type SelectType } from "../../../shared/selectWhere";
@@ -668,6 +670,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           slideSize: p.slideSize === undefined ? "16:9" : p.slideSize === "4:3" || p.slideSize === "16:9" ? p.slideSize : fail('slideSize must be "16:9" or "4:3"'),
           title: typeof p.title === "string" && p.title.trim() ? p.title : host.tabs().find((t) => t.id === tabId)?.title,
           master: p.master !== false,
+          // Layers (item 22): visible (default), all, or layer names / ids.
+          ...(p.layers === undefined || p.layers === "visible" ? {} : { layers: p.layers === "all" ? ("all" as const) : strArray(p.layers, "layers").map((r) => resolveLayer(api, r, false)) }),
         };
         if (format === "pdf" && opts.actualSize && opts.pageSize === "fit") throw new Error("actualSize needs pageSize a4 or letter");
         if (scope === "frames" && !isPagedFormat(format)) {
@@ -729,6 +733,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           ...(getFlows(api).length ? { flows: getFlows(api).map((f) => ({ id: f.id, name: f.name, steps: f.steps.length })) } : {}),
           ...(getComponents(api).length ? { components: getComponents(api).map((c) => ({ id: c.id, name: c.name, version: c.version })) } : {}),
           ...(masterSummary(api) ? { master: masterSummary(api) } : {}),
+          ...(getLayers(api).length > 1 || !isPlainLayers(getLayers(api)) ? { layers: layersSummary(api).map((l) => ({ id: l.id, name: l.name, ...(l.visible ? {} : { visible: false }), ...(l.locked ? { locked: true } : {}) })) } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
           bounds: all.length ? boundsOf(all) : null,
           elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => withInstanceOf(api, e, describe(e, map))),
@@ -762,6 +767,46 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         const { api } = await target(p);
         if (!masterSummary(api)) return { removed: 0, message: "there was no master page" };
         return { removed: removeMaster(api) };
+      }
+
+      // ---------- layers and tags (item 22) ----------
+      case "list_layers": {
+        const { api } = await target(p);
+        const view = layerView(api);
+        const scene = api.getSceneElements() as never;
+        const counts = layerCounts(scene, view.layers);
+        return {
+          layers: [...view.layers].reverse().map((l) => ({ id: l.id, name: l.name, visible: l.visible, locked: l.locked, elements: counts[l.id] ?? 0, ...(l.id === view.active ? { active: true } : {}) })),
+          order: "top first (later layers are drawn over earlier ones)",
+          tags: allTags(scene),
+          ...(view.tagFilter.length ? { tagFilter: view.tagFilter } : {}),
+        };
+      }
+      case "set_layer": {
+        const { api } = await target(p);
+        if (p.tagFilter !== undefined) {
+          setTagFilter(api, p.tagFilter === null ? [] : normalizeTags(p.tagFilter));
+          if (p.layer === undefined) return { tagFilter: layerView(api).tagFilter };
+        }
+        if (typeof p.layer !== "string" || !p.layer.trim()) throw new Error("layer (a name or id) is required");
+        const exists = !!findLayer(getLayers(api), p.layer);
+        if (p.delete === true) {
+          if (!exists) throw new Error(`no layer "${p.layer}" (see list_layers)`);
+          return { deleted: p.layer, moved: deleteLayer(api, p.layer) };
+        }
+        const id = exists ? resolveLayer(api, p.layer, false) : addLayer(api, p.layer.trim()).id;
+        if (!exists && p.active !== true) setActiveLayer(api, layerView(api).active === id ? DEFAULT_LAYER_ID : layerView(api).active);
+        const patch: { name?: string; visible?: boolean; locked?: boolean } = {};
+        if (typeof p.name === "string") patch.name = p.name;
+        if (typeof p.visible === "boolean") patch.visible = p.visible;
+        if (typeof p.locked === "boolean") patch.locked = p.locked;
+        if (Object.keys(patch).length) patchLayer(api, id, patch);
+        if (typeof p.index === "number") reorderLayer(api, id, Math.max(0, getLayers(api).length - 1 - Math.round(p.index)));
+        let moved: number | undefined;
+        if (Array.isArray(p.ids)) moved = moveToLayer(api, id, strArray(p.ids, "ids"));
+        if (p.active === true) setActiveLayer(api, id);
+        const l = findLayer(getLayers(api), id)!;
+        return { layer: { id: l.id, name: l.name, visible: l.visible, locked: l.locked }, ...(exists ? {} : { created: true }), ...(moved !== undefined ? { moved } : {}), active: layerView(api).active === id, note: "layer changes are saved with the drawing but are not undo steps" };
       }
 
       // ---------- components (item 19) ----------
@@ -947,7 +992,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           throw new Error(`dimension ${what} must be [x, y] or {x, y}`);
         };
         const dims = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number } }>();
-        const skeletons = objArray(p.elements, "elements").map((raw) => {
+        // Layers (item 22): layer names become ids (a missing layer is created).
+        const skeletons = resolveLayerRefs(api, objArray(p.elements, "elements")).map((raw) => {
           const sk = raw as Params;
           if (sk.type !== "dimension") return sk;
           const a = point(sk.start ?? sk.from, "start");
@@ -1047,7 +1093,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         const { api } = await target(p);
         // iconStyle needs new image files (async), so it is done here, not in applyUpdates.
         const styled: { id: string; sketch: IconSketch | null }[] = [];
-        const updates = objArray(p.updates, "updates").map((u) => {
+        const updates = resolveLayerRefs(api, objArray(p.updates, "updates")).map((u) => {
           if (!u || typeof u !== "object" || !("iconStyle" in u)) return u;
           const { iconStyle, ...rest } = u as Params;
           const id = String(rest.id ?? "");
@@ -1450,6 +1496,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
             color: typeof w.color === "string" ? requireColor(w.color, "where.color") : undefined,
             zone: typeof w.zone === "string" ? w.zone : undefined,
             pinned: typeof w.pinned === "boolean" ? w.pinned : undefined,
+            layer: typeof w.layer === "string" ? resolveLayer(api, w.layer, false) : undefined,
+            tag: typeof w.tag === "string" ? w.tag : undefined,
           };
           const picked = selectWhere(api.getSceneElements() as never, where);
           const fromIds = Array.isArray(p.ids) ? new Set(strArray(p.ids, "ids")) : null;
@@ -1906,6 +1954,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     const b = await buildDiagram(scene, api.getAppState(), spec, items, replace ? { diagramId: replace.id } : {});
     b.added = swapComponentNodes(api, b.added, spec);
     b.added = swapTableNodes(b.added, spec, font);
+    // Layers and tags (item 22) on nodes and zones.
+    b.added = stampDiagramLayers(api, b.added, [...spec.nodes, ...(spec.zones ?? [])]);
     // Pins (shared/pin.ts): spec nodes/zones with pinned, and on a rebuild whatever was pinned before;
     // a rebuild keeps those where they were.
     const pinnedIds = new Set([...spec.nodes, ...(spec.zones ?? [])].filter((x) => x.pinned).map((x) => x.id));
