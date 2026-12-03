@@ -290,7 +290,12 @@ export type MenuCommand =
   /** Item 16: Claude explains the drawing (read-only Ask run), then Save document… in the box. */
   | { type: "documentDiagram" }
   /** Item 16: the template document (no Claude) as <drawing>.md + .svg. */
-  | { type: "exportDoc" };
+  | { type: "exportDoc" }
+  /**
+   * Item 17: Claude rebuilds a picture as an editable diagram beside it: the selected picture, or
+   * (pick, or none selected) one chosen in an open dialog and put into the drawing first.
+   */
+  | { type: "imageToDiagram"; pick?: boolean; focus?: string };
 
 export interface MydrawBridge {
   platform: string;
@@ -327,6 +332,8 @@ export interface MydrawBridge {
   /** Build a diagram from CSV / YAML / Mermaid text in the active drawing (same as the MCP `import_diagram`). */
   importDiagram(req: { format: "csv" | "yaml" | "mermaid" | "d2" | "structurizr"; text: string }): Promise<ImportSummary>;
   /** Ask for a CSV / YAML / Mermaid file; returns its text, or null if cancelled. */
+  /** Image to diagram (item 17): a picture file picked in an open dialog, as a data URL. */
+  pickImageFile(): Promise<{ name: string; dataUrl: string } | null>;
   pickImportFile(): Promise<{ name: string; format: "csv" | "yaml" | "mermaid" | "d2" | "structurizr" | null; text: string } | null>;
   /** Infrastructure import (item 13): pick a compose / JSON file; its absolute path, or null. */
   pickInfraFile(): Promise<string | null>;

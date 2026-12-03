@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { app, type WebContents } from "electron";
-import { askPrompt, claudeArgs, mcpConfigFor, normalizeAskRequest, parseStreamLine, stderrSummary, type AskEvent } from "../../shared/askClaude";
+import { askStdin, claudeArgs, mcpConfigFor, normalizeAskRequest, parseStreamLine, stderrSummary, type AskEvent } from "../../shared/askClaude";
 import { claudeEnv, findClaude } from "./setup";
 
 /** A run that takes longer than this is stopped (a stuck MCP call, a model loop). */
@@ -107,7 +107,7 @@ export async function askStart(raw: unknown, target: WebContents): Promise<numbe
   child.on("error", (e) => finish(null, e));
   child.on("close", (code) => finish(code));
   child.stdin?.on("error", () => undefined);
-  child.stdin?.end(askPrompt(req));
+  child.stdin?.end(askStdin(req));
   return id;
 }
 

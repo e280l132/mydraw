@@ -36,20 +36,22 @@ const EXAMPLES: Record<Format, { label: string; hint: string; sample: string }> 
 interface Props {
   onClose(): void;
   onDone(message: string, error?: boolean): void;
+  /** From image (item 17): pick a picture, put it in the drawing and have Claude rebuild it; `focus` = what matters. */
+  onImage?(focus: string): void;
 }
 
-export function ImportDialog({ onClose, onDone }: Props) {
-  const [format, setFormat] = useState<Format | "infra">("csv");
+export function ImportDialog({ onClose, onDone, onImage }: Props) {
+  const [format, setFormat] = useState<Format | "infra" | "image">("csv");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ex = EXAMPLES[format === "infra" ? "csv" : format];
+  const ex = EXAMPLES[format === "infra" || format === "image" ? "csv" : format];
 
   const run = async () => {
     setBusy(true);
     setError(null);
     try {
-      if (format === "infra") return;
+      if (format === "infra" || format === "image") return;
       const r: ImportSummary = await window.mydraw.importDiagram({ format, text });
       const counts = [r.nodes !== undefined ? `${r.nodes} node${r.nodes === 1 ? "" : "s"}` : null, r.edges !== undefined ? `${r.edges} connection${r.edges === 1 ? "" : "s"}` : null].filter(Boolean).join(", ");
       onDone(`Imported ${counts || "the diagram"}${r.warnings.length ? `. ${r.warnings[0]}${r.warnings.length > 1 ? ` (+${r.warnings.length - 1} more)` : ""}` : ""}`, false);
@@ -94,8 +96,13 @@ export function ImportDialog({ onClose, onDone }: Props) {
           <button role="tab" data-tab="infra" aria-selected={format === "infra"} className={format === "infra" ? "on" : ""} onClick={() => setFormat("infra")}>
             Infrastructure
           </button>
+          {onImage && (
+            <button role="tab" data-tab="image" aria-selected={format === "image"} className={format === "image" ? "on" : ""} onClick={() => setFormat("image")}>
+              From image
+            </button>
+          )}
         </div>
-        {format === "infra" ? <InfraImport onClose={onClose} onDone={onDone} /> : <>
+        {format === "image" && onImage ? <ImageImport onClose={onClose} onImage={onImage} /> : format === "infra" ? <InfraImport onClose={onClose} onDone={onDone} /> : <>
         <p className="md-import-hint">{ex.hint}</p>
         <textarea
           className="md-import-text"
@@ -118,6 +125,44 @@ export function ImportDialog({ onClose, onDone }: Props) {
         </>}
       </div>
     </div>
+  );
+}
+
+/** "From image" tab (item 17): Claude rebuilds a whiteboard photo, sketch or diagram screenshot. */
+function ImageImport({ onClose, onImage }: { onClose(): void; onImage(focus: string): void }) {
+  const [focus, setFocus] = useState("");
+  const go = () => {
+    onClose();
+    onImage(focus.trim());
+  };
+  return (
+    <>
+      <p className="md-import-hint">
+        Pick a whiteboard photo, a hand sketch or a screenshot of an old Visio / draw.io diagram. It is put into the drawing and Claude rebuilds it beside it as an editable diagram: nodes with their labels, icons from the stencil library, zones and arrows in about the same arrangement. Keep or delete the picture afterwards. Runs Claude Code with your Claude account (the Ask Claude box shows the steps).
+      </p>
+      <textarea
+        className="md-import-text md-import-image-focus"
+        rows={3}
+        spellCheck={false}
+        placeholder={'Optional: what matters, e.g. "use AWS icons" or "only the network part"'}
+        value={focus}
+        onChange={(e) => setFocus(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            go();
+          }
+        }}
+      />
+      <div className="md-modal-actions">
+        <span style={{ flex: 1 }} />
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary md-import-image-pick" onClick={go} title="⌘Enter">
+          Choose picture…
+        </button>
+      </div>
+    </>
   );
 }
 

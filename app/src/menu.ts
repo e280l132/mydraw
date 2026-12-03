@@ -260,6 +260,7 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Polish with Claude", click: cmd({ type: "polishWithClaude" }) },
         { label: "Document This Diagram…", click: cmd({ type: "documentDiagram" }) },
         { label: "Document Without Claude", click: cmd({ type: "exportDoc" }) },
+        { label: "Rebuild Picture as Diagram…", click: cmd({ type: "imageToDiagram" }) },
         { type: "separator" },
         {
           label: "Model",

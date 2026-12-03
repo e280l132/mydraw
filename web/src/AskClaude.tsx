@@ -11,6 +11,8 @@ import { askBusy, cancelAsk, clearAsk, followUpSession, startAsk, useAskState, t
 import { selectedIds } from "./uiActions";
 import { revealElements } from "./AgentActivity";
 import { saveDocument, savedMessage } from "./docSave";
+import type { AskImage } from "../../shared/imageInput";
+import { fileDataUrl, pictureFile, pictureForClaude } from "./imageToDiagram";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
@@ -44,10 +46,20 @@ export function askRequest(
   prompt: string,
   model: AskModel,
   keep = localStorage.getItem(KEEP_STORE) === "1",
-  opts: { plan?: boolean; fresh?: boolean } = {},
+  opts: { plan?: boolean; fresh?: boolean; image?: AskImage } = {},
 ): AskRequest {
   const resume = mode === "ask" && !opts.fresh ? followUpSession(drawing.id) : undefined;
-  return { mode, prompt: prompt.trim(), drawing, selection: selectedIds(api), keep, model, ...(resume ? { resume } : {}), ...(opts.plan && mode === "ask" ? { plan: true } : {}) };
+  return {
+    mode,
+    prompt: prompt.trim(),
+    drawing,
+    selection: mode === "image" ? [] : selectedIds(api),
+    keep,
+    model,
+    ...(resume ? { resume } : {}),
+    ...(opts.plan && mode === "ask" ? { plan: true } : {}),
+    ...(opts.image && (mode === "ask" || mode === "image") ? { image: opts.image } : {}),
+  };
 }
 
 /** One step of a run. With ids (and the run's drawing active) a click selects what it changed. */
@@ -123,6 +135,19 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
   const log = useRef<HTMLOListElement>(null);
   const busy = s.status === "starting" || s.status === "running";
   const [pos, setPos] = useState<CSSProperties | undefined>();
+  // A picture pasted or dropped into the box (item 17): Rebuild as diagram, or sent with an Ask.
+  const [pic, setPic] = useState<{ image: AskImage; url: string } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const attach = async (file: File | null) => {
+    if (!file) return false;
+    try {
+      const url = await fileDataUrl(file);
+      setPic({ image: { ...(await pictureForClaude(url)), ...(file.name ? { name: file.name } : {}) }, url });
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : String(e), true);
+    }
+    return true;
+  };
 
   // Hang under the tab bar's Ask Claude button (bottom centre, from the CSS, when it isn't there).
   useLayoutEffect(() => {
@@ -158,15 +183,19 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
     // Propose as draft: a new draft tab of the drawing takes the changes (not for a read-only document,
     // an outline or a follow-up in a draft that is already the target).
     if (asDraft && onDraft && mode !== "document" && !(plan && !following) && !drawing.isDraft) {
-      const name = text.trim().replace(/\s+/g, " ").slice(0, 48) || (mode === "tidy" ? "Tidy" : mode === "polish" ? "Polish" : "Claude's proposal");
+      const name = text.trim().replace(/\s+/g, " ").slice(0, 48) || (mode === "tidy" ? "Tidy" : mode === "polish" ? "Polish" : mode === "image" ? "From picture" : "Claude's proposal");
       const target = onDraft(name);
       if (!target) return;
-      void startAsk({ ...askRequest(api, target, mode, text, model, keep, { fresh: true }), draftOf: { id: drawing.id, title: drawing.title } });
-      if (mode === "ask") setText("");
+      const draftImage = pic && (mode === "ask" || mode === "image") ? pic.image : undefined;
+      void startAsk({ ...askRequest(api, target, mode, text, model, keep, { fresh: true, ...(draftImage ? { image: draftImage } : {}) }), draftOf: { id: drawing.id, title: drawing.title } });
+      if (mode === "ask" || mode === "image") setText("");
+      if (draftImage) setPic(null);
       return;
     }
-    void startAsk(askRequest(api, drawing, mode, text, model, keep, { plan: plan && !following }));
-    if (mode === "ask") setText("");
+    const image = pic && (mode === "ask" || mode === "image") ? pic.image : undefined;
+    void startAsk(askRequest(api, drawing, mode, text, model, keep, { plan: plan && !following && mode === "ask", ...(image ? { image, fresh: true } : {}) }));
+    if (mode === "ask" || mode === "image") setText("");
+    if (image) setPic(null);
   };
   /** After an outline: build it, in the same conversation. */
   const build = () => {
@@ -177,7 +206,29 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
 
   const scope = selCount ? `${selCount} selected` : "whole drawing";
   return (
-    <div className={`md-ask${pos ? " md-ask-drop" : ""}`} style={pos} data-ask-state={s.status} role="dialog" aria-label="Ask Claude">
+    <div
+      className={`md-ask${pos ? " md-ask-drop" : ""}${dragging ? " md-ask-dragging" : ""}`}
+      style={pos}
+      data-ask-state={s.status}
+      role="dialog"
+      aria-label="Ask Claude"
+      onDragOver={(e) => {
+        if (![...e.dataTransfer.types].includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        const f = pictureFile(e.dataTransfer);
+        if (!f) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void attach(f);
+      }}
+    >
       <div className="md-ask-head">
         <span className="md-ask-title">Ask Claude</span>
         <span className="md-ask-scope" title="What Claude works on: the selection, or the whole drawing when nothing is selected">
@@ -203,9 +254,15 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
         placeholder={
           following
             ? "Follow up: Claude remembers this conversation (e.g. \"make the AZs columns\", \"number the request flow\"). New conversation starts afresh."
-            : 'e.g. "3-tier web app on AWS across two AZs" or "add a Redis cache between app and db". For Tidy / Polish: what matters most (optional).'
+            : 'e.g. "3-tier web app on AWS across two AZs" or "add a Redis cache between app and db". For Tidy / Polish: what matters most (optional). Paste or drop a picture to rebuild it as a diagram.'
         }
         onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => {
+          const f = pictureFile(e.clipboardData);
+          if (!f) return;
+          e.preventDefault();
+          void attach(f);
+        }}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -218,6 +275,21 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
         }}
         disabled={!drawing}
       />
+      {pic && (
+        <div className="md-ask-pic" title={pic.image.name ?? "Pasted picture"}>
+          <img src={pic.url} alt="" />
+          <span className="md-ask-pic-name">
+            {pic.image.name ?? "Pasted picture"}
+            {pic.image.width ? ` · ${pic.image.width}×${pic.image.height}` : ""}
+          </span>
+          <button className="md-find-btn primary md-ask-rebuild" disabled={busy || !drawing} onClick={() => run("image")} title="Claude rebuilds the picture as an editable diagram beside the drawing: nodes, labels, icons, zones and arrows in about the same arrangement. The box text (optional) says what matters">
+            Rebuild as diagram
+          </button>
+          <button className="md-find-close md-ask-pic-remove" onClick={() => setPic(null)} aria-label="Remove picture" title="Remove picture">
+            ×
+          </button>
+        </div>
+      )}
       <div className="md-find-row md-find-opts">
         <button className="md-find-btn primary md-ask-send" disabled={busy || !drawing || !text.trim()} onClick={() => run("ask")} title="⌘↵">
           Ask

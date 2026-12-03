@@ -76,3 +76,20 @@ export const DOCUMENT_RECIPE = (target: string, focus: string) =>
     "4. Open questions: unlabelled arrows, arrows with no kind on a busy diagram, missing IPs/hostnames where others have them, nodes with no connections, flows that stop mid-way, anything ambiguous only the owner can answer.",
     `5. Reply with Markdown and nothing else, using exactly these level-2 headings in this order (leave out a section only when there is truly nothing to say): ${DOC_SECTIONS.map((h) => `\"## ${h}\"`).join(", ")}. Overview: 2-4 sentences. Zones and Nodes: short bullet lists by name (\"- **web-1**: serves the shop front end\"), roles only, no tables (the app adds the inventory table and the picture). Data flows: numbered lists, one per flow. Dependencies, Single points of failure, Open questions: bullet lists. Use the labels as they appear in the drawing. No title line, no preamble, no closing remarks.`,
   ].join("\n");
+
+/**
+ * "Rebuild as diagram" (plan-upgrades item 17): the Ask box with a picture (paste / drop, an image
+ * element's right-click menu, Import → From image) and the MCP image_to_diagram prompt. `source`
+ * says where the picture is: attached to the message, or an image element to read with get_image.
+ */
+export const IMAGE_RECIPE = (target: string, focus: string, source: { attached: boolean; id?: string; at?: { x: number; y: number } | null }) =>
+  [
+    `Rebuild the picture ${source.attached ? "attached to this message" : `in image element ${JSON.stringify(source.id ?? "")} (read it with get_image)`} as an editable diagram in the mydraw drawing ${target}${focus}. It may be a whiteboard photo, a hand sketch or a screenshot of an old Visio / draw.io / Lucidchart diagram. Work with the mydraw MCP tools.`,
+    "",
+    "1. Read the picture carefully and write down, briefly: the zones (boxes or areas that hold other things, and how they nest), the nodes (their text exactly as written, and what each one is: server, database, user, load balancer, queue, ...), the arrows and lines (from, to, label, which way they point; a line without a head is still a connection), and roughly where each node sits (row and column), so the rebuilt diagram keeps the same arrangement. Text you cannot read: give your best reading followed by \"?\".",
+    "2. Icons: for nodes that are a product or a clear kind (AWS / Azure / GCP services, Kubernetes objects, nginx, postgres, a firewall, a router, users), search_stencils once per kind and use the best hit's id as the node's `icon`. Generic boxes stay shapes (shape rectangle / ellipse / diamond / cylinder as drawn).",
+    `3. Build it with ONE build_diagram call: nodes (ids of your own, labels as written), edges (with labels; a two-way line = two edges or one with an arrowhead at both ends), zones nested as in the picture (give zones a \`kind\` when clear: vpc, subnet-public, network, cluster, ...), direction matching the picture's main flow (right or down), a \`grid\` when the zones form rows and columns. ${source.at ? `Place it beside the source image: x ${source.at.x}, y ${source.at.y}.` : "Leave x / y out: it goes beside what is already in the drawing."} Use look sketch if the picture is a hand sketch or whiteboard and the user did not ask otherwise, else the default.`,
+    "4. Compare: screenshot the result and look at the picture again. Missing or extra nodes, arrows to the wrong node or pointing the wrong way, a node in the wrong zone, a very different arrangement: fix the spec and rebuild with build_diagram {replace: <diagram id>}. At most twice; then lint_diagram (fix: true).",
+    "5. Never delete, move or change the source image or anything else already in the drawing: the user decides whether to keep the picture.",
+    "6. Finish with zoom_to_fit and 1-3 short sentences: what you built (counts of nodes, arrows, zones) and anything you could not read or had to guess.",
+  ].join("\n");

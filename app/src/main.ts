@@ -609,6 +609,21 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     }
     return infraStatusText({ source: i.source, path: typeof i.path === "string" ? path.resolve(i.path) : undefined, url: typeof i.url === "string" ? i.url : undefined, context: typeof i.context === "string" ? i.context : undefined, insecure: i.insecure === true, filters: i.filters && typeof i.filters === "object" ? (i.filters as Record<string, unknown>) : undefined });
   });
+  // Image to diagram (item 17): Import → From image, Claude → Rebuild picture as diagram.
+  ipcMain.handle("ui:pick-image-file", async (e) => {
+    if (e.sender !== win?.webContents || !win) throw new Error("invalid request");
+    const res = await dialog.showOpenDialog(win, {
+      properties: ["openFile"],
+      filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const file = path.resolve(res.filePaths[0]);
+    if (fs.statSync(file).size > 25_000_000) throw new Error("that picture is larger than 25 MB");
+    const ext = path.extname(file).slice(1).toLowerCase();
+    const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "svg" ? "image/svg+xml" : `image/${ext}`;
+    if (!/^image\/(png|jpeg|gif|webp|svg\+xml|bmp)$/.test(mime)) throw new Error("pick a PNG, JPEG, GIF, WebP, SVG or BMP picture");
+    return { name: path.basename(file), dataUrl: `data:${mime};base64,${fs.readFileSync(file).toString("base64")}` };
+  });
   ipcMain.handle("ui:pick-import-file", async (e) => {
     if (e.sender !== win?.webContents || !win) throw new Error("invalid request");
     const res = await dialog.showOpenDialog(win, {

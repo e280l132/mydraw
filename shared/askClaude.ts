@@ -4,7 +4,8 @@
 // web/src/AskClaude.tsx. Tested in tests/askClaude.test.ts.
 import { conventionsFor } from "./conventions";
 import { READ_ONLY_TOOLS } from "./agent";
-import { DESIGN_GUIDE, DOCUMENT_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "./recipes";
+import { DESIGN_GUIDE, DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "./recipes";
+import { besideImage, imageUserMessage, normalizeAskImage, type AskImage } from "./imageInput";
 
 /** Model aliases `claude --model` accepts. Default Sonnet: fast and cheap for drawing edits. */
 export const ASK_MODELS = ["sonnet", "opus", "haiku"] as const;
@@ -48,9 +49,10 @@ export const MAX_SELECTION = 500;
 export interface AskRequest {
   /**
    * ask = the typed request; tidy = TIDY_RECIPE; polish = POLISH_RECIPE (restyle, no moves);
-   * document = DOCUMENT_RECIPE (read-only: Claude explains the drawing in Markdown, the app writes the file).
+   * document = DOCUMENT_RECIPE (read-only: Claude explains the drawing in Markdown, the app writes the file);
+   * image = IMAGE_RECIPE (item 17: rebuild the attached picture as an editable diagram).
    */
-  mode: "ask" | "tidy" | "polish" | "document";
+  mode: "ask" | "tidy" | "polish" | "document" | "image";
   prompt: string;
   /** The drawing: tab id (the MCP `drawing` parameter) and its title. */
   drawing: { id: string; title: string };
@@ -65,6 +67,11 @@ export interface AskRequest {
   plan?: boolean;
   /** Propose as draft (item 31): `drawing` is a draft tab of this drawing; the changes stay in the draft. */
   draftOf?: { id: string; title: string };
+  /**
+   * A picture sent with the message (item 17): mode image rebuilds it; an ask can carry one too.
+   * Sent as an image content block (`--input-format=stream-json`, see shared/imageInput.ts).
+   */
+  image?: AskImage;
 }
 
 /** Session ids as claude prints them (uuids); anything else is ignored. */
@@ -76,8 +83,10 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max
 export function normalizeAskRequest(raw: unknown): AskRequest {
   if (!raw || typeof raw !== "object") throw new Error("invalid request");
   const r = raw as Record<string, unknown>;
-  const mode = r.mode === "tidy" || r.mode === "ask" || r.mode === "polish" || r.mode === "document" ? r.mode : null;
+  const mode = r.mode === "tidy" || r.mode === "ask" || r.mode === "polish" || r.mode === "document" || r.mode === "image" ? r.mode : null;
   if (!mode) throw new Error("invalid request");
+  const image = (mode === "ask" || mode === "image") && r.image ? normalizeAskImage(r.image) : undefined;
+  if (mode === "image" && !image) throw new Error("Paste, drop or pick a picture first.");
   const prompt = str(r.prompt, MAX_PROMPT).trim();
   if (mode === "ask" && !prompt) throw new Error("Type what you want Claude to do first.");
   const d = (r.drawing ?? {}) as Record<string, unknown>;
@@ -97,6 +106,7 @@ export function normalizeAskRequest(raw: unknown): AskRequest {
     ...(mode !== "document" && r.draftOf && typeof r.draftOf === "object" && str((r.draftOf as Record<string, unknown>).id, 200)
       ? { draftOf: { id: str((r.draftOf as Record<string, unknown>).id, 200), title: str((r.draftOf as Record<string, unknown>).title, 200) } }
       : {}),
+    ...(image ? { image } : {}),
   };
 }
 
@@ -121,7 +131,8 @@ export function askSystemPrompt(req: AskRequest): string {
   return [
     "You are running inside the mydraw app (a local Excalidraw editor), started from its Ask Claude box. The user watches the drawing change live and cannot answer follow-up questions during this run.",
     `Work only with the mydraw MCP tools, on the drawing ${quote(req.drawing.id)}${req.drawing.title ? ` (titled ${quote(req.drawing.title)})` : ""}: pass drawing: ${quote(req.drawing.id)} on every call. Do not touch other drawings.`,
-    scopeLine(req),
+    req.mode === "image" ? "The request is about the attached picture: rebuild it beside what is in the drawing; leave the existing elements as they are." : scopeLine(req),
+    ...(req.mode === "ask" && req.image ? ["The user attached a picture to the message (a sketch, photo or screenshot): use it to answer the request."] : []),
     ...(req.draftOf
       ? [
           `PROPOSE AS DRAFT: ${quote(req.drawing.id)} is a draft of the drawing ${quote(req.draftOf.id)}${req.draftOf.title ? ` (${quote(req.draftOf.title)})` : ""}, opened for this request. Make every change in the draft (drawing: ${quote(req.drawing.id)}); the user reviews it (Diff) and applies or discards it. Never edit the drawing itself and never call apply_draft or discard_draft.`,
@@ -152,6 +163,10 @@ function domainLines(req: AskRequest): string[] {
 /** The user message for `claude -p`. */
 export function askPrompt(req: AskRequest): string {
   if (req.mode === "ask") return req.prompt;
+  if (req.mode === "image") {
+    const focus = req.prompt ? `, with the focus on: ${req.prompt}` : "";
+    return IMAGE_RECIPE(quote(req.drawing.id), focus, { attached: !!req.image, id: req.image?.sourceId, at: besideImage(req.image?.bounds) });
+  }
   if (req.mode === "document") {
     const focus = [req.prompt ? `, with the focus on: ${req.prompt}` : "", req.selection.length ? ` (only the selected part: ids ${req.selection.join(", ")})` : ""].join("");
     return DOCUMENT_RECIPE(quote(req.drawing.id), focus);
@@ -162,6 +177,15 @@ export function askPrompt(req: AskRequest): string {
   }
   const focus = [req.prompt ? `, with the focus on: ${req.prompt}` : "", req.selection.length ? ` (only the selected part: ids ${req.selection.join(", ")}; leave the rest where it is)` : ""].join("");
   return TIDY_RECIPE(quote(req.drawing.id), focus, req.keep || req.selection.length > 0);
+}
+
+/**
+ * What `claude -p` reads on stdin: the prompt as plain text, or (with a picture) one stream-json user
+ * message carrying the text and an image content block.
+ */
+export function askStdin(req: AskRequest): string {
+  const text = askPrompt(req);
+  return req.image ? imageUserMessage(text, req.image) : text;
 }
 
 /** MCP tools Claude may not call from the box: they change app-wide data, not the drawing. */
@@ -200,6 +224,8 @@ export function claudeArgs(req: AskRequest, mcpConfig: string): string[] {
     "-p",
     "--output-format=stream-json",
     "--verbose",
+    // A picture goes in as an image content block inside a stream-json user message (askStdin).
+    ...(req.image ? ["--input-format=stream-json"] : []),
     `--model=${req.model}`,
     `--mcp-config=${mcpConfig}`,
     "--strict-mcp-config",
@@ -244,6 +270,7 @@ const TOOL_LABELS: Record<string, string> = {
   place_stencil: "Placing an icon",
   search_stencils: "Searching icons",
   build_diagram: "Building a diagram",
+  get_image: "Reading the picture",
   auto_layout: "Laying out",
   tidy: "Tidying",
   align: "Aligning",

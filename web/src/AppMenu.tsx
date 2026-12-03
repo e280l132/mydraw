@@ -392,6 +392,7 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "polishWithClaude" })}>Polish with Claude</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "documentDiagram" })}>Document this diagram…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "exportDoc" })}>Document without Claude</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "imageToDiagram" })}>Rebuild picture as diagram…</MainMenu.Item>
         {settings && (
           <>
             <GroupLabel>Settings</GroupLabel>

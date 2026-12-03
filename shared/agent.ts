@@ -88,6 +88,7 @@ export const READ_ONLY_TOOLS = [
   "get_scene",
   "get_selection",
   "get_element",
+  "get_image",
   "get_inventory",
   "get_diagram_spec",
   "get_diagram_code",

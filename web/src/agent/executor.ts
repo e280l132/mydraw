@@ -2,6 +2,7 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { elementPicture } from "../imageToDiagram";
 import { resolveActionRefs } from "../actionOps";
 import { draftSession, draftTabOf, elementLabel, findDraft, previewDraft, sessionDiff, storeDraft } from "../drafts";
 import { draftSummary, sceneFingerprint, type Resolution } from "../../../shared/drafts";
@@ -1033,6 +1034,20 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           const text = boundTextOf(el, map);
           return { element: JSON.parse(JSON.stringify(el)), label: text ? JSON.parse(JSON.stringify(text)) : undefined };
         });
+      }
+
+      case "get_image": {
+        // Image to diagram (item 17): an image element's picture for an outside Claude (PNG / JPEG, base64).
+        const { api } = await target(p);
+        const map = liveMap(api);
+        const id = String(p.id ?? "");
+        let el = map.get(id);
+        if (el && isIconNode(el)) el = iconImageOf(el, map) ?? el;
+        if (!el) throw new Error(`no element with id "${id}"`);
+        if (el.type !== "image") throw new Error(`"${id}" is a ${el.type}, not an image`);
+        const max = typeof p.maxSize === "number" && p.maxSize >= 64 ? Math.min(Math.round(p.maxSize), 4096) : undefined;
+        const pic = await elementPicture(api, el as ExcalidrawImageElement, max);
+        return { id: el.id, mediaType: pic.mediaType, data: pic.data, width: pic.width, height: pic.height, bounds: pic.bounds };
       }
 
       case "add_elements": {

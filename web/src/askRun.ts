@@ -156,7 +156,7 @@ export function followUpSession(drawingId: string): string | undefined {
   return state.status === "done" || state.status === "failed" || state.status === "cancelled" ? state.sessionId : undefined;
 }
 
-const MODE_LABEL: Record<Exclude<AskRequest["mode"], "ask">, string> = { tidy: "Tidy", polish: "Polish", document: "Document" };
+const MODE_LABEL: Record<Exclude<AskRequest["mode"], "ask">, string> = { tidy: "Tidy", polish: "Polish", document: "Document", image: "Rebuild the picture as a diagram" };
 
 /** Starts a run (one at a time). With `req.resume` the earlier turn stays in the thread. */
 export async function startAsk(req: AskRequest): Promise<void> {
@@ -173,7 +173,7 @@ export async function startAsk(req: AskRequest): Promise<void> {
     plan: !!req.plan,
     selection: req.selection,
     ...(req.resume ? { sessionId: req.resume } : {}),
-    asked: req.mode === "ask" ? req.prompt : `${MODE_LABEL[req.mode]}${req.selection.length ? " the selection" : ""}${req.prompt ? `: ${req.prompt}` : ""}`,
+    asked: req.mode === "ask" ? `${req.image ? "🖼 " : ""}${req.prompt}` : `${MODE_LABEL[req.mode]}${req.selection.length && req.mode !== "image" ? " the selection" : ""}${req.prompt ? `: ${req.prompt}` : ""}`,
   });
   try {
     const runId = await window.mydraw.askStart(req);

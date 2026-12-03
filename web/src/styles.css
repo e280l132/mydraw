@@ -2399,6 +2399,36 @@ body.md-panel-dragging * {
   font-size: 13px;
 }
 
+/* Image to diagram (item 17): a picture pasted / dropped into the Ask box. */
+.md-ask-pic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid var(--md-border);
+  border-radius: 8px;
+}
+.md-ask-pic img {
+  width: 56px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #fff;
+}
+.md-ask-pic-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--md-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-ask.md-ask-dragging {
+  outline: 2px dashed var(--md-accent);
+  outline-offset: -4px;
+}
+
 .md-ask-run {
   display: flex;
   flex-direction: column;

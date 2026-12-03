@@ -17,7 +17,7 @@ import { z } from "zod";
 import { AGENT_EXPORT_FORMATS, CONTROL_FILE, readOnlyRefusal, type ControlInfo, type RpcResponse } from "../../shared/agent";
 import { APP_VERSION } from "../../shared/appVersion";
 import { buildId } from "../../shared/buildId";
-import { DOCUMENT_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "../../shared/recipes";
+import { DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "../../shared/recipes";
 import { CONVENTION_DOMAINS, conventionText, matchConventions } from "../../shared/conventions";
 
 const VERSION = APP_VERSION;
@@ -233,6 +233,7 @@ const server = new McpServer(
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
       "Proposals / future state (\"what would adding a NAS backup look like\", changes the user should review first): create_draft {name} opens a draft of the drawing in its own tab and returns its tab id; pass that as `drawing` to every editing tool so the real drawing stays untouched. diff_draft shows what the draft adds / changes / removes (and conflicts with edits made in the drawing since); apply_draft puts it into the drawing (one undo step + a named version; conflicts need resolve {id: draft|current} or prefer); discard_draft throws it away. Apply only when the user asks. get_scene of a draft tab shows `draft` (its drawing and base); of a drawing, its `drafts`.",
       "Clickable diagrams (drill-down network maps, prototypes, \"click the VPC to see its subnets\"): give a shape an `action` on add_elements / update_elements: page (go to a frame), layer (show / hide / toggle a layer), rules (switch a conditional formatting rule set), flow (play a flow) or link (a URL or another .excalidraw). It runs on click in presentation mode and in the exported HTML (export {format: \"html\"}), and on ⌘-click in the app. get_scene shows `action`.",
+      "Pictures in the drawing (a whiteboard photo, hand sketch, screenshot of an old Visio / draw.io diagram): get_image {id} returns the image so you can read it; to rebuild one as an editable diagram follow the image_to_diagram prompt (read it, search_stencils for icons, one build_diagram beside the picture, screenshot and compare, fix with replace). Leave the picture itself alone.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
   },
@@ -461,6 +462,21 @@ tool(
   "Full Excalidraw JSON of elements (and their label text elements).",
   { drawing, id: z.string().optional(), ids: ids.optional() },
   call("get_element"),
+  { readOnlyHint: true },
+);
+tool(
+  "get_image",
+  "Return the picture of an image element in the drawing (a pasted photo, whiteboard shot, sketch or screenshot; or an icon node's icon) as an image you can look at, plus its id, size and bounds (scene px). Use it to read a picture the user put in the drawing, e.g. to rebuild it as a diagram (the image_to_diagram prompt). SVGs come back as PNG; large pictures scaled down to maxSize.",
+  { drawing, id: z.string().describe("The image element (or icon node) id, from get_scene"), maxSize: z.number().optional().describe("Longest side in px, default 1568") },
+  async (args) => {
+    const r = (await rpc("get_image", args)) as { id: string; mediaType: string; data: string; width?: number; height?: number; bounds?: unknown };
+    return {
+      content: [
+        { type: "image" as const, data: r.data, mimeType: r.mediaType },
+        { type: "text" as const, text: JSON.stringify({ id: r.id, width: r.width, height: r.height, bounds: r.bounds }) },
+      ],
+    };
+  },
   { readOnlyHint: true },
 );
 
@@ -1551,6 +1567,23 @@ server.registerPrompt(
   },
   ({ drawing: d, focus }) => ({
     messages: [{ role: "user" as const, content: { type: "text" as const, text: DOCUMENT_RECIPE(d ? `"${d}"` : "(the active one)", focus ? `, with the focus on: ${focus}` : "") } }],
+  }),
+);
+
+server.registerPrompt(
+  "image_to_diagram",
+  {
+    title: "Rebuild a picture as a diagram",
+    description:
+      "Claude reads an image element of the drawing (get_image: a whiteboard photo, hand sketch or screenshot of an old diagram) and rebuilds it beside the picture as an editable diagram: nodes with their labels, icons from the stencil library, zones and arrows in roughly the same arrangement; then compares it with the picture and fixes what differs.",
+    argsSchema: {
+      drawing: z.string().optional().describe("Tab id, file path or title (default: the active drawing)"),
+      image: z.string().describe("The image element's id (get_scene lists images)"),
+      focus: z.string().optional().describe("What matters most, e.g. 'only the network part' or 'use AWS icons'"),
+    },
+  },
+  ({ drawing: d, image, focus }) => ({
+    messages: [{ role: "user" as const, content: { type: "text" as const, text: IMAGE_RECIPE(d ? `"${d}"` : "(the active one)", focus ? `, with the focus on: ${focus}` : "", { attached: false, id: image }) } }],
   }),
 );
 

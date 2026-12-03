@@ -27,8 +27,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | **Section B** | ✅ **complete** | items 8-14 |
 | 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; docs/notes/ask-claude.md "Show what Claude is changing"; smoke in the Ask Claude step. Follow-up: added/changed/deleted colours, arrow traces, area outline, tab dot + replay, Follow waits for pauses and the user, user edits not credited, step matching by tool→method, Ask box Follow switch + palette, earlier turns keep step links |
 | 16 Explain / document this diagram | ✅ done 2026-11-30 | export format `doc` (.md + .svg; template, no Claude) in the dialog, MCP and CLI; Ask mode `document` (read-only: read tools only, MCP server started with MYDRAW_READ_ONLY refuses the rest and lint fixes), Save document… beside the drawing; MCP prompt document_diagram; docs/notes/ask-claude.md "Document this diagram"; smoke "Document this diagram" |
-| 17 Image to diagram | postponed | built after 28 and 25 (user decision 2026-11-30) |
-| 18 Sketch cleanup | postponed | with 17 |
+| 17 Image to diagram | ✅ done 2026-12-03 | the claude CLI takes an image content block (`--input-format=stream-json`, checked with 2.1.335), so no inputs/ folder or Read tool; shared/imageInput.ts (AskImage, normalize, fit 1568 px, stream-json message), Ask mode `image` + IMAGE_RECIPE (read, search_stencils, one build_diagram beside the picture, screenshot + compare, fix by replace); web/src/imageToDiagram.ts (rasterise / scale, insert picture); Ask box paste / drop + Rebuild as diagram (a picture can go with an Ask too), right-click a picture → Rebuild as diagram, Import → From image, Claude menu + palette; MCP get_image + image_to_diagram prompt; docs/notes/ask-claude.md "Image to diagram"; smoke "Image to diagram (item 17)". Left out: no shortcut; the picture is not cropped to a selection |
+| 18 Sketch cleanup | next | after 17 |
 | 28 Path tracing | ✅ done 2026-11-30 | shared/trace.ts, pipeline `opacity` stage "trace" (only while a trace is shown), HUD, right-click / ⇧⌥⌘T / palette, MCP trace + clear_trace (read-only), export `trace`; docs/notes/tracing.md "Path tracing"; smoke "Path tracing". Save as flow waits for 29 |
 | 25 Labels at both arrow ends | ✅ done 2026-11-30 | shared/endLabels.ts, free texts with mydrawEndLabelOf kept beside their arrow (commit fixer + followBadges); Properties Start / Middle / End fields (no double-click catching: a double-click on an end label edits it); MCP startLabel / endLabel, build_diagram fromLabel / toLabel, CSV from_port / to_port, draw.io edge labels at x = -1 / 1; docs/notes/arrows.md "Labels at arrow ends"; smoke "Arrow end labels" |
 | 26 Line jumps at crossings | ✅ done 2026-11-30 | shared/lineJumps.ts; drawn by a pipeline wrap stage (clip / SVG mask + arcs), no Excalidraw patch and no cache invalidation; panel row `.md-jump` + new-arrow default, palette; MCP `jump` (add/connect/update/build_diagram edge + diagram-wide), design guide; draw.io jumpStyle / jumpSize; docs/notes/arrows.md "Line jumps"; smoke "Line jumps". Follow-up: "every crossing" drawing setting (meta `jumps`, automatic stamps, MCP set_jumps) |
@@ -79,7 +79,7 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | **C. Claude features** ||||
 | 15 ✅ | Show what Claude is changing | tldraw agent | — |
 | 16 ✅ | Explain / document this diagram | Eraser | — (29 flows enrich it) |
-| 17 (postponed) | Image to diagram | Miro, Eraser | Ask image input |
+| 17 ✅ | Image to diagram | Miro, Eraser | Ask image input |
 | 18 (postponed) | Sketch cleanup / shape recognition | tldraw, Miro | 17 for handwriting (optional) |
 | **D. Reuse and structure** ||||
 | 19 ✅ | Components (linked instances) | Figma, Visio masters | — |
@@ -261,7 +261,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **Build**: without Claude: `shared/docExport.ts` (pure) template doc (title, image link, zones, inventory, arrows list) as export format `doc` (`.md` + `.svg`). With Claude: Ask mode `document` + `DOCUMENT_RECIPE` (`shared/recipes.ts`; read-only tools: get_scene, get_inventory, screenshot, lint) whose answer fills the prose; the app writes the file (Ask runs never write files). MCP prompt `document_diagram`.
 **Smoke**: doc export writes `.md` + `.svg`; fake claude document run fills the text.
 
-## 17. Image to diagram  (Miro, Eraser)
+## 17. Image to diagram  (Miro, Eraser)  ✅ done 2026-12-03 (details in docs/notes/ask-claude.md "Image to diagram")
 **What**: paste or drop a whiteboard photo, a screenshot of an old Visio / draw.io diagram or a hand sketch → "Rebuild as diagram" → Claude builds an editable diagram (nodes, labels, icons matched from the stencil library, zones, arrows, roughly the same arrangement) beside the image; keep or delete the image afterwards.
 **Build**: image input for Ask: `claude -p --input-format=stream-json` with an image content block (verify the CLI accepts it); fallback: image written to `<userData>/ask-claude/inputs/<sha1>.png` and only `Read` of that folder allowed. `IMAGE_RECIPE` (`shared/recipes.ts`): list nodes / zones / edges, `search_stencils` for icons, `build_diagram` with a grid or positions matching the picture, screenshot and compare with the source, fix. MCP tool `get_image {id}` returns an image element's bytes so an outside Claude Code session can read images in the drawing.
 **UI**: context menu on an image "Rebuild as diagram", drop zone / paste in the Ask box, Import dialog "From image".

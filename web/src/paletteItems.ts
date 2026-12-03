@@ -164,6 +164,7 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Claude", "Ask Claude…", { type: "askClaude" }, { keywords: "ai claude code prompt agent assistant chat request change edit", hint: sc("askClaude") });
   cmd("Claude", "Tidy with Claude (by meaning: roles, flow, peers in rows)", { type: "tidyWithClaude" }, { keywords: "ai claude tidy clean up arrange layout agent smart selection" });
   cmd("Claude", "Document this diagram… (Claude explains it: flows, dependencies, single points of failure)", { type: "documentDiagram" }, { keywords: "ai claude document explain describe docs markdown readme write up spof single point failure dependencies flows read only" });
+  cmd("Claude", "Rebuild picture as diagram… (the selected picture, or pick one: photo, sketch, screenshot)", { type: "imageToDiagram" }, { keywords: "ai claude image picture photo whiteboard sketch screenshot png jpg visio drawio import rebuild convert recognise recognize ocr to diagram" });
   cmd("Claude", "Document without Claude (export as document)", { type: "exportDoc" }, { keywords: "document markdown md doc readme template inventory svg explain" });
   cmd("Claude", "Polish with Claude (colours by role, fills, strokes, shadows, arrow kinds)", { type: "polishWithClaude" }, { keywords: "ai claude polish restyle pretty beautify design colors colours shadow style look nicer agent selection" });
   cmd("Arrange", "Snap selection to grid", { type: "snapToGrid" }, { keywords: "align layout line up round position" });

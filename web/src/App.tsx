@@ -96,7 +96,8 @@ import { HelpDialog } from "./HelpDialog";
 import { UpdateBanner } from "./UpdateBanner";
 import { SetupDialog } from "./SetupDialog";
 import { AskClaude, askRequest } from "./AskClaude";
-import { onAskFinished, startAsk, useAskState } from "./askRun";
+import { askBusy, onAskFinished, startAsk, useAskState } from "./askRun";
+import { insertPicture, pictureForClaude, selectedPicture } from "./imageToDiagram";
 import { ImportDialog } from "./ImportDialog";
 import { QuickConnectSettingsDialog } from "./QuickConnectSettings";
 import { FontsDialog } from "./FontsDialog";
@@ -1280,6 +1281,8 @@ export function App() {
             ]
           : [];
         const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
+        // Image to diagram (item 17): a picture -> Claude rebuilds it beside it.
+        const pictureItems = selectedPicture(api) ? [make("md-ctx-rebuild", "Rebuild as diagram", "", () => void onCommandRef.current({ type: "imageToDiagram" }))] : [];
         // Components (item 19).
         const insts = instancesOfIds(api, selectedIdList(api));
         const component = ctxSubmenu(
@@ -1407,7 +1410,7 @@ export function App() {
           : selectedIdList(api).length
             ? [ctxSubmenu(menu, "md-ctx-zonearoundsub", "Put in a zone", kindRows("md-ctx-zonearound", (kind) => zoneCmd({ type: "zoneAround", kind })))]
             : [];
-        anchor.before(...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), ...zoneSubs.filter((x): x is HTMLLIElement => !!x), ...(layerSub ? [layerSub] : []), component, stencil, ctxSeparator());
+        anchor.before(...pictureItems, ...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), ...zoneSubs.filter((x): x is HTMLLIElement => !!x), ...(layerSub ? [layerSub] : []), component, stencil, ctxSeparator());
       }
       tidySeparators(menu);
     };
@@ -2394,6 +2397,35 @@ export function App() {
           setAskOpen(true);
           const mode = cmd.type === "tidyWithClaude" ? "tidy" : cmd.type === "polishWithClaude" ? "polish" : "document";
           void startAsk(askRequest(api, { id: tab.id, title: tab.title }, mode, "", settingsRef.current?.askClaude.model ?? "sonnet"));
+          return;
+        }
+        case "imageToDiagram": {
+          const api = apis.current.get(activeRef.current);
+          const tab = tabsRef.current.find((t) => t.id === activeRef.current);
+          if (!api || !tab) return;
+          if (askBusy()) return showToast("Claude is still working on the last request. Wait for it or press Cancel in the Ask box.", true);
+          try {
+            let el = cmd.pick ? null : selectedPicture(api);
+            let url: string | undefined = el?.fileId ? api.getFiles()[el.fileId]?.dataURL : undefined;
+            let name: string | undefined;
+            if (!el || !url) {
+              const f = await bridge.pickImageFile();
+              if (!f) return;
+              el = await insertPicture(api, f.dataUrl, f.name);
+              url = f.dataUrl;
+              name = f.name;
+            }
+            const image = {
+              ...(await pictureForClaude(url)),
+              sourceId: el.id,
+              bounds: { x: Math.round(el.x), y: Math.round(el.y), width: Math.round(el.width), height: Math.round(el.height) },
+              ...(name ? { name } : {}),
+            };
+            setAskOpen(true);
+            void startAsk(askRequest(api, { id: tab.id, title: tab.title }, "image", cmd.focus ?? "", settingsRef.current?.askClaude.model ?? "sonnet", false, { image }));
+          } catch (e) {
+            showToast(e instanceof Error ? e.message : String(e), true);
+          }
           return;
         }
         case "exportDoc": {
@@ -3452,7 +3484,7 @@ export function App() {
           }}
         />
       )}
-      {importOpen && activeApi && <ImportDialog onClose={() => setImportOpen(false)} onDone={showToast} />}
+      {importOpen && activeApi && <ImportDialog onClose={() => setImportOpen(false)} onDone={showToast} onImage={(focus) => void onCommandRef.current({ type: "imageToDiagram", pick: true, focus })} />}
       {scaleOpen && activeApi && <ScaleDialog api={activeApi} onClose={() => setScaleOpen(false)} onDone={showToast} />}
       {masterOpen && activeApi && <MasterPageDialog key={`master-${activeId}`} tabId={activeId} api={activeApi} onClose={() => setMasterOpen(false)} onDone={showToast} />}
       {rulesOpen && activeApi && <RulesDialog key={`rules-${activeId}`} api={activeApi} onClose={() => setRulesOpen(false)} />}

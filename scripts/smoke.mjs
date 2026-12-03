@@ -76,7 +76,9 @@ const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "
 // A stand-in for Claude Code's `claude` (Ask Claude box, MYDRAW_CLAUDE): records its arguments and
 // prompt, starts the MCP server from --mcp-config exactly as claude would, adds a rectangle to the
 // drawing named in the system prompt through it, and prints stream-json like `claude -p`. A prompt
-// with SLOW waits after the first tool call (for Cancel).
+// with SLOW waits after the first tool call (for Cancel). With --input-format=stream-json (a picture,
+// item 17) stdin is one user message: its text is the prompt, its image block is logged, and a
+// "Rebuild the picture" prompt builds one node with build_diagram (at the x / y the recipe names).
 const fakeClaude = path.join(work, "fake-claude.mjs");
 const fakeClaudeLog = path.join(work, "fake-claude.json");
 fs.writeFileSync(
@@ -88,7 +90,14 @@ const args = process.argv.slice(2);
 const opt = (name) => args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1);
 let prompt = "";
 for await (const c of process.stdin) prompt += c;
-fs.writeFileSync(${JSON.stringify(fakeClaudeLog)}, JSON.stringify({ args, prompt }));
+let image = null;
+if (args.includes("--input-format=stream-json")) {
+  const blocks = JSON.parse(prompt.split("\\n")[0]).message.content;
+  const img = blocks.find((b) => b.type === "image");
+  image = img ? { mediaType: img.source.media_type, bytes: img.source.data.length } : null;
+  prompt = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\\n");
+}
+fs.writeFileSync(${JSON.stringify(fakeClaudeLog)}, JSON.stringify({ args, prompt, image }));
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const server = JSON.parse(opt("--mcp-config")).mcpServers.mydraw;
 const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ["pipe", "pipe", "inherit"] });
@@ -120,6 +129,16 @@ if (prompt.startsWith("Document the mydraw drawing")) {
   fs.writeFileSync(${JSON.stringify(fakeClaudeLog)}, JSON.stringify({ args, prompt, writeRefused: tried.result?.isError ? tried.result.content[0].text : "", lintRefused: !!lint.result?.isError }));
   const answer = "## Overview\\nA three-node web shop.\\n\\n## Data flows\\n1. Edge LB to Web 1 to Orders DB.\\n\\n## Single points of failure\\n- Orders DB is the only database.\\n\\n## Open questions\\n- Is there a backup?";
   out({ type: "result", subtype: "success", is_error: false, session_id: "1f8fad5b-d9cb-469f-a165-70867728950e", result: answer, duration_ms: 900, total_cost_usd: 0.001 });
+  mcp.kill();
+  await new Promise((r) => process.stdout.write("", r));
+  process.exit(0);
+}
+if (prompt.startsWith("Rebuild the picture")) {
+  const at = /x (-?\\d+), y (-?\\d+)/.exec(prompt);
+  out({ type: "assistant", message: { content: [{ type: "tool_use", id: "p1", name: "mcp__mydraw__build_diagram", input: {} }] } });
+  const built = await rpc("tools/call", { name: "build_diagram", arguments: { drawing, nodes: [{ id: "picnode", label: "From picture" }], ...(at ? { x: +at[1], y: +at[2] } : {}) } });
+  out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "p1", is_error: !!built.result?.isError, content: built.result?.content ?? [] }] } });
+  out({ type: "result", subtype: "success", is_error: false, session_id: session, result: "Rebuilt the picture: 1 node.", duration_ms: 700, total_cost_usd: 0.001 });
   mcp.kill();
   await new Promise((r) => process.stdout.write("", r));
   process.exit(0);
@@ -5999,6 +6018,107 @@ const acDrawio = path.join(work, "actions.drawio");
 await call("export", { path: acDrawio, scope: "frames" });
 const acDrawioText = fs.readFileSync(acDrawio, "utf8");
 assert.ok(acDrawioText.includes('link="data:page/id,page-2"') && acDrawioText.includes("mydrawAction="), "draw.io: a page link and the action kept");
+
+step("Image to diagram (item 17): Import → From image puts the picture in the drawing and the fake claude gets it as an image block (stream-json) and builds a node beside it; MCP get_image returns it; right-click a picture → Rebuild as diagram; paste and drop into the Ask box → Rebuild as diagram");
+{
+  // A 240x160 PNG: two dark boxes on white (made here, so no fixture file is needed).
+  const zlib = await import("node:zlib");
+  const pw = 240, ph = 160;
+  const raw = Buffer.alloc((pw * 3 + 1) * ph, 255);
+  for (let y = 0; y < ph; y++) {
+    raw[y * (pw * 3 + 1)] = 0;
+    for (let x = 0; x < pw; x++) if (y > 50 && y < 110 && ((x > 20 && x < 100) || (x > 140 && x < 220))) raw.fill(40, y * (pw * 3 + 1) + 1 + x * 3, y * (pw * 3 + 1) + 4 + x * 3);
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(pw, 0); ihdr.writeUInt32BE(ph, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const pngBytes = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  const picFile = path.join(work, "whiteboard.png");
+  fs.writeFileSync(picFile, pngBytes);
+  await call("new_drawing", { title: "Picture" });
+  await call("add_elements", { elements: [{ type: "rectangle", id: "pic_existing", x: 0, y: 300, width: 120, height: 60, label: "Existing" }] });
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  }, picFile);
+  const runPicture = async (start, what) => {
+    fs.rmSync(fakeClaudeLog, { force: true });
+    await start();
+    await waitFor(() => fs.existsSync(fakeClaudeLog), `${what}: claude started`, 15000);
+    await waitFor(async () => (await page.$('.md-ask[data-ask-state="done"]')) && /Rebuilt the picture/.test((await page.textContent(".md-ask-result").catch(() => "")) ?? ""), `${what}: run done`, 30000);
+    return JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8"));
+  };
+  // Import dialog → From image.
+  await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
+  await page.keyboard.press(`${MOD}+Alt+KeyU`);
+  await page.waitForSelector(".md-import");
+  await page.click('.md-import [data-tab="image"]');
+  await page.fill(".md-import-image-focus", "use AWS icons");
+  const imported = await runPicture(() => page.click(".md-import-image-pick"), "Import → From image");
+  assert.ok(imported.args.includes("--input-format=stream-json"), "the picture goes in as stream-json");
+  assert.equal(imported.image?.mediaType, "image/png", "claude receives an image block");
+  assert.ok(imported.image.bytes > 100, "...with the picture's bytes");
+  assert.match(imported.prompt, /Rebuild the picture attached to this message/);
+  assert.match(imported.prompt, /use AWS icons/, "the focus goes with it");
+  const picScene = await call("get_scene");
+  const pic = picScene.elements.find((e) => e.type === "image");
+  assert.ok(pic, "the picked picture is in the drawing");
+  assert.ok(pic.x > 120, "...right of what was there");
+  const node = picScene.elements.find((e) => e.label === "From picture" || e.text === "From picture");
+  assert.ok(node, "the fake claude's node was built");
+  assert.ok(node.x >= pic.x + pic.width, `...beside the picture (${node.x} vs ${pic.x + pic.width})`);
+  // MCP get_image: an image content block + its bounds.
+  const gi = await callRaw("get_image", { id: pic.id });
+  assert.equal(gi.content[0].type, "image");
+  assert.equal(gi.content[0].mimeType, "image/png");
+  assert.ok(gi.content[0].data.length > 100, "get_image returns the bytes");
+  assert.equal(JSON.parse(gi.content[1].text).id, pic.id);
+  assert.ok((await callRaw("get_image", { id: "pic_existing" })).isError, "get_image refuses a rectangle");
+  assert.ok((await client.listPrompts()).prompts.some((p) => p.name === "image_to_diagram"), "MCP image_to_diagram prompt");
+  const ipText = (await client.getPrompt({ name: "image_to_diagram", arguments: { image: pic.id } })).messages[0].content.text;
+  assert.ok(ipText.includes(`image element "${pic.id}"`) && /get_image/.test(ipText), "the prompt reads the picture with get_image");
+  // Right-click the picture → Rebuild as diagram.
+  await page.click(".md-find-close").catch(() => undefined);
+  await call("select", { ids: [pic.id] });
+  const picAt = await screenOf(pic.x + pic.width / 2, pic.y + pic.height / 2);
+  await page.mouse.click(picAt.x, picAt.y, { button: "right" });
+  await waitFor(async () => (await page.locator(".context-menu .md-ctx-rebuild").count()) === 1, "right-click on a picture offers Rebuild as diagram");
+  const ctxRun = await runPicture(() => page.locator(".context-menu .md-ctx-rebuild").click(), "right-click Rebuild");
+  assert.equal(ctxRun.image?.mediaType, "image/png");
+  assert.match(ctxRun.prompt, new RegExp(`x ${pic.x + pic.width + 120}, y ${pic.y}`), "built beside the picture");
+  // A rectangle has no such row.
+  await page.keyboard.press("Escape");
+  // Paste into the Ask box: a thumbnail, then Rebuild as diagram.
+  const b64 = pngBytes.toString("base64");
+  const putPicture = (selector, kind) =>
+    page.evaluate(
+      ([sel, data, k]) => {
+        const bin = atob(data);
+        const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], "sketch.png", { type: "image/png" }));
+        const el = document.querySelector(sel);
+        el.dispatchEvent(k === "paste" ? new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }) : new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+      },
+      [selector, b64, kind],
+    );
+  await call("select", { ids: [] });
+  if (!(await page.$(".md-ask"))) await t((x) => x.command({ type: "askClaude" }));
+  await page.waitForSelector(".md-ask");
+  await putPicture(".md-ask-input", "paste");
+  await page.waitForSelector(".md-ask-pic img");
+  assert.match(await page.textContent(".md-ask-pic-name"), /sketch\.png · 240×160/);
+  const pasted = await runPicture(() => page.click(".md-ask-rebuild"), "paste + Rebuild");
+  assert.equal(pasted.image?.mediaType, "image/png");
+  assert.match(pasted.prompt, /Leave x \/ y out/, "a pasted picture is not in the drawing: built beside the content");
+  assert.equal(await page.$(".md-ask-pic"), null, "the picture is used once");
+  // Drop onto the box; removing it sends nothing.
+  await putPicture(".md-ask", "drop");
+  await page.waitForSelector(".md-ask-pic");
+  await page.click(".md-ask-pic-remove");
+  assert.equal(await page.$(".md-ask-pic"), null, "× removes the picture");
+  await page.click(".md-find-close");
+}
 
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });

@@ -88,6 +88,7 @@ const bridge: MydrawBridge = {
   pickDrawingForLink: () => ipcRenderer.invoke("link:pick-drawing"),
   importDiagram: (req) => ipcRenderer.invoke("ui:import-diagram", req),
   pickImportFile: () => ipcRenderer.invoke("ui:pick-import-file"),
+  pickImageFile: () => ipcRenderer.invoke("ui:pick-image-file"),
   pickDataSource: () => ipcRenderer.invoke("data:pick"),
   pickInfraFile: () => ipcRenderer.invoke("ui:pick-infra-file"),
   importInfra: (req) => ipcRenderer.invoke("ui:import-infra", req),
