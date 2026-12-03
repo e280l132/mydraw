@@ -979,7 +979,7 @@ await page.evaluate(() => window.mydraw.updateSettings({ panelOrder: [] }));
 await waitFor(async () => (await sectionOrder())[0] === "colors", "reset restores the default order");
 await t((x) => x.selectType("none"));
 
-step("pin style panel: the column shows with nothing selected only while pinned (patched showSelectedShapeActions)");
+step("pin style panel: the column shows with nothing selected only while pinned (patched showSelectedShapeActions); its z-order section is titled Arrange");
 await page.evaluate(() => window.__mydrawTest.api().setActiveTool({ type: "selection" }));
 await t((x) => x.selectType("none"));
 const colExists = () => page.evaluate((col) => !!document.querySelector(col), COL);
@@ -994,6 +994,8 @@ await pinBtn.click();
 await waitFor(async () => !(await colExists()), "unpinned with the button: the style column goes away again");
 await t((x) => x.selectType("rectangle"));
 await page.waitForSelector(`${COL} .md-pin-btn[aria-pressed="false"]`);
+const zLegends = await page.evaluate((col) => [...document.querySelectorAll(`${col} fieldset > legend`)].map((l) => l.textContent?.trim()), COL);
+assert.ok(zLegends.includes("Arrange") && !zLegends.includes("Layers"), `the z-order section is titled Arrange, not Layers (patchArrangeLabel): ${JSON.stringify(zLegends)}`);
 await page.locator(`${COL} .md-pin-btn`).click();
 await t((x) => x.selectType("none"));
 await waitFor(async () => colExists(), "pinned with the button while a shape was selected: stays after deselecting");

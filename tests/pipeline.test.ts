@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JS module without types
-import { patchHitTest, patchMarqueeFilter, patchOpacityDefault, patchPanelPin, patchPinDrag, patchPinNudge, patchRenderers, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
+import { patchArrangeLabel, patchHitTest, patchMarqueeFilter, patchOpacityDefault, patchPanelPin, patchPinDrag, patchPinNudge, patchRenderers, patchTextOutline } from "../scripts/excalidrawPatch.mjs";
 import { hiddenSelected, idSetStage, isSkipped, opacityFactor, orderStages, visibleOf, withLabels, withoutStage, withStage, type PipelineEl, type StageBase } from "../shared/pipeline";
 
 const el = (id: string, extra: Partial<PipelineEl> = {}): PipelineEl => ({ id, type: "rectangle", ...extra });
@@ -156,5 +156,20 @@ describe("Excalidraw opacity default patch", () => {
     expect(f({ currentItemOpacity: 100, selectedElementIds: {}, editingTextElement: { id: "t" } }, 40).appState.currentItemOpacity).toBe(100);
     expect(f({ currentItemOpacity: 100, selectedElementIds: {} }, 40).appState.currentItemOpacity).toBe(40);
     expect(patchOpacityDefault("x")).toBeNull();
+  });
+});
+
+describe("Excalidraw Arrange label patch", () => {
+  const dist = path.join(__dirname, "../node_modules/@excalidraw/excalidraw/dist");
+  for (const name of ["dev", "prod"] as const) {
+    it(`titles the z-order section "Arrange" in the ${name} index`, () => {
+      const out = patchArrangeLabel(readFileSync(path.join(dist, name, "index.js"), "utf8"));
+      expect(out).not.toBeNull();
+      expect(out!).not.toContain('"labels.layers"');
+      expect(out!.match(/"legend",\s*\{\s*children:\s*"Arrange"/g)).toHaveLength(1);
+    });
+  }
+  it("returns null when the legend is missing", () => {
+    expect(patchArrangeLabel("x")).toBeNull();
   });
 });

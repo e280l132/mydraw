@@ -240,6 +240,22 @@ export function patchOpacityDefault(code) {
   return `${code.slice(0, m[0].index)}appState:{...${s},currentItemOpacity:${keep}}${code.slice(m[0].index + all.length)}`;
 }
 
+// ---------- "Layers" section is called "Arrange" ----------
+// Excalidraw's style panel titles its z-order buttons (send to back / backward / forward / to front)
+// "Layers". mydraw has real layers (item 22, the Layers panel), so the section is relabelled
+// "Arrange", like the right-click menu's Arrange submenu. Panel section order is keyed by the
+// buttons' aria-labels (web/src/panelOrder.ts), not this text. See EXCALIDRAW-UPGRADE.md ("Arrange label").
+// dev:  jsx70("legend", { children: t("labels.layers") })
+// prod: Me("legend",{children:g("labels.layers")})
+const LAYERS_LEGEND = /(\(\s*"legend",\s*\{\s*children:\s*)\w+\("labels\.layers"\)/g;
+
+/** index.js: returns the patched source, or null unless the legend is found exactly once. */
+export function patchArrangeLabel(code) {
+  const m = [...code.matchAll(LAYERS_LEGEND)];
+  if (m.length !== 1) return null;
+  return code.replace(LAYERS_LEGEND, (_, head) => `${head}"Arrange"`);
+}
+
 /**
  * Vite plugin: patches the chunk Excalidraw's index imports and the index itself (build, dev and the dev
  * pre-bundle).
@@ -257,9 +273,13 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
     if (nudged === null) {
       throw new Error(`mydraw: Excalidraw's arrow-key nudge not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pinned units").`);
     }
-    const out = patchOpacityDefault(nudged);
-    if (out === null) {
+    const opaque = patchOpacityDefault(nudged);
+    if (opaque === null) {
       throw new Error(`mydraw: Excalidraw's changeOpacity appState not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Opacity default").`);
+    }
+    const out = patchArrangeLabel(opaque);
+    if (out === null) {
+      throw new Error(`mydraw: Excalidraw's "labels.layers" legend not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Arrange label").`);
     }
     return out;
   };
