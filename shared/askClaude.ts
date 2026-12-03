@@ -271,6 +271,7 @@ const TOOL_LABELS: Record<string, string> = {
   search_stencils: "Searching icons",
   build_diagram: "Building a diagram",
   get_image: "Reading the picture",
+  clean_up_sketch: "Cleaning up the sketch",
   auto_layout: "Laying out",
   tidy: "Tidying",
   align: "Aligning",

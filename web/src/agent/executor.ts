@@ -2,6 +2,7 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { cleanUpSketch } from "../sketchCleanup";
 import { elementPicture } from "../imageToDiagram";
 import { resolveActionRefs } from "../actionOps";
 import { draftSession, draftTabOf, elementLabel, findDraft, previewDraft, sessionDiff, storeDraft } from "../drafts";
@@ -1034,6 +1035,15 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           const text = boundTextOf(el, map);
           return { element: JSON.parse(JSON.stringify(el)), label: text ? JSON.parse(JSON.stringify(text)) : undefined };
         });
+      }
+
+      case "clean_up_sketch": {
+        // Sketch cleanup (item 18): freehand strokes -> shapes and bound arrows, one undo step.
+        const { api } = await target(p);
+        const ids = Array.isArray(p.ids) ? strArray(p.ids, "ids") : undefined;
+        const min = typeof p.minConfidence === "number" ? Math.max(0, Math.min(1, p.minConfidence)) : undefined;
+        const r = cleanUpSketch(api, ids, { minConfidence: min, select: false });
+        return { ...r, note: r.shapes.length ? undefined : "no clear shapes found; the strokes stay as they are" };
       }
 
       case "get_image": {

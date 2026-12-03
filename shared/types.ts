@@ -55,6 +55,8 @@ export interface Settings {
   pageView: PageViewSettings;
   /** Rulers along the top and left of the canvas (drag out of them for guide lines). */
   rulers: boolean;
+  /** Sketch cleanup (item 18): turn a clear pen stroke into its shape as soon as it is drawn. */
+  recognizeShapes: boolean;
 }
 
 export interface SpellcheckSettings {
@@ -295,7 +297,9 @@ export type MenuCommand =
    * Item 17: Claude rebuilds a picture as an editable diagram beside it: the selected picture, or
    * (pick, or none selected) one chosen in an open dialog and put into the drawing first.
    */
-  | { type: "imageToDiagram"; pick?: boolean; focus?: string };
+  | { type: "imageToDiagram"; pick?: boolean; focus?: string }
+  /** Item 18: the selected freehand strokes (or all of them) -> shapes and bound arrows. */
+  | { type: "cleanUpSketch" };
 
 export interface MydrawBridge {
   platform: string;

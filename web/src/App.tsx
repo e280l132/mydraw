@@ -98,6 +98,7 @@ import { SetupDialog } from "./SetupDialog";
 import { AskClaude, askRequest } from "./AskClaude";
 import { askBusy, onAskFinished, startAsk, useAskState } from "./askRun";
 import { insertPicture, pictureForClaude, selectedPicture } from "./imageToDiagram";
+import { cleanUpSketch, freehandOf, recognizeNewStroke } from "./sketchCleanup";
 import { ImportDialog } from "./ImportDialog";
 import { QuickConnectSettingsDialog } from "./QuickConnectSettings";
 import { FontsDialog } from "./FontsDialog";
@@ -495,6 +496,8 @@ export function App() {
   const zonePositions = useRef(new Map<string, Positions>());
   // Default shadow for shapes the user draws (Shadow section with nothing selected).
   const shadowTrackers = useRef(new Map<string, NewShadowTracker>());
+  // Sketch cleanup (item 18): the pen stroke being drawn per tab, recognised once it is finished.
+  const penStrokes = useRef(new Map<string, string>());
   const jumpTrackers = useRef(new Map<string, AutoJumpTracker>());
   const patternTrackers = useRef(new Map<string, PatternTracker>());
   const [selTick, setSelTick] = useState(0);
@@ -744,6 +747,20 @@ export function App() {
         syncMaster(zoneApi, elements, appState);
         syncRules(zoneApi, elements, appState.cursorButton === "down");
         showTemplateWhileEditing(id, elements, appState);
+        // Recognise shapes while drawing: a finished pen stroke that is clearly a shape becomes it
+        // (its own undo step after the stroke's, so ⌘Z brings the stroke back).
+        const drawing = appState.newElement?.type === "freedraw" ? appState.newElement.id : null;
+        const pending = penStrokes.current.get(id);
+        if (drawing) penStrokes.current.set(id, drawing);
+        else if (pending) {
+          penStrokes.current.delete(id);
+          if (settingsRef.current?.recognizeShapes) {
+            setTimeout(() => {
+              const el = zoneApi.getSceneElements().find((e) => e.id === pending && e.type === "freedraw");
+              if (el) recognizeNewStroke(zoneApi, el as never);
+            }, 0);
+          }
+        }
       }
       if (id === activeRef.current) {
         const sel = appState.viewModeEnabled ? NO_ICONS : iconSelection(elements, appState, files);
@@ -1283,6 +1300,8 @@ export function App() {
         const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
         // Image to diagram (item 17): a picture -> Claude rebuilds it beside it.
         const pictureItems = selectedPicture(api) ? [make("md-ctx-rebuild", "Rebuild as diagram", "", () => void onCommandRef.current({ type: "imageToDiagram" }))] : [];
+        // Sketch cleanup (item 18): pen strokes -> shapes and arrows.
+        if (freehandOf(api, selectedIdList(api)).length) pictureItems.push(make("md-ctx-cleanup", "Clean up sketch", "", () => void onCommandRef.current({ type: "cleanUpSketch" })));
         // Components (item 19).
         const insts = instancesOfIds(api, selectedIdList(api));
         const component = ctxSubmenu(
@@ -2426,6 +2445,21 @@ export function App() {
           } catch (e) {
             showToast(e instanceof Error ? e.message : String(e), true);
           }
+          return;
+        }
+        case "cleanUpSketch": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const sel = selectedIds(api);
+          const strokes = freehandOf(api, sel.length ? sel : undefined);
+          if (!strokes.length) return showToast(sel.length ? "Select pen strokes (freehand) to clean up." : "There are no pen strokes to clean up.", true);
+          const r = cleanUpSketch(api, sel.length ? sel : undefined);
+          if (!r.shapes.length) return showToast("No clear shapes found: the strokes stay as they are.", true);
+          const counts = Object.entries(r.shapes.reduce<Record<string, number>>((m, s) => ({ ...m, [s.kind]: (m[s.kind] ?? 0) + 1 }), {}))
+            .map(([k, n]) => `${n} ${k}${n === 1 ? "" : "s"}`)
+            .join(", ");
+          const kept = r.left.length ? ` ${r.left.length} stroke${r.left.length === 1 ? "" : "s"} kept as drawn${r.text.length ? " (handwriting)" : ""}.` : "";
+          showToast(`Cleaned up: ${counts}.${kept}`);
           return;
         }
         case "exportDoc": {

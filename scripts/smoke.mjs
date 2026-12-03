@@ -6120,6 +6120,78 @@ step("Image to diagram (item 17): Import → From image puts the picture in the 
   await page.click(".md-find-close");
 }
 
+step("Sketch cleanup (item 18): pen strokes drawn with the mouse (a box, a circle, an arrow shaft + head) -> Clean up sketch makes a rectangle, an ellipse and an arrow bound to both, one undo step; right-click on strokes offers it; MCP clean_up_sketch (handwriting stays); Recognise shapes while drawing turns a box stroke into a rectangle and ⌘Z brings the stroke back");
+{
+  await call("new_drawing", { title: "Sketch" });
+  await waitFor(async () => (await t((x) => x.state().tabs.find((tb) => tb.id === x.state().activeId)?.title)) === "Sketch", "Sketch tab active");
+  await sleep(400);
+  const pen = async (pts) => {
+    await t((x) => x.api().setActiveTool({ type: "freedraw" }));
+    await sleep(80);
+    const s0 = await screenOf(pts[0][0], pts[0][1]);
+    await page.mouse.move(s0.x, s0.y);
+    await page.mouse.down();
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      const n = Math.max(2, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8));
+      for (let k = 1; k <= n; k++) {
+        const p = await screenOf(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n);
+        await page.mouse.move(p.x, p.y);
+      }
+    }
+    await page.mouse.up();
+    await sleep(150);
+  };
+  const ell = (cx, cy, rx, ry) => Array.from({ length: 41 }, (_, k) => [cx + rx * Math.cos(-2 + (k / 38) * 2 * Math.PI), cy + ry * Math.sin(-2 + (k / 38) * 2 * Math.PI)]);
+  const strokes = () => call("get_scene").then((s) => s.elements.filter((e) => e.type === "freedraw").map((e) => e.id));
+  // (x >= 300: the style panel covers the left of the canvas while the pen is active)
+  await pen([[350, 400], [510, 402], [508, 500], [352, 498], [351, 404]]);
+  await pen(ell(790, 450, 70, 50));
+  await pen([[520, 450], [710, 450]]);
+  await pen([[692, 436], [712, 450], [693, 465]]);
+  await t((x) => x.api().setActiveTool({ type: "selection" }));
+  const drawn = await strokes();
+  assert.equal(drawn.length, 4, "four pen strokes drawn");
+  // Right-click on a stroke offers Clean up sketch.
+  await call("select", { ids: drawn });
+  const onStroke = await screenOf(430, 401);
+  await page.mouse.click(onStroke.x, onStroke.y, { button: "right" });
+  await waitFor(async () => (await page.locator(".context-menu .md-ctx-cleanup").count()) === 1, "right-click on pen strokes offers Clean up sketch");
+  await page.locator(".context-menu .md-ctx-cleanup").click();
+  const cleaned = await waitFor(async () => {
+    const s = await call("get_scene");
+    return s.elements.some((e) => e.type === "rectangle") && s;
+  }, "strokes became shapes");
+  const rect = cleaned.elements.find((e) => e.type === "rectangle");
+  const oval = cleaned.elements.find((e) => e.type === "ellipse");
+  const arrow = cleaned.elements.find((e) => e.type === "arrow");
+  assert.ok(rect && oval && arrow, `a rectangle, an ellipse and an arrow: ${cleaned.elements.map((e) => e.type)}`);
+  assert.equal(cleaned.elements.filter((e) => e.type === "freedraw").length, 0, "the strokes are gone");
+  assert.ok(Math.abs(rect.x - 350) < 15 && Math.abs(rect.width - 160) < 25, `same place and size (${rect.x}, ${rect.width})`);
+  assert.equal(arrow.from, rect.id, "the arrow starts on the rectangle");
+  assert.equal(arrow.to, oval.id, "...and ends on the ellipse");
+  // One undo step brings the strokes back.
+  await page.locator(".md-drawing:not([style*='none']) [data-testid=\"button-undo\"]").click();
+  await waitFor(async () => (await strokes()).length === 4, "undo restores the four strokes");
+  // MCP clean_up_sketch: handwriting stays freehand.
+  for (let i = 0; i < 5; i++) await pen([[950 + i * 20, 420], [958 + i * 20, 402], [964 + i * 20, 422], [954 + i * 20, 412]]);
+  await t((x) => x.api().setActiveTool({ type: "selection" }));
+  const r = await call("clean_up_sketch", {});
+  assert.deepEqual(r.shapes.map((s) => s.kind).sort(), ["arrow", "ellipse", "rectangle"], "MCP makes the same three shapes");
+  assert.equal(r.text.length, 5, "the handwriting is left as drawn");
+  assert.equal((await strokes()).length, 5);
+  // Recognise shapes while drawing: a box stroke becomes a rectangle at once; undo brings the stroke back.
+  await page.evaluate(() => window.mydraw.updateSettings({ recognizeShapes: true }));
+  await waitFor(async () => (await getSettings()).recognizeShapes === true, "setting on");
+  const rectsBefore = (await call("get_scene")).elements.filter((e) => e.type === "rectangle").length;
+  await pen([[350, 650], [510, 652], [508, 750], [352, 748], [351, 654]]);
+  await waitFor(async () => (await call("get_scene")).elements.filter((e) => e.type === "rectangle").length === rectsBefore + 1, "the stroke became a rectangle while drawing");
+  await t((x) => x.api().setActiveTool({ type: "selection" }));
+  await page.locator(".md-drawing:not([style*='none']) [data-testid=\"button-undo\"]").click();
+  await waitFor(async () => (await strokes()).length === 6, "undo brings the stroke back");
+  await page.evaluate(() => window.mydraw.updateSettings({ recognizeShapes: false }));
+}
+
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");

@@ -311,6 +311,7 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
           Pin / unpin selection
         </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "snapToGrid" })}>Snap selection to grid</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "cleanUpSketch" })}>Clean up sketch</MainMenu.Item>
         <GroupLabel>Make same</GroupLabel>
         <ChipRow
           label="Size"
@@ -456,6 +457,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
           </CheckItem>
           <CheckItem checked={settings.spellcheck.enabled} onToggle={() => onSettings({ spellcheck: { ...settings.spellcheck, enabled: !settings.spellcheck.enabled } })}>
             Check spelling
+          </CheckItem>
+          <CheckItem checked={settings.recognizeShapes} onToggle={() => onSettings({ recognizeShapes: !settings.recognizeShapes })}>
+            Recognise shapes while drawing
           </CheckItem>
           <MainMenu.Item onSelect={run({ type: "quickConnectSettings" })}>Quick connect shortcuts…</MainMenu.Item>
           <GroupLabel>Updates</GroupLabel>

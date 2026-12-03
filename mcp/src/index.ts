@@ -233,6 +233,7 @@ const server = new McpServer(
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
       "Proposals / future state (\"what would adding a NAS backup look like\", changes the user should review first): create_draft {name} opens a draft of the drawing in its own tab and returns its tab id; pass that as `drawing` to every editing tool so the real drawing stays untouched. diff_draft shows what the draft adds / changes / removes (and conflicts with edits made in the drawing since); apply_draft puts it into the drawing (one undo step + a named version; conflicts need resolve {id: draft|current} or prefer); discard_draft throws it away. Apply only when the user asks. get_scene of a draft tab shows `draft` (its drawing and base); of a drawing, its `drafts`.",
       "Clickable diagrams (drill-down network maps, prototypes, \"click the VPC to see its subnets\"): give a shape an `action` on add_elements / update_elements: page (go to a frame), layer (show / hide / toggle a layer), rules (switch a conditional formatting rule set), flow (play a flow) or link (a URL or another .excalidraw). It runs on click in presentation mode and in the exported HTML (export {format: \"html\"}), and on ⌘-click in the app. get_scene shows `action`.",
+      "Hand sketches drawn with the pen (freedraw): clean_up_sketch {ids?} turns the clear strokes into rectangles, ellipses, diamonds, triangles, lines and bound arrows in place; handwriting stays freehand (left / text in the result).",
       "Pictures in the drawing (a whiteboard photo, hand sketch, screenshot of an old Visio / draw.io diagram): get_image {id} returns the image so you can read it; to rebuild one as an editable diagram follow the image_to_diagram prompt (read it, search_stencils for icons, one build_diagram beside the picture, screenshot and compare, fix with replace). Leave the picture itself alone.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
@@ -463,6 +464,16 @@ tool(
   { drawing, id: z.string().optional(), ids: ids.optional() },
   call("get_element"),
   { readOnlyHint: true },
+);
+tool(
+  "clean_up_sketch",
+  "Turn rough pen (freedraw) strokes into real shapes at the same place and size: rectangles, ellipses, diamonds, triangles, lines and arrows (a head drawn at a line's end); arrows whose ends touch a shape (new or existing) are bound to it. Keeps the stroke colour and the drawing style (Sketch stays rough). Strokes that look like handwriting or nothing clear stay as they are (listed in left / text). One undo step. Returns the new shapes {id, kind, from?, to?}.",
+  {
+    drawing,
+    ids: ids.optional().describe("The freedraw strokes to clean up (default: every freedraw stroke in the drawing)"),
+    minConfidence: z.number().min(0).max(1).optional().describe("How sure a fit must be, 0..1 (default 0.5; higher leaves more strokes as drawn)"),
+  },
+  call("clean_up_sketch"),
 );
 tool(
   "get_image",

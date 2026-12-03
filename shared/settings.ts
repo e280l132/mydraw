@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   spellcheck: { enabled: true, languages: [] },
   pageView: { ...DEFAULT_PAGE_VIEW },
   rulers: false,
+  recognizeShapes: false,
 };
 
 const THEMES: ThemeSetting[] = ["system", "light", "dark"];
@@ -58,6 +59,7 @@ export function mergeSettings(base: Settings, raw: unknown): Settings {
   if (r.askClaude !== undefined) out.askClaude = normalizeAskSettings(r.askClaude, base.askClaude);
   if (r.pageView !== undefined) out.pageView = normalizePageView(r.pageView, base.pageView);
   if (typeof r.rulers === "boolean") out.rulers = r.rulers;
+  if (typeof r.recognizeShapes === "boolean") out.recognizeShapes = r.recognizeShapes;
   if (r.spellcheck && typeof r.spellcheck === "object" && !Array.isArray(r.spellcheck)) {
     const sp = r.spellcheck as Record<string, unknown>;
     if (typeof sp.enabled === "boolean") out.spellcheck.enabled = sp.enabled;

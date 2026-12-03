@@ -167,6 +167,7 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Claude", "Rebuild picture as diagram… (the selected picture, or pick one: photo, sketch, screenshot)", { type: "imageToDiagram" }, { keywords: "ai claude image picture photo whiteboard sketch screenshot png jpg visio drawio import rebuild convert recognise recognize ocr to diagram" });
   cmd("Claude", "Document without Claude (export as document)", { type: "exportDoc" }, { keywords: "document markdown md doc readme template inventory svg explain" });
   cmd("Claude", "Polish with Claude (colours by role, fills, strokes, shadows, arrow kinds)", { type: "polishWithClaude" }, { keywords: "ai claude polish restyle pretty beautify design colors colours shadow style look nicer agent selection" });
+  cmd("Arrange", "Clean up sketch (pen strokes → shapes and bound arrows)", { type: "cleanUpSketch" }, { keywords: "sketch freehand pen draw recognise recognize shapes convert tidy rough boxes circles arrows" });
   cmd("Arrange", "Snap selection to grid", { type: "snapToGrid" }, { keywords: "align layout line up round position" });
   add("Edit", "Link selection to a drawing…", c.linkSelection, { keywords: "hyperlink drill down open diagram" });
   add("Edit", "Remove links from selection", c.clearLinks, { keywords: "hyperlink unlink" });
@@ -223,6 +224,7 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
       if (s.captionFont !== captionFont) add("Preferences", `New icon names: ${label}`, () => c.onSettings({ captionFont }), { keywords: "caption label font excalifont stencil" });
     }
     add("Preferences", s.autosave ? "Turn autosave off" : "Turn autosave on", () => c.onSettings({ autosave: !s.autosave }));
+    add("Preferences", s.recognizeShapes ? "Recognise shapes while drawing: turn off" : "Recognise shapes while drawing: turn on", () => c.onSettings({ recognizeShapes: !s.recognizeShapes }), { keywords: "sketch pen freehand draw shape recognition recognize auto convert" });
     add("Claude", s.askClaude.showActivity ? "Show what Claude changes: turn off" : "Show what Claude changes: turn on", () => c.onSettings({ askClaude: { ...s.askClaude, showActivity: !s.askClaude.showActivity } }), {
       keywords: "claude agent ai flash highlight outline activity mcp",
     });
