@@ -2869,7 +2869,14 @@ step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holdi
   const zt0 = await zTitle();
   await ftOpen("fontSize");
   assert.equal(await page.locator(".md-ft-pop .md-ft-note", { hasText: "Nothing selected" }).count(), 0, "the slider targets the text being edited");
+  // Focusing the number box ends Excalidraw's text editing (the title is then selected); the popover
+  // can close in the moment nothing is selected, so open it again when that happened.
   await page.fill(".md-ft-pop .md-ft-num", "40");
+  await sleep(300);
+  if (!(await page.locator(".md-ft-pop .md-ft-num").count())) {
+    await ftOpen("fontSize");
+    await page.fill(".md-ft-pop .md-ft-num", "40");
+  }
   await page.press(".md-ft-pop .md-ft-num", "Enter");
   await waitFor(async () => (await zTitle()).fs === 40, "the slider sets the size of the title being edited");
   assert.deepEqual([(await zTitle()).x, (await zTitle()).y], [zt0.x, zt0.y], "...which keeps its top-left corner");
