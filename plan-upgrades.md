@@ -28,7 +28,7 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 15 Show what Claude is changing | ✅ done 2026-11-30 | version diff per command → activity bus → flash overlay; Ask steps clickable; user imports/templates/code pane stay quiet; docs/notes/ask-claude.md "Show what Claude is changing"; smoke in the Ask Claude step. Follow-up: added/changed/deleted colours, arrow traces, area outline, tab dot + replay, Follow waits for pauses and the user, user edits not credited, step matching by tool→method, Ask box Follow switch + palette, earlier turns keep step links |
 | 16 Explain / document this diagram | ✅ done 2026-11-30 | export format `doc` (.md + .svg; template, no Claude) in the dialog, MCP and CLI; Ask mode `document` (read-only: read tools only, MCP server started with MYDRAW_READ_ONLY refuses the rest and lint fixes), Save document… beside the drawing; MCP prompt document_diagram; docs/notes/ask-claude.md "Document this diagram"; smoke "Document this diagram" |
 | 17 Image to diagram | ✅ done 2026-12-03 | the claude CLI takes an image content block (`--input-format=stream-json`, checked with 2.1.335), so no inputs/ folder or Read tool; shared/imageInput.ts (AskImage, normalize, fit 1568 px, stream-json message), Ask mode `image` + IMAGE_RECIPE (read, search_stencils, one build_diagram beside the picture, screenshot + compare, fix by replace); web/src/imageToDiagram.ts (rasterise / scale, insert picture); Ask box paste / drop + Rebuild as diagram (a picture can go with an Ask too), right-click a picture → Rebuild as diagram, Import → From image, Claude menu + palette; MCP get_image + image_to_diagram prompt; docs/notes/ask-claude.md "Image to diagram"; smoke "Image to diagram (item 17)". Left out: no shortcut; the picture is not cropped to a selection |
-| 18 Sketch cleanup | ✅ done 2026-12-03 | shared/shapeRecognize.ts (resample, closedness incl. overshoot, Douglas-Peucker corners, rectangle / diamond / ellipse / triangle / line fits with confidence, one-stroke hook arrows and shaft + head-stroke arrows, strokes joined end to end, handwriting clusters, `planSketch` binds ends to new or existing shapes); synthetic stroke fixtures in tests/fixtures/strokes/; web/src/sketchCleanup.ts (buildElements, drawing style kept, one undo step); right-click / Arrange menu / palette Clean up sketch; Preferences "Recognise shapes while drawing" (own undo step after the stroke); MCP clean_up_sketch; docs/notes/sketch.md; smoke "Sketch cleanup (item 18)". Left out: handwriting → labels through item 17's image path (a Claude run per cleanup is slow and costs usage; handwriting stays freehand, reported as `text`); curves stay freehand; rotated strokes read unrotated; no shortcut |
+| 18 Sketch cleanup | ✅ done 2026-12-03 | shared/shapeRecognize.ts (resample, closedness incl. overshoot, Douglas-Peucker corners, rectangle / diamond / ellipse / triangle / line fits with confidence, one-stroke hook arrows and shaft + head-stroke arrows, strokes joined end to end, handwriting clusters, `planSketch` binds ends to new or existing shapes); synthetic stroke fixtures in tests/fixtures/strokes/; web/src/sketchCleanup.ts (buildElements, drawing style kept, one undo step); right-click / Arrange menu / palette Clean up sketch; Preferences "Recognise shapes while drawing" (own undo step after the stroke); MCP clean_up_sketch; docs/notes/sketch.md; smoke "Sketch cleanup (item 18)". Follow-up (same day): real mouse-drawn shapes failed (an oval scored 0.43, a box 0.18): the kind now comes from sharp corners + area fill after trimming the overshoot, with the user's two strokes as fixtures (0.90 each). Left out: handwriting → labels through item 17's image path (a Claude run per cleanup is slow and costs usage; handwriting stays freehand, reported as `text`); curves stay freehand; rotated strokes read unrotated; no shortcut |
 | 28 Path tracing | ✅ done 2026-11-30 | shared/trace.ts, pipeline `opacity` stage "trace" (only while a trace is shown), HUD, right-click / ⇧⌥⌘T / palette, MCP trace + clear_trace (read-only), export `trace`; docs/notes/tracing.md "Path tracing"; smoke "Path tracing". Save as flow waits for 29 |
 | 25 Labels at both arrow ends | ✅ done 2026-11-30 | shared/endLabels.ts, free texts with mydrawEndLabelOf kept beside their arrow (commit fixer + followBadges); Properties Start / Middle / End fields (no double-click catching: a double-click on an end label edits it); MCP startLabel / endLabel, build_diagram fromLabel / toLabel, CSV from_port / to_port, draw.io edge labels at x = -1 / 1; docs/notes/arrows.md "Labels at arrow ends"; smoke "Arrow end labels" |
 | 26 Line jumps at crossings | ✅ done 2026-11-30 | shared/lineJumps.ts; drawn by a pipeline wrap stage (clip / SVG mask + arcs), no Excalidraw patch and no cache invalidation; panel row `.md-jump` + new-arrow default, palette; MCP `jump` (add/connect/update/build_diagram edge + diagram-wide), design guide; draw.io jumpStyle / jumpSize; docs/notes/arrows.md "Line jumps"; smoke "Line jumps". Follow-up: "every crossing" drawing setting (meta `jumps`, automatic stamps, MCP set_jumps) |
@@ -43,8 +43,9 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 30 Sequence view from a flow | ✅ done 2026-12-03 | shared/sequence.ts (flowToSequence: one message per step, direction from the step's arrow, one node = from the last participant, none = a note, replies dashed, sub-flows as nested groups; activationsOf; sequenceLayout with label-driven column widths); web/src/sequenceOps.ts draws a frame `mydrawSequenceOf` beside the drawing (icon / shape heads, dashed lifelines, activation bars, message arrows + labels), redrawn in place when the flow changes (FLOWS_EVENT, signature check); Flows panel Sequence, Diagram → Flows, palette; MCP sequence_from_flow, get_scene sequenceOf; docs/notes/flows.md "Sequence view"; smoke "Sequence view (item 30)". Left out: Mermaid sequenceDiagram import through this renderer; no shortcut; a participant renamed in the drawing redraws only when the flow changes or the command runs again |
 | 31 Drafts / future state | ✅ done 2026-12-03 | shared/drafts.ts (delta {added, changed, removed} + base fingerprints in "mydrawData" `drafts`; draftFromScenes keeps first base fingerprints, draftConflicts edited / deleted, applyDraft + repairBindings); draft tab per draft (Tab.draft, own undo, stored 600 ms after edits and on leave / close; never dirty itself, the drawing is); DraftBar Current / Draft / Diff (overlay: added green, changed amber, removed red ghost), Apply = one undo step + named version "Draft: …" (conflicts picked in the bar / dialog), Discard; Drafts dialog (⇧⌥⌘D, File menu, palette); Ask box Propose as draft (PROPOSE AS DRAFT prompt line, apply / discard disallowed); MCP create_draft / diff_draft / apply_draft / discard_draft, get_scene draft / drafts, list_drawings draftOf; docs/notes/drafts.md; smoke "Drafts (item 31)" + Ask box part. Left out: meta edits (flows, rules, layers) made in a draft tab are not carried back; Current = switch to the drawing's tab |
 | 32 Click actions (hotspots) | ✅ done 2026-12-03 | shared/actions.ts (`mydrawAction` {kind page / layer / rules / flow / link, target, mode toggle / show / hide}, parseAction "kind:target[:mode]", draw.io links); Properties On click row; ⌘-click runs it in the editor; export stage `actions` (switched layers in `<g data-layer>`, rule-set variants in `<g data-rule>`, transparent `rect.md-hot` per action), HTML runtime (toggle layer / rules, go to page = zoom to the frame, play flow, open link) and presentation hot spots (own layer / rule state, jump to the frame's slide, play flow); palette / menu Click action…, Run click action, Remove click action; MCP `action` on add_elements / update_elements (names → ids), get_scene `action`; draw.io `data:page/id` / `data:action/json` links + `mydrawAction` attribute round trip; docs/notes/actions.md; smoke "Click actions (item 32)". Left out: rule badges not in rule-set variants; links to other drawings open `<name>.html` in the HTML file; no shortcut; hot spots ignore rotation |
+| **Sections C-F** | ✅ **complete** | items 15-32; every item of this plan is built (shipping in 0.7) |
 
-Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
+Sections A and B shipped in 0.3. Sections C-F are in the open `## 0.7` section of CHANGELOG.md (some already shipped in 0.6).
 
 ## Rules for every item (from CLAUDE.md)
 - Pure logic in `shared/` with a vitest file in `tests/`; renderer glue in `web/src/`.
@@ -62,20 +63,20 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 |---|---|---|---|
 | **A. Quick wins** ||||
 | 1 ✅ | Layout commands + pin elements | draw.io #4, own | — (13, 14 honour pins when they land) |
-| 2 | Arrange & select polish (select by type, same size, edit style, spellcheck) | draw.io #16, own | — |
-| 3 | Named versions + compare + history scrubber | Lucid #11, own | — |
-| 4 | Replace shape, keep connections | Visio, Lucidchart | — |
-| 5 | Minimap | draw.io #5 | — |
-| 6 | Canvas guides: page view, rulers, guide lines | draw.io #10, #16 | — |
-| 7 | Drawing scale + dimension lines | Lucid #10 | 6 (rulers show real units) |
+| 2 ✅ | Arrange & select polish (select by type, same size, edit style, spellcheck) | draw.io #16, own | — |
+| 3 ✅ | Named versions + compare + history scrubber | Lucid #11, own | — |
+| 4 ✅ | Replace shape, keep connections | Visio, Lucidchart | — |
+| 5 ✅ | Minimap | draw.io #5 | — |
+| 6 ✅ | Canvas guides: page view, rulers, guide lines | draw.io #10, #16 | — |
+| 7 ✅ | Drawing scale + dimension lines | Lucid #10 | 6 (rulers show real units) |
 | **B. Data-driven diagrams** ||||
-| 8 | Element pipeline hook (foundation) | — | — |
-| 9 | Label placeholders | draw.io #3 | — |
-| 10 | Conditional formatting | Lucid #1 | — |
-| 11 | Data badges | Lucid #2 | 8, 10 (rules can add badges) |
-| 12 | Live data linking | Lucid #3 | 9-11 make it useful |
-| 13 | Infrastructure import | Lucid #4 | 1 (pins), 12 (live status) |
-| 14 | Diagram-as-code pane | Eraser.io, D2, Structurizr | stored spec (exists), 1 (pins), 13 (rebuild keeping positions) |
+| 8 ✅ | Element pipeline hook (foundation) | — | — |
+| 9 ✅ | Label placeholders | draw.io #3 | — |
+| 10 ✅ | Conditional formatting | Lucid #1 | — |
+| 11 ✅ | Data badges | Lucid #2 | 8, 10 (rules can add badges) |
+| 12 ✅ | Live data linking | Lucid #3 | 9-11 make it useful |
+| 13 ✅ | Infrastructure import | Lucid #4 | 1 (pins), 12 (live status) |
+| 14 ✅ | Diagram-as-code pane | Eraser.io, D2, Structurizr | stored spec (exists), 1 (pins), 13 (rebuild keeping positions) |
 | **C. Claude features** ||||
 | 15 ✅ | Show what Claude is changing | tldraw agent | — |
 | 16 ✅ | Explain / document this diagram | Eraser | — (29 flows enrich it) |
@@ -84,10 +85,10 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | **D. Reuse and structure** ||||
 | 19 ✅ | Components (linked instances) | Figma, Visio masters | — |
 | 20 ✅ | Table element | draw.io, Lucidchart, Visio | — (9 for placeholders in cells, 12 to fill from data) |
-| 21 | Master page (title block on every page) | OmniGraffle, Visio backgrounds | 9, 19 (20 for a revision table, 22 optional) |
-| 22 | Layers and tags | draw.io #1 | 8 |
-| 23 | Collapsible zones | draw.io #8 | 8 |
-| 24 | Swimlanes | Lucid #5 | zones (23 for folding lanes) |
+| 21 ✅ | Master page (title block on every page) | OmniGraffle, Visio backgrounds | 9, 19 (20 for a revision table, 22 optional) |
+| 22 ✅ | Layers and tags | draw.io #1 | 8 |
+| 23 ✅ | Collapsible zones | draw.io #8 | 8 |
+| 24 ✅ | Swimlanes | Lucid #5 | zones (23 for folding lanes) |
 | **E. Arrows and motion** ||||
 | 25 ✅ | Labels at both arrow ends | Visio | — |
 | 26 ✅ | Line jumps at crossings | draw.io #2 | — |
@@ -95,9 +96,9 @@ Sections A and B shipped in 0.3. Section C items go under the next `##` section 
 | **F. Stories, change planning and interaction** ||||
 | 28 ✅ | Path tracing (upstream / downstream / between two nodes) | IcePanel, Ilograph, own | 8 (adds the `opacity` stage) |
 | 29 ✅ | Flows / story playback | IcePanel | 8, 27, 28 (dimming stage; trace → flow) |
-| 30 | Sequence view from a flow | Ilograph | 29 |
-| 31 | Drafts / future state | IcePanel | 3 |
-| 32 | Click actions (hotspots) | Lucid #6 | 10, 22, 27, 29 |
+| 30 ✅ | Sequence view from a flow | Ilograph | 29 |
+| 31 ✅ | Drafts / future state | IcePanel | 3 |
+| 32 ✅ | Click actions (hotspots) | Lucid #6 | 10, 22, 27, 29 |
 
 Why this order: A ships visible value fast and mostly avoids Excalidraw internals; pin (1) lands with the layout commands so every mover (layout, tidy, align, snap, and later 13 and 14) honours pins from the start. B suits the homelab most (live status diagrams) and builds the one shared render foundation (8); 14 ends B because it shares the rebuild-by-spec code with 13. C makes Claude more useful and visible; it only needs the existing Ask Claude box. D starts with components, which the master page is built from, and the table, which gives the title block its revision table; layers, folding and lanes reuse the foundation (8), as do E's animation and F's dimming. F opens with path tracing, which adds the pipeline's `opacity` stage that flows (29) reuse (a trace can be saved as a flow); flows need SVG slides (27); click actions need layers, rules and flows, so they come last. Drafts (31) only needs compare (3) and can move earlier if wanted.
 
@@ -105,7 +106,7 @@ Why this order: A ships visible value fast and mostly avoids Excalidraw internal
 
 # A. Quick wins
 
-## 1. Layout commands + pin elements  (draw.io #4, own)
+## 1. Layout commands + pin elements  (draw.io #4, own)  ✅ done 2026-11-29
 Two halves of one idea: the user picks the layout, and says what it may not move. Ship pin first (small, touches the existing movers), then the commands, so they honour pins from the start.
 
 ### 1a. Pin elements  ✅ done 2026-11-29 (details in docs/notes/pin-layout.md "Pin elements")
@@ -324,7 +325,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **MCP**: `fold_zone {id, folded}`; `get_scene` shows `folded` and hidden members; `build_diagram` zone `folded`.
 **Smoke**: fold a zone with an incoming arrow; arrow bound to zone; unfold restores box and binding.
 
-## 24. Swimlanes  (Lucid #5)
+## 24. Swimlanes  (Lucid #5)  ✅ done 2026-12-03
 **What**: a pool split into horizontal or vertical lanes with headers; lanes resize together, add / delete / reorder / rename; shapes belong to a lane and move with it; lanes fold like zones (23).
 **Model** (`shared/swimlanes.ts`, pure, tests): pool = zone with `customData.mydrawPool = {orientation, lanes: [{id, label, size}]}`; lane = child zone (`mydrawZoneKind: lane`). `laneBoxes`, `resizeLane` (later lanes shift), `laneAt(point)`.
 **Behaviour**: membership by drop position (App onChange, like `zoneFollow.ts`); dragging a lane border (zone-edit flow) shifts later lanes and their contents; lanes grow to fit.
@@ -354,7 +355,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **draw.io**: `jumpStyle` / `jumpSize` both ways.
 **Smoke**: crossing arrows with arc: SVG path has an arc at the crossing; moving the lower one away removes it.
 
-## 27. Flow animation + SVG presentation slides  (draw.io #9)
+## 27. Flow animation + SVG presentation slides  (draw.io #9)  ✅ done 2026-12-01
 **What**: an arrow option "Flow" makes dashes march toward the arrowhead (slow / normal / fast). Animated on screen, in presentation mode and in HTML / SVG exports; static formats show it dashed.
 **Store**: `customData.mydrawFlow = {speed}`; forces a dash (`strokeStyle` dashed, fallback for other apps).
 **Screen**: `web/src/FlowOverlay.tsx` canvas above the static canvas (like `GridOverlay`), same scroll/zoom, redraws only flow arrows with an advancing `lineDashOffset` per rAF; their static copies are `skip`ped by the pipeline (8). Paused when the window is hidden or with `prefers-reduced-motion`.
@@ -387,12 +388,12 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **MCP**: `list_flows`, `set_flow {name, steps}`, `play_flow` (screenshot per step); `build_diagram flows`.
 **Smoke**: 3-step flow, play: step 2 dims the others, Esc restores; HTML export has the steps.
 
-## 30. Sequence view from a flow  (Ilograph sequence perspectives)
+## 30. Sequence view from a flow  (Ilograph sequence perspectives)  ✅ done 2026-12-03
 **What**: "Show as sequence diagram" on a flow: a lifeline per participant node (first-appearance order, with its icon), one message per step between its two nodes (direction from the step's arrow), captions as message labels, sub-flows as nested boxes; drawn in a new frame beside the diagram and regenerated when the flow changes (`customData.mydrawSequenceOf`).
 **Model** (`shared/sequence.ts`, pure, tests): `flowToSequence(flow, graph)` → participants, messages, activations; layout with column widths from label sizes, one row per message. Elements through `buildElements` + `makeIconNode` heads. Mermaid `sequenceDiagram` import can use the same renderer for a consistent look.
 **MCP**: `sequence_from_flow {flow}`. **Smoke**: flow → frame with N lifelines and M messages.
 
-## 31. Drafts / future state  (IcePanel drafts)
+## 31. Drafts / future state  (IcePanel drafts)  ✅ done 2026-12-03
 **What**: start a draft ("Add NAS backup") and edit freely; view Current / Draft / Diff (added green, removed red ghost, changed amber); Apply (draft becomes current: one undo step + a named version, item 3) or Discard. Several drafts per drawing. Claude can propose changes as a draft instead of editing live (Ask box option "Propose as draft").
 **Model** (`shared/drafts.ts`, pure, tests): stored in the file as `mydrawDrafts: [{id, name, baseHash, changed, added, removed}]` (a delta against the base); `draftFromScenes(base, edited)`, `applyDraft(scene, draft)`, conflicts when the base changed meanwhile (element edited on both sides → listed, user picks). Diff via `diffScenes` (3).
 **Editing**: a draft opens as its own tab tied to the drawing (separate undo history, every tool works in it); leaving it stores the delta in the parent drawing. Tab badge "Draft: …", Diff toggle, Apply / Discard.
@@ -400,7 +401,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **Smoke**: draft adds a node → diff shows 1 added → apply puts it in the drawing; discard leaves the drawing unchanged.
 
 
-## 32. Click actions (hotspots)  (Lucid #6)
+## 32. Click actions (hotspots)  (Lucid #6)  ✅ done 2026-12-03
 **What**: click actions on shapes in presentation mode and the HTML export: go to page (frame), show / hide / toggle a layer (22), switch a rule set (10), play a flow (29), open link. Clickable drill-down network maps and prototypes.
 **Model** (`shared/actions.ts`, pure, tests): `customData.mydrawAction = {kind: page|layer|rules|flow|link, target, mode?: show|hide|toggle}`; validated like links (`shared/links.ts`).
 **Runtime**: presentation SVG slides (27) get hit areas; HTML export uses the shared runtime from item 29 (`shared/htmlRuntime.ts`, hash-allowed inline script in its CSP) that toggles `<g data-layer>` / `<g data-rule>` groups and switches pages (elements tagged during export). In the editor, ⌘-click runs the action (plain click selects).
