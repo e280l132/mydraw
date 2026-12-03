@@ -4,7 +4,7 @@ How to publish a new version that installed apps will offer as an update. For th
 
 ## Where the build output goes
 
-`npm run package` writes to `release/` in the repo (git-ignored):
+`npm run package` writes to `release/` in the repo (git-ignored; the release script deletes it after publishing):
 
 | What | Path |
 |---|---|
@@ -36,14 +36,15 @@ The DMG window shows the app, an Applications shortcut and, on its background, t
    npm run release -- patch        # 0.2 -> 0.2.1 (bug-fix build only)
    npm run release -- 0.2.0        # an explicit version
    ```
-   Add `--no-smoke` to skip the browser smoke test (it takes a few minutes; keep it for real releases).
+   Add `--no-smoke` to skip the browser smoke test (it takes a few minutes; keep it for real releases). Add `--keep N` to keep a different number of GitHub releases (default 2, `--keep 0` deletes none).
 5. **What the script does:** bumps `package.json`, runs typecheck, unit tests, smoke test, builds the DMG, runs `verify-package`, and writes the `.sha256`. Then it prints a summary and asks:
    ```
    Publish? This pushes to GitHub and makes the update visible to installed apps. [y/N]
    ```
    Type `y` only when you are happy with the summary. Anything else stops and restores `package.json`; nothing is pushed.
 6. **After `y`:** it commits `Release 0.2.0`, creates the tag `v0.2.0`, pushes `main` and the tag, and creates the GitHub release with the DMG, the `.sha256` and your notes.
-7. **Check it:** open the release page it prints, confirm both files are attached. In an installed copy of mydraw, Help → Check for Updates… should now offer the new version.
+7. **Cleanup (automatic):** GitHub releases older than the newest 2 are deleted (`gh release delete`; their git tags stay, so any version can be rebuilt with `git checkout v0.x.0 && npm run package`), and the local `release/` folder is deleted (the DMG is on GitHub; `npm run package` rebuilds it). A failed prune only warns. By hand: `gh release list`, then `gh release delete v0.5.0 --yes`.
+8. **Check it:** open the release page it prints, confirm both files are attached. In an installed copy of mydraw, Help → Check for Updates… should now offer the new version.
 
 If something fails before the prompt, nothing was published: fix it and run again. If it fails after `y` (for example a network error during push), look at `git status`, `git tag` and the GitHub release page, and finish the missing step by hand (`git push origin main`, `git push origin v0.2.0`, `gh release create v0.2.0 <dmg> <sha> --notes-file <notes>`).
 

@@ -3,6 +3,9 @@
 //   npm run release -- patch          0.1 -> 0.1.1 (bug-fix build)
 //   npm run release -- 0.1.0          an explicit version (the first release: the current one)
 //   add --no-smoke to skip the smoke test
+//   add --keep N to keep the newest N GitHub releases (default 2; older ones are deleted, their git
+//   tags stay); --keep 0 deletes none
+// After publishing, release/ is deleted: GitHub has the DMG and `npm run package` rebuilds it.
 // Needs: a clean tree on main, `gh` logged in, a "## <version>" section in CHANGELOG.md (its text
 // becomes the release notes). Shows the notes and asks FIRST, then runs the checks, builds and
 // verifies the DMG and, only if all of that passes, commits, tags, pushes and uploads. The question
@@ -20,8 +23,14 @@ import { bumpVersion, displayVersion } from "../shared/version.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
-const bump = args.find((a) => !a.startsWith("--"));
+const bump = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--keep");
 const smoke = !args.includes("--no-smoke");
+const keepAt = args.indexOf("--keep");
+const keep = keepAt >= 0 ? Number(args[keepAt + 1]) : 2;
+if (!Number.isInteger(keep) || keep < 0) {
+  console.error("release: --keep needs a number (0 = delete no old releases)");
+  process.exit(1);
+}
 const fail = (msg) => {
   console.error(`release: ${msg}`);
   process.exit(1);
@@ -63,6 +72,7 @@ console.log(`
 Release mydraw ${label} (${current} -> ${next}):
   checks (typecheck, test${smoke ? ", smoke" : ""}), package, verify-package; then, if all pass:
   ${next !== current ? `commit "Release ${next}" (package.json), ` : ""}tag ${tag}, push to origin, GitHub release with the DMG
+  then ${keep ? `delete GitHub releases older than the newest ${keep} (their git tags stay) and ` : ""}delete the local release/ folder
 Release notes:
 ${notes.replace(/^/gm, "  | ")}
 `);
@@ -123,3 +133,20 @@ Already installed? mydraw offers this update itself (Help → Check for Updates)
 );
 run("gh", "release", "create", tag, dmg, shaFile, "--title", `mydraw ${label}`, "--notes-file", notesFile);
 console.log(`\nPublished mydraw ${label}. Installed apps will offer it within a day, or now with Help → Check for Updates.`);
+
+// Keep only the newest `keep` GitHub releases (installed apps and install.sh only read the latest).
+// The git tags stay, so any old version can be rebuilt. Failures here only warn: the release is out.
+if (keep > 0) {
+  try {
+    const list = JSON.parse(execFileSync("gh", ["release", "list", "--limit", "200", "--json", "tagName,createdAt"], { cwd: root, encoding: "utf8" }));
+    const old = list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(keep);
+    for (const r of old) run("gh", "release", "delete", r.tagName, "--yes");
+    if (old.length) console.log(`Deleted ${old.length} old GitHub release${old.length === 1 ? "" : "s"}: ${old.map((r) => r.tagName).join(", ")} (tags kept).`);
+  } catch (e) {
+    console.warn(`release: could not prune old GitHub releases (${e.message}); delete them with gh release delete <tag> --yes`);
+  }
+}
+// No local copies: the DMG is on GitHub and `npm run package` rebuilds release/.
+fs.rmSync(path.join(root, "release"), { recursive: true, force: true });
+fs.rmSync(path.dirname(notesFile), { recursive: true, force: true });
+console.log("Deleted the local release/ folder.");
