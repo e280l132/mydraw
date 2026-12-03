@@ -866,7 +866,7 @@ const ctxShape = await page.evaluate(() => {
   };
 });
 assert.match(ctxShape.first, /^Pin in place/, `context menu starts with Pin in place: ${ctxShape.first}`);
-assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Put in a zone", "Component", "Stencil"], `context submenus: ${ctxShape.subs}`);
+assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Put in a zone", "Move to layer", "Component", "Stencil"], `context submenus: ${ctxShape.subs}`);
 assert.equal(ctxShape.foldedShown, false, "folded Excalidraw items are hidden");
 assert.equal(ctxShape.doubleSep, false, "no stray separators");
 await page.hover(".context-menu .md-ctx-stencilsub");
@@ -5583,6 +5583,23 @@ assert.deepEqual(await lySel(), [], "a locked layer's shape can't be selected");
 await page.mouse.click(...(await lyClient(680, 450)));
 await waitFor(async () => (await lySel()).includes("ly_b"), "a shape on an unlocked layer still selects");
 await call("set_layer", { layer: "Notes", locked: false });
+// Right-click → Move to layer ›: rows top first, ✓ on the selection's layer; moving changes the layer only.
+await page.mouse.click(...(await lyClient(680, 450)), { button: "right" });
+await page.hover(".context-menu .md-ctx-layersub");
+await page.waitForSelector(".context-menu .md-ctx-layer[data-layer]");
+assert.deepEqual(await page.locator(".context-menu .md-ctx-layer[data-layer]").evaluateAll((ls) => ls.map((l) => [l.dataset.layer, l.classList.contains("md-ctx-checked")])), [[lyNotes, false], ["default", true]], "Move to layer lists the layers top first, ✓ on the current one");
+await page.locator(`.context-menu .md-ctx-layer[data-layer="${lyNotes}"]`).click();
+await waitFor(async () => (await t((x) => x.api().getSceneElements().find((e) => e.id === "ly_b")?.customData?.mydrawLayer)) === lyNotes, "the right-click menu moves the shape to the layer");
+await page.mouse.click(...(await lyClient(680, 450)), { button: "right" });
+await page.hover(".context-menu .md-ctx-layersub");
+await page.locator(".context-menu .md-ctx-layer-new").click();
+await waitFor(async () => (await call("list_layers")).layers.length === 3, "New layer from the menu adds a layer");
+const lyMenuNew = (await call("list_layers")).layers[0];
+assert.equal(lyMenuNew.elements, 1, "...with the shape in it");
+assert.ok(!lyMenuNew.active, "...without changing the active layer");
+await call("set_layer", { layer: "Layer 1", ids: ["ly_b"] });
+await call("set_layer", { layer: lyMenuNew.id, delete: true });
+await page.mouse.click(...(await lyClient(900, 700))); // a right-click leaves Excalidraw's cursorButton "down" until the next click
 // The panel: rows, eye, + New layer makes it active and new shapes land in it.
 await t((x) => x.command({ type: "toggleLayers" }));
 await page.waitForSelector(".md-layers .md-layer-row");

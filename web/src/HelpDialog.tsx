@@ -122,7 +122,7 @@ export function helpSections(): Section[] {
         { text: "Drawing scale… and Dimension line (Diagram menu, palette): lines labelled with their real length (100 px = 1 m); Measure selected lines totals cable runs" },
         { text: "Page view (View menu, Grid panel): the PDF sheets behind the drawing. Rulers: drag from one onto the drawing for a guide line; drag its marker back onto the ruler to remove it" },
         { keys: sc("minimap"), text: "Minimap: drag its rectangle to pan, click to jump, wheel to zoom" },
-        { keys: sc("layers"), text: "Layers: show / hide and lock layers, the active layer gets new shapes, Move selection here; filter by tag" },
+        { keys: sc("layers"), text: "Layers: show / hide and lock layers, the active layer gets new shapes, Move selection here (or right-click → Move to layer); filter by tag" },
         { keys: sc("codePane"), text: "Diagram as code: edit a built diagram as YAML or Mermaid; canvas edits show in the code" },
         { text: "Replace with… (right-click a shape or icon, or ⌥-drop a stencil onto it): becomes another shape or icon, keeping its label, properties and arrows" },
         { text: "Select by type (command palette \"Select…\", Edit → Select): all shapes, arrows, lines, text, icons, zones, pinned elements, everything in the selected zone, or the same color as the selection" },

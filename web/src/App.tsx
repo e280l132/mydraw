@@ -70,7 +70,8 @@ import { ScaleDialog } from "./ScaleDialog";
 import { MasterPageDialog } from "./MasterPageDialog";
 import { setMasterInfo, syncMaster } from "./masterSync";
 import { LayersPanel } from "./LayersPanel";
-import { forgetLayers, refreshLayers, syncLayers } from "./layerOps";
+import { addLayer, forgetLayers, layerView, moveToLayer, refreshLayers, setActiveLayer, syncLayers } from "./layerOps";
+import { DEFAULT_LAYER_ID, LAYER_KEY } from "../../shared/layers";
 import { RulesDialog } from "./RulesDialog";
 import { DataSourcesDialog } from "./DataSourcesDialog";
 import { armDimension, measureSelection, selectionMeasure, syncDimensions } from "./dimensionOps";
@@ -1273,6 +1274,37 @@ export function App() {
                 make("md-ctx-table-md", "Copy as Markdown", "", copyT("markdown")),
               ])
             : null;
+        // Layers (item 22): move the selection (with its groups and labels) to a layer, or a new one.
+        const selIds = selectedIdList(api);
+        const lv = layerView(api);
+        const selLayers = new Set(selIds.map((id) => (api.getSceneElements().find((e) => e.id === id)?.customData?.[LAYER_KEY] as string | undefined) ?? DEFAULT_LAYER_ID));
+        const toLayer = (ref: string) => () => {
+          try {
+            const n = moveToLayer(api, ref, selIds);
+            const name = layerView(api).layers.find((l) => l.id === ref)?.name ?? ref;
+            showToast(n ? `Moved to layer “${name}”` : `Already in layer “${name}”`);
+          } catch (e) {
+            showToast((e as Error).message, true);
+          }
+        };
+        const layerSub = selIds.length
+          ? ctxSubmenu(menu, "md-ctx-layersub", "Move to layer", [
+              ...[...lv.layers].reverse().map((l) => {
+                const here = selLayers.size === 1 && selLayers.has(l.id);
+                const flags = [!l.visible && "hidden", l.locked && "locked"].filter(Boolean).join(", ");
+                const li = make(`md-ctx-layer${here ? " md-ctx-checked" : ""}`, `${here ? "✓ " : ""}${l.name}`, flags, toLayer(l.id));
+                li.dataset.layer = l.id;
+                return li;
+              }),
+              "sep",
+              make("md-ctx-layer-new", "New layer", "", () => {
+                const keep = layerView(api).active;
+                const l = addLayer(api);
+                setActiveLayer(api, keep); // a new layer from here does not change where new shapes go
+                toLayer(l.id)();
+              }),
+            ])
+          : null;
         const stencil = ctxSubmenu(menu, "md-ctx-stencilsub", "Stencil", [
           make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
           make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
@@ -1296,7 +1328,7 @@ export function App() {
           : selectedIdList(api).length
             ? [ctxSubmenu(menu, "md-ctx-zonearoundsub", "Put in a zone", kindRows("md-ctx-zonearound", (kind) => zoneCmd({ type: "zoneAround", kind })))]
             : [];
-        anchor.before(...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), ...zoneSubs.filter((x): x is HTMLLIElement => !!x), component, stencil, ctxSeparator());
+        anchor.before(...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), ...zoneSubs.filter((x): x is HTMLLIElement => !!x), ...(layerSub ? [layerSub] : []), component, stencil, ctxSeparator());
       }
       tidySeparators(menu);
     };
