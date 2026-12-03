@@ -1,4 +1,4 @@
-// Infrastructure import (plan-upgrades item 13), main side: fetch the data a parser in
+// Infrastructure import, main side: fetch the data a parser in
 // shared/infraImport reads. Network and commands run only on an explicit Import / Refresh (a click or an
 // agent call). Tokens never go into a drawing: given once, they are kept encrypted with the OS keychain
 // (safeStorage) in <userData>/infra-tokens.json, keyed by the server URL. Self-signed certificates are

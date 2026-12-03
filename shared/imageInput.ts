@@ -1,4 +1,4 @@
-// Image to diagram (plan-upgrades item 17), pure parts: the picture an Ask run sends to Claude (a
+// Image to diagram, pure parts: the picture an Ask run sends to Claude (a
 // pasted / dropped file, an image element of the drawing, or one picked in the Import dialog), how
 // it is checked, and the `--input-format=stream-json` user message that carries it as an image
 // content block (the installed claude CLI accepts one: checked 2026-12-03 with claude 2.1.335).

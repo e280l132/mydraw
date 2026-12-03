@@ -1,4 +1,4 @@
-// Data sources… (Diagram menu, palette; plan-upgrades item 12): link CSV / JSON files or URLs to the
+// Data sources… (Diagram menu, palette): link CSV / JSON files or URLs to the
 // drawing; rows become node properties, live. Pure rules shared/dataLink.ts; reading web/src/dataLinkSync.ts.
 import { useEffect, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";

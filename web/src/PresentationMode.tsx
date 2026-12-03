@@ -1,6 +1,6 @@
 // Presentation mode (⌥⌘Return): the drawing's frames as full-screen slides, in page order. Arrow
 // keys / space / click move between slides, Esc leaves. Slides are the same SVG export as everything
-// else, inlined (so flow arrows animate, plan-upgrades item 27, and later click areas can work), so what
+// else, inlined (so flow arrows animate and click areas work), so what
 // you see is what exports. A drawing without frames is one slide.
 // With `flowId` (item 29) the slides are the flow's steps instead (renderFlowSlides: the drawing dimmed
 // like the step, cropped to it), with the caption under the picture.

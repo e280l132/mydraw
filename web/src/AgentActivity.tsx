@@ -1,4 +1,4 @@
-// "Show what Claude is changing" (plan-upgrades item 15): what an agent command did (activityBus.ts,
+// "Show what Claude is changing": what an agent command did (activityBus.ts,
 // reported by the executor) flashes over the canvas and fades out over 1.5 s: green = added,
 // accent = changed, red dashed = deleted (where it was); a lone arrow or line is traced along its
 // path; more than MAX_UNITS outlines = one outline around the changed area with a count. A DOM

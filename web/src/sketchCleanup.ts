@@ -1,4 +1,4 @@
-// Sketch cleanup (plan-upgrades item 18), renderer side: freehand pen strokes -> real shapes and
+// Sketch cleanup, renderer side: freehand pen strokes -> real shapes and
 // arrows at the same place and size (shared/shapeRecognize.ts recognises them). Arrows whose ends
 // touch a shape (a new one or one already there) are bound to it. New elements take the stroke's
 // colour and width and the drawing style's sloppiness (Sketch = rough), one undo step.

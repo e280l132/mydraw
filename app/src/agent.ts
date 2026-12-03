@@ -55,7 +55,7 @@ function stencilSummary(i: LibraryItem) {
 
 /**
  * Calls made for the user's own clicks (template, import, code pane): their renderer commands are
- * marked `quiet`, so the "what Claude is changing" flash (plan-upgrades item 15) is not shown.
+ * marked `quiet`, so the "what Claude is changing" flash is not shown.
  */
 const userActions = new AsyncLocalStorage<true>();
 export function asUserAction<T>(fn: () => Promise<T>): Promise<T> {

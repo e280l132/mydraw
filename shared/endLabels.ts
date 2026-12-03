@@ -1,4 +1,4 @@
-// Labels at both arrow ends (plan-upgrades item 25): `eth0`, `port 12`, `1..*` near an arrow's start
+// Labels at both arrow ends: `eth0`, `port 12`, `1..*` near an arrow's start
 // or end, beside the arrow. They are real free text elements (exports, search and other apps see them)
 // carrying customData.mydrawEndLabelOf = {arrow, end}; like step badges (shared/stepBadges.ts) they
 // are put back beside their arrow whenever it moves (executor commit(), App's onChange) and deleted

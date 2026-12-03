@@ -1,4 +1,4 @@
-// Master page (plan-upgrades item 21), the renderer side. The model is pure in shared/master.ts: a
+// Master page, the renderer side. The model is pure in shared/master.ts: a
 // component flagged `master` is shown on every frame as a locked instance (members carry
 // customData.mydrawMasterOf = frame id). `syncMaster` runs in App's onChange and keeps the instances
 // in step (new frames, deleted frames, frames moved or resized, page numbers, a new definition):

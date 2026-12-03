@@ -1,4 +1,4 @@
-// Click actions / hotspots (plan-upgrades item 32, shared/actions.ts): setting them on shapes, running
+// Click actions / hotspots (shared/actions.ts): setting them on shapes, running
 // them in the editor (⌘-click), and preparing SVG exports (presentation slides, the HTML file) so the
 // actions can run there:
 //   - every element with an action gets a transparent `.md-hot` rect on top of the picture

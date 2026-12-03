@@ -1,4 +1,4 @@
-// Collapsible zones (plan-upgrades item 23): fold a zone to its title bar and back. Model in
+// Collapsible zones: fold a zone to its title bar and back. Model in
 // shared/zoneFold.ts. Members of folded zones are hidden through the element pipeline (stage
 // "zoneFold": not drawn, not hit, left out of exports); a chevron is drawn right of every zone
 // title on screen, and a click on it (App's capture pointerdown, before zoneTitleClick) folds or

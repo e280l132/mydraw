@@ -1,4 +1,4 @@
-// Table element (plan-upgrades item 20), the pure model. A table is stored as real elements (an
+// Table element, the pure model. A table is stored as real elements (an
 // outer container rectangle holding the model in customData.mydrawTable, one rectangle per cell with
 // customData.mydrawCellOf = {table, r, c} and a bound text, all grouped); this file knows nothing of
 // Excalidraw: it lays a model out into cell boxes, edits it (rows, columns, cells, widths), reads

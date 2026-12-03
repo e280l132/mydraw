@@ -1,4 +1,4 @@
-// Swimlanes (plan-upgrades item 24) in the scene: create a pool, lane commands (add / delete / move /
+// Swimlanes in the scene: create a pool, lane commands (add / delete / move /
 // resize / orientation), and the sync that keeps a pool tiled after changes by hand (App onChange).
 // Rules in shared/swimlanes.ts; a pool and its lanes are zones (web/src/zoneOps.ts), so membership,
 // moving, folding (item 23) and the zone commands work on them unchanged.

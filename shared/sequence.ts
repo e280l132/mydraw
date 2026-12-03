@@ -1,4 +1,4 @@
-// Sequence view from a flow (plan-upgrades item 30, after Ilograph's sequence perspectives): a flow
+// Sequence view from a flow (after Ilograph's sequence perspectives): a flow
 // (item 29, shared/flows.ts) read as a UML-style sequence diagram. One lifeline per participant node
 // (in order of first appearance), one message per step between its two nodes (direction from the
 // step's arrow), the step's caption as the message label, sub-flows as nested boxes around their

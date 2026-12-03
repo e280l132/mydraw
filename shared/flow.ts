@@ -1,4 +1,4 @@
-// Flow animation (plan-upgrades item 27, pure, tests/flow.test.ts): an arrow option that animates the
+// Flow animation (pure, tests/flow.test.ts): an arrow option that animates the
 // arrow. Stored per arrow as `customData.mydrawFlow = {speed, style?}`; absent = not animated. Styles:
 //   dashes   dashes march toward the arrowhead (the default, written without a style)
 //   reverse  dashes march from the arrowhead back to the start

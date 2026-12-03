@@ -1,4 +1,4 @@
-// Sketch cleanup (plan-upgrades item 18), pure: recognises rough pen strokes as shapes. A stroke is
+// Sketch cleanup, pure: recognises rough pen strokes as shapes. A stroke is
 // resampled by arc length, tested for closedness, simplified to corners (Douglas-Peucker), and
 // fitted to a rectangle, diamond, ellipse, triangle, line or arrow (a head = short strokes, or a
 // hook in the same stroke, at one end of a line), each with a confidence 0..1. Strokes that join

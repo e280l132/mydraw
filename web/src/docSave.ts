@@ -1,4 +1,4 @@
-// "Document this diagram" (plan-upgrades item 16), renderer side: turns Claude's Markdown answer
+// "Document this diagram", renderer side: turns Claude's Markdown answer
 // (or nothing, for the template) into the document + SVG and hands them to main to write
 // (bridge.saveDoc: beside a saved drawing, else a save dialog). Ask runs never write files: this does.
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";

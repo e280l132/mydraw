@@ -1,4 +1,4 @@
-// Table element (plan-upgrades item 20), the renderer side: model -> tableLayout -> elements
+// Table element, the renderer side: model -> tableLayout -> elements
 // (same ids where a cell still exists), one undo step per change; a cell text typed in Excalidraw's
 // editor is read back into the model in App's onChange (syncTables, EVENTUALLY so it joins the
 // edit). The model is pure in shared/table.ts; editing by hand (cell keys, border drag, paste,

@@ -1,4 +1,4 @@
-// Data badges (plan-upgrades item 11; model in shared/badges.ts), drawn by an `after` stage of the
+// Data badges (model in shared/badges.ts), drawn by an `after` stage of the
 // element pipeline (web/src/elementPipeline.ts) on screen, in canvas exports and in SVG/HTML/PDF:
 // a node's own badges (customData.mydrawBadges) and the ones its matching rules add
 // (customData.mydrawRuleBadges, web/src/rulesSync.ts). Values come from the node's properties.

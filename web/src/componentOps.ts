@@ -1,4 +1,4 @@
-// Components (plan-upgrades item 19), the renderer side: creating, placing, syncing, detaching and
+// Components, the renderer side: creating, placing, syncing, detaching and
 // the Edit component mode. The model is pure in shared/components.ts; definitions live in the
 // drawing meta (web/src/drawingMeta.ts getComponents / setComponents, not part of undo). Every scene
 // change here is one undo step.

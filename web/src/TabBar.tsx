@@ -5,7 +5,7 @@ export interface TabInfo {
   title: string;
   filePath: string | null;
   dirty: boolean;
-  /** A draft tab (plan-upgrades item 31): the drawing tab it belongs to and the draft's id. */
+  /** A draft tab: the drawing tab it belongs to and the draft's id. */
   draft?: { parent: string; id: string };
 }
 

@@ -1,4 +1,4 @@
-// Flows panel (plan-upgrades item 29): a floating window to write a drawing's flows. + Flow, + Step from
+// Flows panel: a floating window to write a drawing's flows. + Flow, + Step from
 // the selection, captions, reorder, camera (fit / keep), a step's detailed sub-flow, Play. Flows live in
 // the drawing meta (web/src/drawingMeta.ts getFlows / setFlows): saved with the drawing, not part of
 // undo (like rules and data sources). The window is dragged by its title; its place is kept.

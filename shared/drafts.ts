@@ -1,4 +1,4 @@
-// Drafts / future state (plan-upgrades item 31, IcePanel drafts). A draft is a set of changes to a
+// Drafts / future state (IcePanel drafts). A draft is a set of changes to a
 // drawing kept apart from it until the user applies or discards it: stored in the drawing's file
 // ("mydrawData" `drafts`) as a delta against the scene it was made from:
 //   added    elements the draft adds (whole elements)

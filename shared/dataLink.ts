@@ -1,4 +1,4 @@
-// Live data linking (plan-upgrades item 12). Pure. A drawing can name CSV / JSON sources (a file, or an
+// Live data linking. Pure. A drawing can name CSV / JSON sources (a file, or an
 // http(s) URL); each row matches a node by a key column, and the row's other columns become the node's
 // properties, updated whenever the source changes. With label placeholders (9), rules (10) and badges
 // (11) the drawing becomes a live dashboard (a cron job writes status.csv).

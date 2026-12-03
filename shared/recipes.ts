@@ -60,7 +60,7 @@ export const POLISH_RECIPE = (target: string, focus: string) =>
   ].join("\n");
 
 /**
- * "Document this diagram" (plan-upgrades item 16): the Ask box's Document button and the MCP
+ * "Document this diagram": the Ask box's Document button and the MCP
  * document_diagram prompt. Claude only reads; its answer is Markdown in a fixed set of sections that
  * the app parses (shared/docExport.ts parseDocProse) and merges into the document it writes.
  */
@@ -78,7 +78,7 @@ export const DOCUMENT_RECIPE = (target: string, focus: string) =>
   ].join("\n");
 
 /**
- * "Rebuild as diagram" (plan-upgrades item 17): the Ask box with a picture (paste / drop, an image
+ * "Rebuild as diagram": the Ask box with a picture (paste / drop, an image
  * element's right-click menu, Import → From image) and the MCP image_to_diagram prompt. `source`
  * says where the picture is: attached to the message, or an image element to read with get_image.
  */

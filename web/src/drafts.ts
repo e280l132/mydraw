@@ -1,4 +1,4 @@
-// Drafts / future state (plan-upgrades item 31): the renderer side of shared/drafts.ts.
+// Drafts / future state: the renderer side of shared/drafts.ts.
 // A draft is edited in its own tab (App.tsx `Tab.draft`): its own Excalidraw, so its own undo
 // history, and every tool works in it. The tab starts as the drawing with the draft applied; its
 // changes are stored back into the drawing's meta (`drafts`) as a delta against the scene the tab

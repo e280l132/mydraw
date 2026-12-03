@@ -1,4 +1,4 @@
-// Conditional formatting… (Diagram menu, palette; plan-upgrades item 10): the drawing's rules, edited
+// Conditional formatting… (Diagram menu, palette): the drawing's rules, edited
 // live: each change is applied at once (App re-applies on RULES_EVENT). Rules: shared/rules.ts.
 import { useEffect, useMemo, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";

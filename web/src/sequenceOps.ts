@@ -1,4 +1,4 @@
-// Sequence view from a flow (plan-upgrades item 30): draw a flow as a sequence diagram in a frame
+// Sequence view from a flow: draw a flow as a sequence diagram in a frame
 // beside the drawing (rules and layout in shared/sequence.ts). Heads reuse the participant's look (an
 // icon node's image, a shape's colours), lifelines are dashed lines, messages labelled arrows,
 // sub-flows dashed boxes. The frame carries `customData.mydrawSequenceOf = flowId` and is drawn again

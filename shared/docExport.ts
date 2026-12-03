@@ -1,4 +1,4 @@
-// "Document this diagram" (plan-upgrades item 16), pure: a Markdown document that explains a
+// "Document this diagram", pure: a Markdown document that explains a
 // drawing, built from the scene graph (shared/sceneGraph.ts), the inventory (shared/inventory.ts)
 // and the numbered steps. Without Claude it is a template (counts, zones, nodes, connections, steps);
 // with Claude the prose of an Ask "document" run (parseDocProse) is merged into the same sections.

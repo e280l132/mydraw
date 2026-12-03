@@ -1,4 +1,4 @@
-// Live data linking (plan-upgrades item 12; pure parts in shared/dataLink.ts). Each open drawing
+// Live data linking (pure parts in shared/dataLink.ts). Each open drawing
 // registers here (App: `registerDataLinks` per tab); its sources are read through the bridge (main
 // checks the path, web/src/... -> app/src/dataSources.ts), files watched, URLs polled. Rows become node
 // properties (applyProperties; customData, NEVER: not an undo step), and the keys a source set are noted

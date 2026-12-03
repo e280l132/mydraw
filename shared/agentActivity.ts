@@ -1,4 +1,4 @@
-// "Show what Claude is changing" (plan-upgrades item 15), pure parts: what an agent command did to
+// "Show what Claude is changing", pure parts: what an agent command did to
 // the scene (a version diff of before and after it: added / changed / deleted), how that folds into
 // the units the user sees (one outline per group, labels count as their shape, an arrow traced along
 // its path, many units = one area), and which Ask step a command's changes belong to. The overlay is

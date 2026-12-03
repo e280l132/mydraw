@@ -2241,7 +2241,7 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   await page.click(".md-ask-btn");
   await waitFor(async () => !(await page.$(".md-ask")), "the button closes the box");
 
-  // Show what Claude is changing (plan-upgrades item 15): MCP changes flash; Ask steps select what they changed.
+  // Show what Claude is changing: MCP changes flash; Ask steps select what they changed.
   await call("new_drawing", { title: "Activity test" });
   await call("add_elements", { elements: [{ type: "rectangle", id: "act1", x: 0, y: 400, width: 120, height: 60, label: "one" }, { type: "ellipse", id: "act2", x: 300, y: 400, width: 80, height: 80 }] });
   await page.waitForSelector('.md-agent-flashes[data-method="add_elements"]', { timeout: 3000 });

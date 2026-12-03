@@ -1,4 +1,4 @@
-// Structurizr DSL -> diagram spec, a subset (plan-upgrades item 14): the `model` block's people,
+// Structurizr DSL -> diagram spec, a subset: the `model` block's people,
 // software systems, containers and components (`id = person "Name" "Description"`, nested blocks),
 // relationships (`a -> b "Description" "Technology"`, also inside an element's block with `this`), and
 // `!identifiers` ignored. Software systems with containers become zones (containers with components:

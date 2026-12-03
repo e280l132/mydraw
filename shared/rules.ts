@@ -1,4 +1,4 @@
-// Conditional formatting (plan-upgrades item 10). Pure. Ordered rules on a node's properties change its
+// Conditional formatting. Pure. Ordered rules on a node's properties change its
 // look live: `status = down -> fill red`, `cpu > 80 -> outline orange`. Rules belong to the drawing
 // (the file's "mydrawData" key, shared/drawingMeta.ts). Later rules win where they set the same field.
 // A rule may also add badges (item 11, shared/badges.ts).

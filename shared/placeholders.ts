@@ -1,4 +1,4 @@
-// Label placeholders (plan-upgrades item 9): a label like "web-1\n%ip%" shows the owner's property
+// Label placeholders: a label like "web-1\n%ip%" shows the owner's property
 // values. Pure. The template lives on the TEXT element (`customData.mydrawTemplate`), next to the text
 // it last rendered (`mydrawRendered`); `text` / `originalText` hold the rendered value, so exports,
 // search, Mermaid/CSV and other apps see real text. Keys match properties with their aliases

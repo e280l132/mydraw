@@ -1,4 +1,4 @@
-// Element pipeline (plan-upgrades item 8): the pure part. Later features plug "stages" into ONE
+// Element pipeline: the pure part. Later features plug "stages" into ONE
 // per-element hook (web/src/elementPipeline.ts) instead of each patching Excalidraw on its own:
 // - skip(el): the element is not drawn, not hit-tested, not selectable, not exported
 //   (hidden layers, folded zones, arrows an animation overlay draws).

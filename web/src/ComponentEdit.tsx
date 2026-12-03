@@ -1,4 +1,4 @@
-// Components (plan-upgrades item 19): the Edit component banner and the double-click that opens it.
+// Components: the Edit component banner and the double-click that opens it.
 // Double-clicking an instance (not its text: that edits the instance's own label, an override)
 // starts Edit component mode (web/src/componentOps.ts): the rest of the drawing dims, the instance's
 // group is entered so a click picks one member, and the banner offers Done (save the definition, every

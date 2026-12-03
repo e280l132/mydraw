@@ -1,4 +1,4 @@
-// Data badges from the UI (plan-upgrades item 11): Properties section row, palette "Show status dots
+// Data badges from the UI: Properties section row, palette "Show status dots
 // from status" / "Remove data badges". Badges live in customData (not in Excalidraw's undo).
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { newElementWith } from "@excalidraw/excalidraw";

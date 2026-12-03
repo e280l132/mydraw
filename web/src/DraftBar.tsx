@@ -1,4 +1,4 @@
-// Drafts / future state (plan-upgrades item 31): the bar of a draft tab (Draft / Diff view, Apply,
+// Drafts / future state: the bar of a draft tab (Draft / Diff view, Apply,
 // Discard, back to the drawing), the Diff overlay (added green, removed red ghost, changed amber;
 // a DOM overlay like AgentActivity, never part of the scene or exports) and the Drafts dialog of a
 // drawing (list, new, open, apply, discard). App does the tab work (openDraft / applyDraftNow /

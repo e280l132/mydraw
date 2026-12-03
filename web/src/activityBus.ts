@@ -1,4 +1,4 @@
-// In-renderer event bus for "Show what Claude is changing" (plan-upgrades item 15): the agent
+// In-renderer event bus for "Show what Claude is changing": the agent
 // executor reports what each command did; the flash overlay (AgentActivity.tsx), the tab bar (a dot
 // on tabs changed while not shown) and the Ask box steps (askRun.ts) listen. Also remembers what
 // the user is dragging or typing in, so the executor doesn't credit those changes to Claude.

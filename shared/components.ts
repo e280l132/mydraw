@@ -1,4 +1,4 @@
-// Components (plan-upgrades item 19): a selection turned into a reusable definition, placed as
+// Components: a selection turned into a reusable definition, placed as
 // linked instances. Editing the definition updates every instance; each instance keeps its own
 // position, uniform scale, ids (so arrows bound to it stay bound) and overrides (label text,
 // properties, colours, its icon).

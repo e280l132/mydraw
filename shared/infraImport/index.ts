@@ -1,4 +1,4 @@
-// Infrastructure import (plan-upgrades item 13): pick the parser for a source, and merge a re-import with
+// Infrastructure import: pick the parser for a source, and merge a re-import with
 // the diagram built last time. Pure; main fetches the data (app/src/infraSources.ts) and builds the
 // result with build_diagram (replace + keepPositions on a re-import).
 import { parse as parseYaml } from "yaml";

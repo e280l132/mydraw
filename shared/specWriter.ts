@@ -1,4 +1,4 @@
-// Diagram-as-code (plan-upgrades item 14): a stored DiagramSpec written as code, for the code pane and
+// Diagram-as-code: a stored DiagramSpec written as code, for the code pane and
 // MCP get_diagram_code. YAML is the import_diagram YAML (shared/importers.ts `yamlToSpec` with exact ids
 // reads it back); Mermaid is a flowchart (shared/mermaid.ts reads it back, zones as subgraphs). Pure.
 import { stringify } from "yaml";

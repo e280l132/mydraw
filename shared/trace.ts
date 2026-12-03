@@ -1,4 +1,4 @@
-// Path tracing (plan-upgrades item 28): what a node reaches (downstream, "what breaks if it is down"),
+// Path tracing: what a node reaches (downstream, "what breaks if it is down"),
 // what reaches it (upstream) and every path between two nodes. Pure: built from the scene graph
 // (shared/sceneGraph.ts `extractGraph`), so it is the same for the app, the MCP and the tests.
 //

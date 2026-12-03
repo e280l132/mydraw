@@ -1,4 +1,4 @@
-// Layers and tags (plan-upgrades item 22), the renderer side. The model is pure in shared/layers.ts;
+// Layers and tags, the renderer side. The model is pure in shared/layers.ts;
 // the layer list lives in the drawing meta (web/src/drawingMeta.ts getLayers / setLayers, not part of
 // undo). Per drawing (session only): the active layer (new elements land in it) and the tag filter.
 // One pipeline stage "layers": skip = hidden layers and the tag filter (on screen; exports ask through

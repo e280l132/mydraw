@@ -5763,7 +5763,7 @@ input.md-is-range {
   background: var(--color-surface-low, #f1f3f5);
 }
 
-/* Show what Claude is changing (plan-upgrades item 15): AgentActivity.tsx */
+/* Show what Claude is changing: AgentActivity.tsx */
 .md-app {
   --md-agent-added: #2f9e44;
   --md-agent-deleted: #e03131;
@@ -6694,7 +6694,7 @@ input.md-is-range {
   font-size: 11px;
 }
 
-/* Drafts / future state (plan-upgrades item 31): DraftBar.tsx */
+/* Drafts / future state: DraftBar.tsx */
 .md-tab.md-tab-draft .md-tab-title {
   font-style: italic;
 }
@@ -6826,7 +6826,7 @@ input.md-is-range {
   opacity: 0.6;
 }
 
-/* Click actions (plan-upgrades item 32): hot spots on presentation slides (actionOps.ts) */
+/* Click actions: hot spots on presentation slides (actionOps.ts) */
 .md-present .md-hot {
   cursor: pointer;
   pointer-events: all;

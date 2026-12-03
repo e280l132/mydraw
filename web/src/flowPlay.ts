@@ -1,4 +1,4 @@
-// Flows / story playback (plan-upgrades item 29), the renderer side: one flow plays at a time on one
+// Flows / story playback, the renderer side: one flow plays at a time on one
 // drawing (view state only: never saved, never undoable). Pure step maths in shared/flows.ts; here the
 // playback state, the element pipeline's `opacity` stage (id "flowplay") that dims what a step does not
 // show, the camera, and dimmed exports for presentation / HTML slides. The caption bar and outlines live

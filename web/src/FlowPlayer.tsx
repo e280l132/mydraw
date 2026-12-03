@@ -1,4 +1,4 @@
-// Flow playback (plan-upgrades item 29): the caption bar at the bottom while a flow plays (step n / m,
+// Flow playback: the caption bar at the bottom while a flow plays (step n / m,
 // previous / next, open the detailed flow, back, end) and accent outlines around the step's nodes.
 // DOM overlay over the active tab (like TraceHud), never part of the scene or exports.
 // Keys (capture phase, so Excalidraw never moves the selection with them): ← → space step, Enter / ↓

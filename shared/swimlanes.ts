@@ -1,4 +1,4 @@
-// Swimlanes (plan-upgrades item 24): a pool split into lanes. The pool is a zone (rectangle + title,
+// Swimlanes: a pool split into lanes. The pool is a zone (rectangle + title,
 // `customData.mydrawPool = {orientation}`); each lane is a zone nested in it (kind "lane",
 // `customData.mydrawLaneOf = poolId`), so membership, moving, folding, exports and the agent's zone
 // tools all work on lanes as they do on zones.

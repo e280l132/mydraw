@@ -1,4 +1,4 @@
-// Flow animation section of the style panel (plan-upgrades item 27): a style dropdown (Off, marching
+// Flow animation section of the style panel: a style dropdown (Off, marching
 // dashes, reverse, both ways, packets, pulse, comet, breathe, draw on) and a speed dropdown, in one row.
 // Shown only while arrows are selected. One undo step per change. Model: shared/flow.ts.
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";

@@ -1,4 +1,4 @@
-// Image to diagram (plan-upgrades item 17), renderer side: turns a picture (an image element of the
+// Image to diagram, renderer side: turns a picture (an image element of the
 // drawing, a pasted / dropped file, a file picked in the Import dialog) into the `AskImage` an Ask
 // run sends to Claude (scaled to at most ASK_IMAGE_MAX_SIDE, SVG rasterised, PNG or JPEG), and
 // puts a picked picture into the drawing (one undo step) so the diagram is built beside it.

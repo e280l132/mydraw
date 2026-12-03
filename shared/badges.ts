@@ -1,4 +1,4 @@
-// Data badges (plan-upgrades item 11). Pure. Small indicators drawn on a shape from its data: a status
+// Data badges. Pure. Small indicators drawn on a shape from its data: a status
 // dot, a text pill ("VLAN 10"), a progress bar (0-100) or a glyph. Stored on the shape / icon node as
 // `customData.mydrawBadges`, or added by a matching rule (shared/rules.ts). They are not elements:
 // the element pipeline's `after` stage draws them (web/src/badgeRender.ts), so they move, resize and

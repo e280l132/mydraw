@@ -1,4 +1,4 @@
-// Diagram-as-code (plan-upgrades item 14): read a built diagram back from the canvas into its spec, so
+// Diagram-as-code: read a built diagram back from the canvas into its spec, so
 // hand edits show in the code pane: renamed nodes and zones, deleted nodes / arrows / zones, nodes moved
 // into another zone, arrows drawn between nodes, shapes added next to the diagram (connected to it by an
 // arrow, or drawn inside one of its zones). Positions are not part of the spec: a rebuild with

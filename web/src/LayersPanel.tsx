@@ -1,4 +1,4 @@
-// Layers panel (plan-upgrades item 22): a floating window (⇧⌥⌘L, View menu, palette) listing the
+// Layers panel: a floating window (⇧⌥⌘L, View menu, palette) listing the
 // drawing's layers top first: eye (show / hide), lock, name (click = active layer, where new shapes
 // land; double-click = rename), element count, delete. Drag a row to reorder (the drawing is stacked
 // again in layer order). + New layer, Move selection here, and tag chips that filter the canvas.

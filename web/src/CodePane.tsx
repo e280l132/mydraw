@@ -1,4 +1,4 @@
-// Diagram-as-code pane (⌥⌘E, View menu, palette; plan-upgrades item 14), docked right like the lint
+// Diagram-as-code pane (⌥⌘E, View menu, palette), docked right like the lint
 // panel. It shows a built diagram as YAML (the import_diagram spec, exact ids) or a Mermaid flowchart.
 // Typing rebuilds the diagram 600 ms after you stop (set_diagram_code: what is still there keeps its
 // place; one undo step per settle); a parse error shows with its line and leaves the canvas alone. Hand

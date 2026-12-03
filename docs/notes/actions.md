@@ -1,4 +1,4 @@
-# Click actions / hotspots (plan-upgrades item 32)
+# Click actions / hotspots
 
 Agent notes for click actions (Lucid #6): a shape that does something when clicked in presentation mode or the exported HTML.
 

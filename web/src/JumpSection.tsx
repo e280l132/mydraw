@@ -1,4 +1,4 @@
-// Line jumps section of the style panel (plan-upgrades item 26): None / Arc / Gap + the sliders button,
+// Line jumps section of the style panel: None / Arc / Gap + the sliders button,
 // whose popover sets the jump size. Shown when arrows or lines are selected; with nothing selected it
 // sets the jump new arrows and lines get (localStorage mydraw.newJump). One undo step per change; the
 // size slider previews quietly and commits once on release (JumpSession).

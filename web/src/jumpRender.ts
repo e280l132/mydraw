@@ -1,4 +1,4 @@
-// Line jumps at crossings (plan-upgrades item 26; model in shared/lineJumps.ts), drawn by a `wrap` stage
+// Line jumps at crossings (model in shared/lineJumps.ts), drawn by a `wrap` stage
 // of the element pipeline (web/src/elementPipeline.ts) on screen, in canvas exports (PNG/JPG/WebP/PPTX,
 // thumbnails, the headless CLI) and in SVG/HTML/PDF exports. No Excalidraw patch of its own:
 // - canvas: the arrow is drawn by Excalidraw as usual inside an even-odd clip that leaves out each jump

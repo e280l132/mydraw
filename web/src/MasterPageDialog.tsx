@@ -1,4 +1,4 @@
-// Master page… (Diagram menu, palette; plan-upgrades item 21): pick a starter title block or turn the
+// Master page… (Diagram menu, palette): pick a starter title block or turn the
 // selection into the master, choose its corner and offset, fill {title} / {author}, switch it off or
 // per page, edit it (Edit component mode) or remove it. Model: shared/master.ts; scene: masterSync.ts.
 import { useState } from "react";

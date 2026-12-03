@@ -13,7 +13,7 @@ export interface AskStep {
   failed?: string;
   /** The tool's result arrived. */
   done?: boolean;
-  /** Elements this step changed (plan-upgrades item 15): a click in the box selects them. */
+  /** Elements this step changed: a click in the box selects them. */
   ids?: string[];
   /** How many things this step deleted (they can't be selected). */
   removed?: number;

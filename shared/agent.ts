@@ -79,7 +79,7 @@ export function exportFormatForPath(p: string): AgentExportFormat | null {
 }
 
 /**
- * MCP tools that only read (plan-upgrades item 16): the only ones a read-only Ask run ("Document")
+ * MCP tools that only read: the only ones a read-only Ask run ("Document")
  * may call. The MCP server refuses every other tool, and lint_diagram with fix, when started with
  * MYDRAW_READ_ONLY=1 (shared/askClaude.ts mcpConfigFor).
  */

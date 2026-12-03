@@ -1,4 +1,4 @@
-// Conditional formatting (plan-upgrades item 10; rules in shared/rules.ts), applied from App's onChange
+// Conditional formatting (rules in shared/rules.ts), applied from App's onChange
 // and whenever the drawing's rules change. Shapes get the matching rules' look on top of their base
 // (kept in customData.mydrawBaseStyle, `ruleUpdate`), and every node (shapes and icon nodes) the
 // rules' badges in customData.mydrawRuleBadges, which the badge stage draws (web/src/badgeRender.ts).

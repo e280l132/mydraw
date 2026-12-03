@@ -1,4 +1,4 @@
-// Layers and tags (plan-upgrades item 22). Pure (no DOM, no Excalidraw).
+// Layers and tags. Pure (no DOM, no Excalidraw).
 //
 // Drawing meta `layers: [{id, name, visible, locked}]` (the file's "mydrawData" key), bottom to top.
 // The layer with id "default" always exists (`normalizeLayers` adds it); an element without

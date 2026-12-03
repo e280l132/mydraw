@@ -1,4 +1,4 @@
-// Flows / story playback (plan-upgrades item 29): named, ordered walks through a diagram. Each step
+// Flows / story playback: named, ordered walks through a diagram. Each step
 // has a caption, the elements to highlight (nodes, arrows, zones) and a camera (fit them, or keep the
 // view). Playing a step dims everything else. Pure: the app, the MCP, presentation and HTML export
 // all go through `stepView`.

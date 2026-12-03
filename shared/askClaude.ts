@@ -15,7 +15,7 @@ export const ASK_MODEL_LABELS: Record<AskModel, string> = { sonnet: "Sonnet", op
 
 export interface AskSettings {
   model: AskModel;
-  /** Flash the elements Claude (Ask box or any MCP client) changes (plan-upgrades item 15). */
+  /** Flash the elements Claude (Ask box or any MCP client) changes. */
   showActivity: boolean;
   /** Scroll / zoom to each change as Claude makes it. */
   follow: boolean;

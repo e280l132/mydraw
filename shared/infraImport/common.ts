@@ -1,4 +1,4 @@
-// Infrastructure import (plan-upgrades item 13): shared types and helpers. Each source parser turns real
+// Infrastructure import: shared types and helpers. Each source parser turns real
 // infrastructure (docker-compose, Docker / Portainer containers, Kubernetes, Terraform, Proxmox) into a
 // raw diagram spec for normalizeSpec / build_diagram. Node ids are stable infrastructure ids (service
 // or container name, namespace/kind/name, resource address, VMID), so a re-import keeps hand edits.

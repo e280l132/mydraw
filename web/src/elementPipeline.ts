@@ -1,4 +1,4 @@
-// Element pipeline (plan-upgrades item 8). Excalidraw's two per-element renderers are patched
+// Element pipeline. Excalidraw's two per-element renderers are patched
 // (scripts/excalidrawPatch.mjs, "element pipeline") to hand an element to this module when it wants it:
 // - canvas `renderElement(element, elementsMap, allElementsMap, rc, context, renderConfig, appState)`
 //   = the static scene on screen AND exportToCanvas (PNG/JPG/WebP/PPTX, thumbnails, presentation);

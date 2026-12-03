@@ -1,4 +1,4 @@
-// Collapsible zones (plan-upgrades item 23), pure. A folded zone shrinks to its title bar; what is
+// Collapsible zones, pure. A folded zone shrinks to its title bar; what is
 // inside it is hidden (element pipeline, web/src/zoneFoldOps.ts); arrows from outside to hidden
 // shapes are bound to the folded zone instead, their old ends kept to restore on unfold.
 //

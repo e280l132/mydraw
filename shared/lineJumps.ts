@@ -1,4 +1,4 @@
-// Line jumps at crossings (plan-upgrades item 26, pure, tests/lineJumps.test.ts). Where two arrows or
+// Line jumps at crossings (pure, tests/lineJumps.test.ts). Where two arrows or
 // lines cross, the one higher in the stacking order hops over the other (arc) or leaves a gap.
 // Stored per arrow as `customData.mydrawJump = {style, size}`; absent = no jumps (old files unchanged).
 // Drawn by web/src/jumpRender.ts (an element-pipeline wrap stage): the arrow is drawn as usual with the

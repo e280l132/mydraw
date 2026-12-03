@@ -1,4 +1,4 @@
-// Live data sources (plan-upgrades item 12), main side. The renderer may read a CSV / JSON file or an
+// Live data sources, main side. The renderer may read a CSV / JSON file or an
 // http(s) URL for a drawing's data source only when the user picked it here (`data:pick`), the agent
 // added it (MCP add_data_source -> `allow`), or the user said yes to the question shown for a source
 // that came with a drawing file. Files are watched (`data:watch` -> "data:changed"); URLs go through

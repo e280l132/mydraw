@@ -1,4 +1,4 @@
-// Click actions / hotspots (plan-upgrades item 32, Lucid #6). A shape can carry one action that runs
+// Click actions / hotspots (Lucid #6). A shape can carry one action that runs
 // when it is clicked in presentation mode or in the exported HTML (⌘-click in the editor):
 //   page   go to a page (frame), target = frame id (or name)
 //   layer  show / hide / toggle a layer (item 22), target = layer id (or name)

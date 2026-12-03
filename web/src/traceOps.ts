@@ -1,4 +1,4 @@
-// Path tracing (plan-upgrades item 28), the renderer side: one trace at a time (view state only:
+// Path tracing, the renderer side: one trace at a time (view state only:
 // never saved, never undoable). Pure graph work in shared/trace.ts; here the state, the element
 // pipeline's `opacity` stage (id "trace") that dims everything else, and node lookup from a selection.
 // The HUD and outline live in TraceHud.tsx; the MCP `trace` / `clear_trace` cases call in here.

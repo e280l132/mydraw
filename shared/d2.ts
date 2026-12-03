@@ -1,4 +1,4 @@
-// D2 (d2lang.com) -> diagram spec, a subset (plan-upgrades item 14): nodes (`a`, `a: Label`), connections
+// D2 (d2lang.com) -> diagram spec, a subset: nodes (`a`, `a: Label`), connections
 // (`a -> b: label`, `<-`, `<->`, `--`, chains `a -> b -> c`), containers (`net: Network { web; db }` and
 // dotted references `net.web`) as zones, `shape:` (cylinder, oval/circle, diamond, hexagon, person, cloud,
 // queue, page/document) and `label:` in blocks, top-level `direction:`. Styles, icons and globs are ignored

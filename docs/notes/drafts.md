@@ -1,4 +1,4 @@
-# Drafts / future state (plan-upgrades item 31)
+# Drafts / future state
 
 Agent notes for drafts (IcePanel drafts): changes kept apart from a drawing until applied.
 

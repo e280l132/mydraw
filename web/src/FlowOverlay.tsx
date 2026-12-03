@@ -1,4 +1,4 @@
-// Flow animation on screen (plan-upgrades item 27, shared/flow.ts): a canvas above the drawing
+// Flow animation on screen (shared/flow.ts): a canvas above the drawing
 // (pointer-events: none, like GridOverlay) that redraws ONLY the flow arrows with a lineDashOffset that
 // advances every animation frame. Their static copies are drawn fully transparent by the pipeline stage
 // in flowRender.ts while an overlay exists, so the arrow is never seen twice. Same scroll and zoom as the

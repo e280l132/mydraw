@@ -1,4 +1,4 @@
-// Path tracing HUD (plan-upgrades item 28): the bar that shows while a trace is on (direction, depth,
+// Path tracing HUD: the bar that shows while a trace is on (direction, depth,
 // kinds, counts, Select them, Copy list, Export trace) and the accent outlines around the traced nodes.
 // DOM overlay over the active tab (like QuickConnect's outline), never part of the scene or exports.
 // Esc or a click on empty canvas ends the trace; a click on another node traces from it.

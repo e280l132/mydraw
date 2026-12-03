@@ -1,4 +1,4 @@
-// Master page (plan-upgrades item 21): a title block / logo / legend drawn once and shown on every
+// Master page: a title block / logo / legend drawn once and shown on every
 // page (frame). Pure (no DOM, no Excalidraw).
 //
 // A master is a component (shared/components.ts) whose definition carries `master`:

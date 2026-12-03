@@ -1,4 +1,4 @@
-// Flow animation in the element pipeline (plan-upgrades item 27; model in shared/flow.ts):
+// Flow animation in the element pipeline (model in shared/flow.ts):
 // - screen: the static canvas draws a flow arrow fully transparent (an `opacity` stage, 0 on screen only)
 //   while a FlowOverlay is mounted, which draws the moving copy. NOT a `skip` stage: a skipped element
 //   is also unselectable and missing from exports.

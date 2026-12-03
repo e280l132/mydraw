@@ -1,4 +1,4 @@
-// Label placeholders (plan-upgrades item 9; rules in shared/placeholders.ts), kept in step from App's
+// Label placeholders (rules in shared/placeholders.ts), kept in step from App's
 // onChange: a text whose text holds `%key%` (typed, or set by the agent) keeps it as its template and
 // shows the owner's values; a property change re-renders; plain text typed over it drops the template.
 // The owner: a bound label's container (icon node captions too), else the main element of the text's

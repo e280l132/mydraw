@@ -1,6 +1,6 @@
 # mydraw — notes for agents
 
-Planned work: `plan-upgrades.md` (build order, one item at a time). Manual checks still open: `TESTING.md`. Release steps: `RELEASING.md`. Excalidraw internals we rely on: `EXCALIDRAW-UPGRADE.md`.
+Manual checks still open: `TESTING.md`. Release steps: `RELEASING.md`. Excalidraw internals we rely on: `EXCALIDRAW-UPGRADE.md`.
 
 ## Feature notes (read the one you're working on)
 Detailed notes per area live in `docs/notes/`. Read the matching file before changing a feature: it names the files, `customData` keys, selectors, settings and smoke steps.
