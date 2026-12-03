@@ -156,6 +156,7 @@ export function helpSections(): Section[] {
         { text: "Shapes dragged into a zone join it (the innermost one), shapes dragged out leave it; a zone moved or resized over shapes takes them in" },
         { text: "Fold a zone: click the ▾ right of its title (or Fold in the Zone section, right-click → Zone → Fold / unfold, palette). It shrinks to its title bar, its contents are hidden (also in exports), arrows to them end on the zone; ▸ opens it again with everything where it was. Diagram → Unfold all zones" },
         { text: "Right-click a selection → Put in a zone; right-click a selected zone → Zone (rename, fit to contents, select contents, remove keeping contents) and Zone kind" },
+        { keys: sc("swimlanes"), text: "Insert swimlanes: a pool with 3 lanes as rows (Diagram → Swimlanes, or the palette for 2-6 rows or columns). Shapes dropped in a lane belong to it and move with it. Click a lane's title to resize it (the lanes after it shift) or drag it past another lane to reorder; right-click it → Lane to add a lane before / after, move, rename or delete it (with its contents). Lanes grow to hold what is in them and fold like zones" },
       ],
     },
     {

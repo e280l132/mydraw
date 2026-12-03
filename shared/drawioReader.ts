@@ -8,6 +8,7 @@
 // - html labels are reduced to text; <object> attributes become properties (customData)
 // - compressed diagrams (base64 + deflate-raw + URI encoding) are inflated
 import { svgToDataURL } from "./recolor";
+import { orientationOfLanes, type PoolOrientation } from "./swimlanes";
 import { childElements, decodeEntities, parseXml, textContent, type XmlElement } from "./xml";
 
 export interface Pt {
@@ -57,6 +58,10 @@ export interface ImportShape {
   zone?: string;
   /** Frame (mydraw frame container) this shape sits in. */
   frame?: string;
+  /** Swimlanes (item 24): this zone is a pool stacking its lanes as rows (horizontal) or columns. */
+  pool?: PoolOrientation;
+  /** Swimlanes: this zone is a lane of the pool `zone`. */
+  lane?: boolean;
   rotation?: number;
   opacity?: number;
   sketch?: boolean;
@@ -449,6 +454,19 @@ export function readModel(model: XmlElement, name: string, warnings: Set<string>
       ...(stencil ? { stencil: s } : {}),
       ...(k === "table" ? { table: readTable(c), label: "" } : {}),
     });
+  }
+
+  // Swimlanes (item 24): a swimlane container stacking swimlanes (draw.io's pools, or ours) is a pool.
+  for (const z of shapes) {
+    if (z.kind !== "zone") continue;
+    const c = byId.get(z.id)!;
+    const st = c.style;
+    const swimKids = shapes.filter((k) => k.kind === "zone" && byId.get(k.id)?.parent === z.id && ("swimlane" in byId.get(k.id)!.style || byId.get(k.id)!.style.mydrawLane === "1"));
+    const marked = st.mydrawPool === "horizontal" || st.mydrawPool === "vertical";
+    const stacked = ("swimlane" in st || st.shape === "swimlane") && (st.childLayout === "stackLayout" || swimKids.length >= 2);
+    if (!swimKids.length || !(marked || stacked)) continue;
+    z.pool = marked ? (st.mydrawPool as PoolOrientation) : (orientationOfLanes(swimKids, st.horizontalStack) ?? "horizontal");
+    for (const k of swimKids) k.lane = true;
   }
 
   const imported = new Set(shapes.filter((s) => s.kind !== "zone" && s.kind !== "frame").map((s) => s.id));

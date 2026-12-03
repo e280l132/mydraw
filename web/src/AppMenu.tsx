@@ -358,6 +358,13 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "zoneOp", op: "fold" })}>Fold / unfold zone</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "unfoldZones" })}>Unfold all zones</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "zoneOp", op: "remove" })}>Remove zone (keep contents)</MainMenu.Item>
+        <GroupLabel>Swimlanes</GroupLabel>
+        <MainMenu.Item onSelect={run({ type: "insertSwimlanes", orientation: "horizontal", lanes: 3 })} shortcut={sc("swimlanes")}>
+          Insert swimlanes (rows)
+        </MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "insertSwimlanes", orientation: "vertical", lanes: 3 })}>Insert swimlanes (columns)</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "laneOp", op: "addAfter" })}>Add lane after the selected one</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "laneOp", op: "delete" })}>Delete lane (and its contents)</MainMenu.Item>
         <GroupLabel>Measure</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "dimensionLine" })}>Dimension line</MainMenu.Item>

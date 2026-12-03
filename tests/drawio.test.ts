@@ -412,3 +412,37 @@ describe("drawio layers (item 22)", () => {
     expect((await readDrawio(xml)).pages[0].layers).toBeUndefined();
   });
 });
+
+describe("drawio swimlanes (item 24)", () => {
+  it("writes a pool and its lanes as swimlanes and reads them back as a pool", async () => {
+    const els: DrawioEl[] = [
+      { id: "p", type: "rectangle", x: 0, y: 0, width: 600, height: 240, customData: { mydrawZone: true, mydrawZoneKind: "pool", mydrawPool: { orientation: "horizontal" } }, backgroundColor: "#ffffff", strokeColor: "#495057" },
+      { id: "p.title", type: "text", x: 14, y: 10, width: 40, height: 20, text: "Order", customData: { mydrawZoneTitle: "p" } },
+      { id: "a", type: "rectangle", x: 0, y: 40, width: 600, height: 100, customData: { mydrawZone: true, mydrawZoneId: "p", mydrawZoneKind: "lane", mydrawLaneOf: "p" }, backgroundColor: "#f8f9fa", strokeColor: "#868e96" },
+      { id: "a.title", type: "text", x: 14, y: 50, width: 40, height: 20, text: "Sales", customData: { mydrawZoneTitle: "a" } },
+      { id: "b", type: "rectangle", x: 0, y: 140, width: 600, height: 100, customData: { mydrawZone: true, mydrawZoneId: "p", mydrawZoneKind: "lane", mydrawLaneOf: "p" }, backgroundColor: "#ffffff", strokeColor: "#868e96" },
+      { id: "b.title", type: "text", x: 14, y: 150, width: 40, height: 20, text: "Ops", customData: { mydrawZoneTitle: "b" } },
+      { id: "s", type: "rectangle", x: 100, y: 170, width: 80, height: 40, customData: { mydrawZoneId: "b" } },
+    ];
+    const { xml } = toDrawio([{ name: "P", elements: els }], {});
+    const cells = findAll(parseXml(xml), "mxCell");
+    const pool = parseStyle(cells.find((c) => c.attrs.id === "p")!.attrs.style);
+    expect(pool).toMatchObject({ swimlane: "", childLayout: "stackLayout", horizontalStack: "0", startSize: "40", mydrawPool: "horizontal" });
+    expect(parseStyle(cells.find((c) => c.attrs.id === "a")!.attrs.style)).toMatchObject({ swimlane: "", mydrawLane: "1" });
+    const p = (await readDrawio(xml)).pages[0];
+    expect(p.shapes.find((s) => s.id === "p")).toMatchObject({ kind: "zone", pool: "horizontal" });
+    expect(p.shapes.find((s) => s.id === "a")).toMatchObject({ kind: "zone", lane: true, zone: "p" });
+    expect(p.shapes.find((s) => s.id === "s")).toMatchObject({ zone: "b" });
+  });
+
+  it("reads draw.io's own vertical pool", async () => {
+    const xml = `<mxfile><diagram name="P"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="pool" value="Pool" style="swimlane;childLayout=stackLayout;resizeParent=1;resizeParentMax=0;startSize=20;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="480" height="300" as="geometry"/></mxCell>
+      <mxCell id="l1" value="Lane 1" style="swimlane;startSize=20;html=1;" vertex="1" parent="pool"><mxGeometry x="0" y="20" width="160" height="280" as="geometry"/></mxCell>
+      <mxCell id="l2" value="Lane 2" style="swimlane;startSize=20;html=1;" vertex="1" parent="pool"><mxGeometry x="160" y="20" width="160" height="280" as="geometry"/></mxCell>
+    </root></mxGraphModel></diagram></mxfile>`;
+    const p = (await readDrawio(xml)).pages[0];
+    expect(p.shapes.find((s) => s.id === "pool")).toMatchObject({ pool: "vertical" });
+    expect(p.shapes.find((s) => s.id === "l2")).toMatchObject({ lane: true, zone: "pool" });
+  });
+});

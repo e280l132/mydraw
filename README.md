@@ -104,6 +104,7 @@ npm run smoke      # builds, then drives the real app with Playwright and the MC
 **Diagrams from text** (MCP, and ⌥⌘U)
 - `build_diagram`: nodes, edges and nested zones, laid out automatically (ELK), with icons from the library.
 - **Zones by hand**: the toolbar's **Zone** button (or Diagram → Draw Zone) picks a kind (VPC, public / private subnet, AZ, region, network, DMZ, cluster, security group, …) with its conventional colours; drag a box and the shapes inside join it, then type its name. Shapes dragged into a zone join the innermost one, shapes dragged out leave. Right-click a selection → **Put in a zone**; right-click a zone → **Zone** (rename, fit to contents, select contents, remove keeping contents) and **Zone kind**. With a zone selected, the panel's **Zone** section sets the title size and kind; **Title text…** (or a second click on the title) selects the title for its font and colour. Zones are locked so clicks inside them reach their contents; click a zone's **title** to select it (move with its contents, resize, recolour, double-click the title to rename). It locks again once you click elsewhere.
+- **Swimlanes** (⇧⌥⌘W, Diagram → Swimlanes, command palette for 2-6 rows or columns): a pool split into lanes. Shapes dropped in a lane belong to it and move with it. Click a lane's title to resize it (the lanes after it shift and every lane keeps the pool's width) or drag it past another lane to reorder; right-click → **Lane** adds a lane before / after, moves, renames or deletes one (with its contents). Lanes grow to hold their contents, fold like zones, and draw.io pools / swimlanes come in and go out as pools. Claude can use `create_swimlanes`, `update_swimlanes` and build_diagram `lanes`.
 - Mermaid (flowcharts become zones; other Mermaid diagram types go through Mermaid), starter templates (3-tier web, AWS VPC, GCP project, home network, Kubernetes, homelab), legends, `auto_layout`.
 - **Import from text** (⌥⌘U): paste or open CSV (a host list with zones, connections and properties, or a from/to list; from_port / to_port columns become labels at the arrow ends), YAML (the diagram spec with `a -> b: label` edges), or Mermaid.
 
@@ -190,6 +191,7 @@ npm run smoke      # builds, then drives the real app with Playwright and the MC
 | ⇧⌥⌘S | Save the drawing as a named version |
 | ⇧⌥⌘P | Pin / unpin the selection: Tidy, Re-layout, snap and Claude's layout tools leave it in place |
 | ⇧⌥⌘T | Trace dependencies of the selection (upstream / downstream; the rest dims) |
+| ⇧⌥⌘W | Insert swimlanes (a pool with 3 lanes) |
 | ⌥⌘C | Copy look: style brush that paints the selected shape's fill (gradient, pattern), and on request its stroke, shadow and text, onto other shapes |
 | ⌥⌘↵ | Presentation |
 | ⇧⌘E | Export |

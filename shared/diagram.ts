@@ -22,6 +22,7 @@ import { SVG_SHAPES, type SvgShape } from "./shapeSvgs";
 import { NODE_ROLES, type NodeRole } from "./nodeRoles";
 import { inferZoneKind, neutralZoneStyle, ZONE_KIND_STYLES, ZONE_KINDS, type ZoneKind } from "./zoneKinds";
 import { gridZoneIds, parseCell, type DiagramGrid, type GridBand } from "./gridLayout";
+import { POOL_ORIENTATIONS, type PoolOrientation } from "./swimlanes";
 
 /** Excalidraw's own shapes, plus the drawn ones of shared/shapeSvgs.ts (cylinder for a database, ...). */
 /** A node's iconStyle (agent input), validated; undefined = the look decides. */
@@ -122,6 +123,8 @@ export interface DiagramZone {
   tags?: string[];
   /** Built folded to its title bar (shared/zoneFold.ts, item 23). */
   folded?: boolean;
+  /** A swimlane pool (item 24): its lanes are the child zones of kind "lane", stacked as rows (horizontal) or columns. */
+  pool?: PoolOrientation;
 }
 
 export interface DiagramEdge {
@@ -166,6 +169,8 @@ export interface DiagramView {
 }
 
 export interface DiagramSpec {
+  /** Swimlanes (item 24): one pool of lanes; normalizeSpec turns it into zones (and node `lane` into `zone`). */
+  lanes?: unknown;
   nodes: DiagramNode[];
   edges?: DiagramEdge[];
   zones?: DiagramZone[];
@@ -400,6 +405,37 @@ function layerTags(r: Record<string, unknown>, what: string): { layer?: string; 
   return out;
 }
 
+/**
+ * Swimlanes (item 24): `lanes: {id?, title?, orientation?, parent?, lanes: [{id, label} | "name"]}`
+ * becomes a pool zone (`pool: orientation`) with a child zone of kind "lane" per lane, and node `lane`
+ * becomes its `zone`. Done once: a spec that already has the pool zone is left as it is.
+ */
+function lanesToZones(r: Loose): { zones: Loose[]; nodes: Loose[] } {
+  let zones = arr(r.zones, "zones");
+  const nodes = arr(r.nodes, "nodes").map((n) => (n.lane !== undefined && n.zone === undefined ? { ...n, zone: n.lane } : n)).map(({ lane: _lane, ...n }) => n as Loose);
+  if (r.lanes === undefined || r.lanes === null) return { zones, nodes };
+  if (typeof r.lanes !== "object" || Array.isArray(r.lanes)) throw new Error("lanes must be an object: {title?, orientation?, lanes: [{id, label}]}");
+  const L = r.lanes as Loose;
+  const poolId = str(L.id, "lanes.id") ?? "pool";
+  const orientation = oneOf(L.orientation, POOL_ORIENTATIONS, "lanes.orientation") ?? "horizontal";
+  if (!Array.isArray(L.lanes) || !L.lanes.length) throw new Error("lanes.lanes must list the lanes: [{id, label}] or names");
+  const list = (L.lanes as unknown[]).map((x, i) => {
+    if (typeof x === "string") return { id: x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `lane${i + 1}`, label: x };
+    if (!x || typeof x !== "object") throw new Error(`lanes.lanes[${i}] must be {id, label} or a name`);
+    const o = x as Loose;
+    const id = str(o.id, `lanes.lanes[${i}].id`, true)!;
+    return { id, label: str(o.label ?? o.name, `lane ${id} label`) ?? id };
+  });
+  if (!zones.some((z) => z.id === poolId)) {
+    zones = [
+      ...zones,
+      { id: poolId, label: str(L.title ?? L.label, "lanes.title") ?? "", kind: "pool", pool: orientation, ...(L.parent !== undefined ? { parent: L.parent } : {}) },
+      ...list.map((l) => ({ id: l.id, label: l.label, kind: "lane", parent: poolId })),
+    ];
+  }
+  return { zones, nodes };
+}
+
 export function normalizeSpec(raw: unknown): DiagramSpec {
   if (!raw || typeof raw !== "object") throw new Error("diagram must be an object with nodes");
   const r = raw as Loose;
@@ -410,7 +446,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
   };
 
   // Zones a grid added in an earlier pass are made again from the grid (normalizing twice is fine).
-  const zones: DiagramZone[] = arr(r.zones, "zones").filter((z) => !(r.grid && typeof z.grid === "string")).map((z, i) => {
+  const { zones: rawZones, nodes: rawNodes } = lanesToZones(r);
+  const zones: DiagramZone[] = rawZones.filter((z) => !(r.grid && typeof z.grid === "string")).map((z, i) => {
     const id = str(z.id, `zones[${i}].id`, true)!;
     claim(id, "zones");
     return {
@@ -424,6 +461,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       kind: oneOf(z.kind, ZONE_KINDS, `zone ${id} kind`),
       pinned: flag(z.pinned, `zone ${id} pinned`),
       folded: flag(z.folded, `zone ${id} folded`),
+      pool: oneOf(z.pool, POOL_ORIENTATIONS, `zone ${id} pool`),
       ...layerTags(z, `zone ${id}`),
     };
   });
@@ -432,7 +470,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     const { rows, header, columnWidths, style, ...rest } = t;
     return { ...rest, table: { rows, header, columnWidths, style } } as Loose;
   });
-  const nodes: DiagramNode[] = [...arr(r.nodes, "nodes"), ...tableNodes].map((n, i) => {
+  const nodes: DiagramNode[] = [...rawNodes, ...tableNodes].map((n, i) => {
     const id = str(n.id, `nodes[${i}].id`, true)!;
     claim(id, "nodes");
     const data = n.data && typeof n.data === "object" && !Array.isArray(n.data) ? (n.data as Loose) : undefined;

@@ -384,6 +384,18 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
       continue;
     }
     const title = live.find((t) => t.type === "text" && t.customData?.mydrawZoneTitle === el.id);
+    // Swimlanes (item 24): a pool is a draw.io swimlane stacking its lanes; each lane a swimlane.
+    const pool = el.customData?.mydrawPool as { orientation?: string } | undefined;
+    const laneOf = typeof el.customData?.mydrawLaneOf === "string" && containers.has(el.customData.mydrawLaneOf as string);
+    const lanesOfPool = pool ? live.filter((l) => l.customData?.mydrawLaneOf === el.id && containers.has(l.id)) : [];
+    const firstLane = lanesOfPool.length ? lanesOfPool.reduce((a, b) => (pool?.orientation === "vertical" ? ((a.x ?? 0) <= (b.x ?? 0) ? a : b) : (a.y ?? 0) <= (b.y ?? 0) ? a : b)) : null;
+    const startSize = (z: DrawioEl, t: DrawioEl | undefined, next?: DrawioEl | null) =>
+      next ? Math.max(4, Math.round((next.y ?? 0) - (z.y ?? 0))) : t ? Math.max(4, Math.round((t.y ?? 0) - (z.y ?? 0) + (t.height ?? 0) + 6)) : 4;
+    const swim = pool
+      ? { swimlane: null, childLayout: "stackLayout", horizontalStack: pool.orientation === "vertical" ? 1 : 0, resizeParent: 1, resizeParentMax: 0, horizontal: 1, startSize: startSize(el, title, firstLane), swimlaneFillColor: drawioColor(el.backgroundColor), mydrawPool: pool.orientation === "vertical" ? "vertical" : "horizontal" }
+      : laneOf
+        ? { swimlane: null, horizontal: 1, startSize: startSize(el, title), swimlaneFillColor: drawioColor(el.backgroundColor), mydrawLane: 1 }
+        : {};
     cells.push({
       id: el.id,
       parent: pid,
@@ -411,6 +423,7 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
         ...fontOf(title),
         ...common(el),
         mydrawZone: 1,
+        ...swim,
       }),
     });
   }

@@ -5691,6 +5691,100 @@ await call("build_diagram", { nodes: [{ id: "fz_n1", label: "api", zone: "fz_bz"
 await waitFor(async () => !!(await fzEl("fz_bz"))?.folded, "build_diagram builds a folded zone");
 assert.equal((await call("fold_zone", { all: true, folded: false })).unfolded, 1, "fold_zone all unfolds every zone");
 
+step("Swimlanes (item 24): create_swimlanes (3 rows), get_scene pool / laneOf, a shape dropped in a lane joins it and dragged to the next lane moves lanes, update_swimlanes resize shifts the later lanes and their contents (one undo step), a lane resized by update_elements re-tiles the pool, add / move / remove lanes, folding a lane closes the gap, ⇧⌥⌘W inserts a pool, build_diagram lanes, draw.io export writes swimlanes");
+await call("new_drawing", { title: "Lanes" });
+const sl = await call("create_swimlanes", { id: "sl", title: "Order", lanes: ["Customer", "Sales", "Ops"], x: 0, y: 320, laneSize: 160, size: 800 });
+assert.deepEqual(sl.lanes.map((l) => l.id), ["sl.lane1", "sl.lane2", "sl.lane3"], "create_swimlanes returns the lanes");
+const slEl = (id) => t((x, id) => { const e = x.api().getSceneElements().find((e) => e.id === id); return e && { x: e.x, y: e.y, w: e.width, h: e.height, zone: e.customData?.mydrawZoneId ?? null, folded: !!e.customData?.mydrawFolded }; }, id);
+const slLanes = async () => (await call("get_scene")).elements.find((e) => e.id === "sl").pool.lanes;
+const slTiled = async () => {
+  const ids = await slLanes();
+  const p = await slEl("sl");
+  const ls = await Promise.all(ids.map(slEl));
+  for (let i = 1; i < ls.length; i++) if (Math.abs(ls[i].y - (ls[i - 1].y + ls[i - 1].h)) > 0.5) return false;
+  return Math.abs(ls.at(-1).y + ls.at(-1).h - (p.y + p.h)) < 0.5 && ls.every((l) => Math.abs(l.w - p.w) < 0.5 || l.folded);
+};
+const slScene = await call("get_scene");
+assert.deepEqual(slScene.elements.find((e) => e.id === "sl").pool, { orientation: "horizontal", lanes: ["sl.lane1", "sl.lane2", "sl.lane3"] }, "get_scene shows the pool and its lanes");
+assert.equal(slScene.elements.find((e) => e.id === "sl.lane2").laneOf, "sl", "get_scene shows a lane's pool");
+assert.equal(slScene.elements.find((e) => e.id === "sl.lane2").kind, "lane");
+assert.ok(await slTiled(), "the lanes tile the pool");
+// A shape dropped in lane 1 joins it; dragged to lane 2 it changes lanes.
+const slL1 = await slEl("sl.lane1");
+const slL2 = await slEl("sl.lane2");
+await call("add_elements", { elements: [{ type: "rectangle", id: "sl_a", x: 200, y: slL1.y + 60, width: 120, height: 60, label: "order" }] });
+const slView = (sx, sy) => page.evaluate(([x, y]) => { const st = window.__mydrawTest.api().getAppState(); return { x: (x + st.scrollX) * st.zoom.value + st.offsetLeft, y: (y + st.scrollY) * st.zoom.value + st.offsetTop }; }, [sx, sy]);
+const slDrag = async (from, to) => {
+  const a = await slView(from[0], from[1]);
+  const b = await slView(to[0], to[1]);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 10 });
+  await page.mouse.up();
+};
+await call("select", { ids: [] });
+await slDrag([230, slL1.y + 75], [250, slL1.y + 75]);
+await waitFor(async () => (await slEl("sl_a")).zone === "sl.lane1", "a shape dropped in a lane joins it");
+await call("select", { ids: [] });
+await slDrag([270, slL1.y + 75], [270, slL2.y + 75]);
+await waitFor(async () => (await slEl("sl_a")).zone === "sl.lane2", "dragged into the next lane it moves lanes");
+// update_swimlanes resize: lane 1 grows, lane 2 and its shape shift by the same amount; one undo step.
+const slA0 = await slEl("sl_a");
+await call("update_swimlanes", { pool: "sl", resize: { lane: "sl.lane1", size: 240 } });
+assert.equal((await slEl("sl.lane2")).y, slL2.y + 80, "resizing a lane shifts the next one");
+assert.equal((await slEl("sl_a")).y, slA0.y + 80, "...with what is in it");
+assert.ok(await slTiled(), "still tiled after a resize");
+await call("undo");
+await waitFor(async () => (await slEl("sl.lane2")).y === slL2.y && (await slEl("sl_a")).y === slA0.y, "one undo puts the lanes back");
+// A lane resized like a hand resize (only the rectangle changes): the pool tiles itself again.
+const slL3 = await slEl("sl.lane3");
+const slPool0 = await slEl("sl");
+await call("update_elements", { updates: [{ id: "sl.lane2", height: 220 }] });
+await waitFor(async () => (await slEl("sl.lane3")).y === slL3.y + 60 && (await slEl("sl")).h === slPool0.h + 60, "the lanes after a resized lane shift and the pool grows");
+// Add, move and remove lanes.
+const slAdd = await call("update_swimlanes", { pool: "sl", add: { label: "Billing", after: "sl.lane1" } });
+assert.deepEqual(await slLanes(), ["sl.lane1", slAdd.added, "sl.lane2", "sl.lane3"], "a lane is added after lane 1");
+assert.ok(await slTiled(), "tiled after adding a lane");
+await call("update_swimlanes", { pool: "sl", move: { lane: "sl.lane3", to: 0 } });
+assert.deepEqual(await slLanes(), ["sl.lane3", "sl.lane1", slAdd.added, "sl.lane2"], "a lane moves to the top");
+assert.ok(await slTiled(), "tiled after moving a lane");
+assert.equal((await slEl("sl_a")).zone, "sl.lane2", "the shape stays in its lane");
+await call("update_swimlanes", { pool: "sl", remove: slAdd.added });
+assert.equal((await slLanes()).length, 3, "a lane is removed");
+assert.ok(await slTiled(), "tiled after removing a lane");
+// Folding a lane: the lanes after it close up.
+await call("fold_zone", { id: "sl.lane1", folded: true });
+await waitFor(async () => { const f = await slEl("sl.lane1"); const n = await slEl("sl.lane2"); return f.folded && Math.abs(n.y - (f.y + f.h)) < 0.5; }, "a folded lane closes the gap");
+await call("fold_zone", { id: "sl.lane1", folded: false });
+await waitFor(async () => (await slEl("sl.lane1")).h >= 160 && (await slTiled()), "unfolding opens the gap again");
+// ⇧⌥⌘W inserts a pool.
+await page.locator(".md-drawing:not([style*='none']) .excalidraw").first().focus();
+await page.keyboard.press(`${MOD}+Alt+Shift+KeyW`);
+await waitFor(async () => (await call("get_scene")).elements.filter((e) => e.pool).length === 2, "⇧⌥⌘W inserts swimlanes");
+// build_diagram lanes: lanes stacked in order, nodes in their lanes.
+await call("build_diagram", {
+  lanes: { id: "bp", title: "Flow", lanes: [{ id: "bp_c", label: "Customer" }, { id: "bp_s", label: "Shop" }] },
+  nodes: [{ id: "bp_1", label: "order", lane: "bp_c" }, { id: "bp_2", label: "pack", lane: "bp_s" }, { id: "bp_3", label: "pay", lane: "bp_c" }],
+  edges: [{ from: "bp_1", to: "bp_2" }, { from: "bp_2", to: "bp_3" }],
+  direction: "right",
+  x: 0,
+  y: 1400,
+});
+const bpC = await slEl("bp_c");
+const bpS = await slEl("bp_s");
+assert.ok(Math.abs(bpC.y + bpC.h - bpS.y) < 0.5 && Math.abs(bpC.w - bpS.w) < 0.5 && Math.abs(bpC.x - bpS.x) < 0.5, `build_diagram stacks the lanes (${JSON.stringify([bpC, bpS])})`);
+for (const [n, lane] of [["bp_1", bpC], ["bp_2", bpS], ["bp_3", bpC]]) {
+  const e = await slEl(n);
+  assert.ok(e.y >= lane.y && e.y + e.h <= lane.y + lane.h && e.x >= lane.x && e.x + e.w <= lane.x + lane.w, `${n} sits in its lane`);
+}
+assert.equal((await call("get_scene")).elements.find((e) => e.id === "bp").pool.lanes.join(), "bp_c,bp_s", "the built pool lists its lanes");
+// draw.io: pools and lanes as swimlanes, back as a pool.
+const slDrawio = path.join(work, "lanes.drawio");
+await call("export", { format: "drawio", path: slDrawio });
+assert.ok(fs.readFileSync(slDrawio, "utf8").includes("childLayout=stackLayout"), "the draw.io export writes a pool");
+await call("open_drawing", { path: slDrawio });
+await waitFor(async () => (await call("get_scene")).elements.some((e) => e.pool?.lanes?.length === 3), "the .drawio opens with the pool and its lanes");
+
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");

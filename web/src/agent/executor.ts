@@ -5,6 +5,8 @@
 import { addLayer, deleteLayer, layersSummary, layerView, moveToLayer, patchLayer, reorderLayer, resolveLayer, resolveLayerRefs, setActiveLayer, setTagFilter, stampDiagramLayers } from "../layerOps";
 import { allTags, DEFAULT_LAYER_ID, findLayer, isPlainLayers, layerCounts, normalizeTags } from "../../../shared/layers";
 import { foldZone, isFoldHidden, unfoldEverything, withFoldsOpen } from "../zoneFoldOps";
+import { applyPoolLayout, createSwimlanes, isPool, laneOf, laneOp, poolLayout, resizePool, tileBuiltPools } from "../swimlaneOps";
+import { isOrientation, moveLane } from "../../../shared/swimlanes";
 import { foldPlan, applyPatches as applyFoldPatches, type FoldEl } from "../../../shared/zoneFold";
 import { fitTexts } from "../componentOps";
 import { masterSummary, removeMaster, setFrameMaster, setMaster } from "../masterSync";
@@ -1008,7 +1010,20 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           const len = Math.hypot(b.x - a.x, b.y - a.y);
           return { ...rest, id, type: "arrow", x: a.x, y: a.y, points: [[0, 0], [b.x - a.x, b.y - a.y]], ...dimensionFields(), label: formatLength(len, scale) };
         });
-        const r = buildElements(skeletons, api.getSceneElementsIncludingDeleted(), api.getAppState());
+        // Zones / swimlanes (item 24): `zone` puts a shape in a zone or lane.
+        const zoneFor = new Map<string, string>();
+        const liveNow = liveMap(api);
+        const skels = skeletons.map((sk0) => {
+          const sk = sk0 as Params;
+          if (sk.zone === undefined) return sk;
+          const { zone, ...rest } = sk;
+          if (typeof zone !== "string" || !isZone(liveNow.get(zone))) throw new Error(`zone "${String(zone)}" is not a zone or lane`);
+          const id = typeof rest.id === "string" ? rest.id : randomId();
+          zoneFor.set(id, zone);
+          return { ...rest, id };
+        });
+        const r = buildElements(skels, api.getSceneElementsIncludingDeleted(), api.getAppState());
+        if (zoneFor.size) r.added = r.added.map((e) => (zoneFor.has(e.id) ? ({ ...e, customData: { ...(e.customData ?? {}), mydrawZoneId: zoneFor.get(e.id) } } as El) : e));
         // The converter nudges arrow points; a dimension must measure exactly what was asked.
         if (dims.size) {
           r.added = r.added.map((e) => {
@@ -1936,6 +1951,63 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         return r.result;
       }
 
+      // ---------- swimlanes (item 24) ----------
+      case "create_swimlanes": {
+        const { api } = await target(p);
+        return createSwimlanes(api, p, commit);
+      }
+
+      case "update_swimlanes": {
+        const { api } = await target(p);
+        const map = liveMap(api);
+        // pool may be the pool, its title, or one of its lanes.
+        let poolEl = typeof p.pool === "string" ? map.get(p.pool) : undefined;
+        if (poolEl && typeof poolEl.customData?.mydrawZoneTitle === "string") poolEl = map.get(poolEl.customData.mydrawZoneTitle as string);
+        if (poolEl && laneOf(poolEl)) poolEl = map.get(laneOf(poolEl)!);
+        if (!poolEl || !isPool(poolEl)) throw new Error("pool must be the id of a swimlane pool (get_scene shows `pool` on it)");
+        const poolId = poolEl.id;
+        const asks = ["add", "remove", "move", "resize", "size", "orientation"].filter((k) => p[k] !== undefined);
+        if (asks.length !== 1) throw new Error("give exactly one of add, remove, move, resize, size, orientation (one change per call = one undo step)");
+        const laneId = (v: unknown, what: string) => {
+          if (typeof v !== "string") throw new Error(`${what} must be a lane id`);
+          const el = map.get(v);
+          const id = el && typeof el.customData?.mydrawZoneTitle === "string" ? (el.customData.mydrawZoneTitle as string) : v;
+          if (laneOf(map.get(id)) !== poolId) throw new Error(`"${v}" is not a lane of pool "${poolId}"`);
+          return id;
+        };
+        if (p.add !== undefined) {
+          const a = (p.add && typeof p.add === "object" ? p.add : {}) as Record<string, unknown>;
+          const label = typeof a.label === "string" ? a.label : undefined;
+          const r = a.before !== undefined ? laneOp(api, poolId, laneId(a.before, "add.before"), "addBefore", commit, label) : laneOp(api, poolId, a.after !== undefined ? laneId(a.after, "add.after") : null, "addAfter", commit, label);
+          return { pool: poolId, added: r.lane, lanes: poolLayout(api.getSceneElements(), liveMap(api).get(poolId)!).lanes };
+        }
+        if (p.remove !== undefined) {
+          const r = laneOp(api, poolId, laneId(p.remove, "remove"), "delete", commit);
+          return { pool: poolId, message: r.message, lanes: poolLayout(api.getSceneElements(), liveMap(api).get(poolId)!).lanes };
+        }
+        if (p.move !== undefined) {
+          const m = (p.move ?? {}) as Record<string, unknown>;
+          const id = laneId(m.lane, "move.lane");
+          if (typeof m.to !== "number") throw new Error("move.to must be the lane's new position (0 = first)");
+          applyPoolLayout(api, poolId, moveLane(poolLayout(api.getSceneElements(), poolEl), id, m.to), commit);
+          return { pool: poolId, lanes: poolLayout(api.getSceneElements(), liveMap(api).get(poolId)!).lanes };
+        }
+        if (p.resize !== undefined) {
+          const r = (p.resize ?? {}) as Record<string, unknown>;
+          if (typeof r.size !== "number") throw new Error("resize.size must be a number (px along the stacking direction)");
+          const layout = resizePool(api, poolId, { lane: laneId(r.lane, "resize.lane"), size: r.size }, commit);
+          return { pool: poolId, lanes: layout.lanes };
+        }
+        if (p.size !== undefined) {
+          if (typeof p.size !== "number") throw new Error("size must be a number (px across the lanes)");
+          const layout = resizePool(api, poolId, { cross: p.size }, commit);
+          return { pool: poolId, size: layout.cross, lanes: layout.lanes };
+        }
+        if (!isOrientation(p.orientation)) throw new Error('orientation must be "horizontal" or "vertical"');
+        const layout = resizePool(api, poolId, { orientation: p.orientation }, commit);
+        return { pool: poolId, orientation: layout.orientation, lanes: layout.lanes };
+      }
+
       // ---------- collapsible zones (item 23) ----------
       case "fold_zone": {
         const { api } = await target(p);
@@ -1980,6 +2052,9 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     const b = await buildDiagram(scene, api.getAppState(), spec, items, replace ? { diagramId: replace.id } : {});
     b.added = swapComponentNodes(api, b.added, spec);
     b.added = swapTableNodes(b.added, spec, font);
+    // Swimlanes (item 24): lanes stacked in the pool in the spec's order.
+    const specPools = (spec.zones ?? []).filter((z) => z.pool).map((z) => ({ id: z.id, orientation: z.pool!, lanes: (spec.zones ?? []).filter((l) => l.parent === z.id && l.kind === "lane").map((l) => l.id) }));
+    if (specPools.length) b.added = tileBuiltPools(b.added as El[], specPools);
     // Collapsible zones (item 23): zones built folded (innermost first, like a refold).
     const foldIds = (spec.zones ?? []).filter((z) => z.folded).map((z) => z.id);
     if (foldIds.length) {

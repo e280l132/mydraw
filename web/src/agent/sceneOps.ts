@@ -272,6 +272,14 @@ export function describe(el: El, map: ElMap): Loose {
     if (title) o.label = title.text;
     if (typeof el.customData?.mydrawZoneKind === "string") o.kind = el.customData.mydrawZoneKind;
     if (el.customData?.mydrawFolded) o.folded = true;
+    // Swimlanes (item 24): a pool lists its lanes in order; a lane names its pool.
+    const pool = el.customData?.mydrawPool as { orientation?: string } | undefined;
+    if (pool) {
+      const vertical = pool.orientation === "vertical";
+      const lanes = [...map.values()].filter((x) => !x.isDeleted && x.customData?.mydrawLaneOf === el.id).sort((a, b) => (vertical ? a.x - b.x : a.y - b.y));
+      o.pool = { orientation: vertical ? "vertical" : "horizontal", lanes: lanes.map((x) => x.id) };
+    }
+    if (typeof el.customData?.mydrawLaneOf === "string") o.laneOf = el.customData.mydrawLaneOf;
   }
   const zone = zoneOf(el);
   if (zone) o.zone = zone;

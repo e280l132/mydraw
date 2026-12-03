@@ -20,6 +20,8 @@ export const ZONE_KINDS = [
   "trust",
   "tier",
   "group",
+  "pool",
+  "lane",
 ] as const;
 export type ZoneKind = (typeof ZONE_KINDS)[number];
 
@@ -59,6 +61,8 @@ export const ZONE_KIND_STYLES: Record<ZoneKind, ZoneKindStyle> = {
   trust: { stroke: "#c92a2a", fill: "transparent", style: "dashed", about: "a trust / security boundary" },
   tier: { stroke: "#868e96", fill: "#f8f9fa", style: "solid", about: "an application tier (web, app, data)" },
   group: { stroke: "#868e96", fill: "transparent", style: "dashed", about: "a plain logical grouping" },
+  pool: { stroke: "#495057", fill: "#ffffff", style: "solid", about: "a swimlane pool (create_swimlanes)" },
+  lane: { stroke: "#868e96", fill: "#f8f9fa", style: "solid", about: "one lane of a swimlane pool" },
 };
 
 /** Rules in order: the first match wins (a "public subnet" is a subnet before it is anything else). */

@@ -22,7 +22,7 @@ Detailed notes per area live in `docs/notes/`. Read the matching file before cha
 | `docs/notes/components.md` | Components (linked instances): model, sync + overrides, Edit component mode, This drawing tab, MCP |
 | `docs/notes/master.md` | Master page: title block on every frame (a component flagged master), anchor, fields, sync on frame changes, exports, dialog, MCP set_master |
 | `docs/notes/layers.md` | Layers and tags: model, pipeline stage (hidden / locked), active layer, Layers panel, tag chips + filter, exports `layers` / CLI `--layers`, draw.io layers, MCP list_layers / set_layer |
-| `docs/notes/zones.md` | Zones by hand: Zone tool (toolbar, draw by drag), membership sync when shapes move in / out, zone commands (kind, fit, select contents, rename, remove, around selection), collapsible zones (fold / unfold, chevron, fold_zone) |
+| `docs/notes/zones.md` | Zones by hand: Zone tool (toolbar, draw by drag), membership sync when shapes move in / out, zone commands (kind, fit, select contents, rename, remove, around selection), collapsible zones (fold / unfold, chevron, fold_zone), swimlanes (pools / lanes, create_swimlanes, draw.io pools) |
 | `docs/notes/tables.md` | Table element: model, cells as elements, syncTables, cell keys / border drag / paste, context menu, MCP add_table / update_table, exports, draw.io |
 | `docs/notes/flows.md` | Flows / story playback: model, playback stage, Flows panel, presentation + HTML step player, MCP |
 | `docs/notes/export.md` | Export formats, auto-export, PDF/PPTX/draw.io writer + reader, headless CLI |

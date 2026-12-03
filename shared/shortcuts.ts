@@ -34,6 +34,7 @@ export const SHORTCUTS = {
   copyLook: "⌥⌘C",
   pin: "⇧⌥⌘P",
   trace: "⇧⌥⌘T",
+  swimlanes: "⇧⌥⌘W",
   align: "⇧⌘←/→/↑/↓",
   quickAdd: "⌥⌘←/→/↑/↓",
   quickAddCopy: "⇧⌥⌘←/→/↑/↓",

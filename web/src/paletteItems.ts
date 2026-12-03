@@ -135,6 +135,16 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Diagram", "Select zone contents", { type: "zoneOp", op: "selectContents" }, { keywords: "zone members inside select" });
   cmd("Diagram", "Fold / unfold zone", { type: "zoneOp", op: "fold" }, { keywords: "zone collapse expand fold unfold hide contents chevron" });
   cmd("Diagram", "Unfold all zones", { type: "unfoldZones" }, { keywords: "zone expand open all collapsed folded" });
+  for (const n of [2, 3, 4, 5, 6]) {
+    cmd("Diagram", `Insert swimlanes: ${n} rows`, { type: "insertSwimlanes", orientation: "horizontal", lanes: n }, { ...(n === 3 ? { hint: sc("swimlanes") } : {}), keywords: "swimlane swimlanes pool lanes lane rows process cross-functional flowchart bpmn" });
+    cmd("Diagram", `Insert swimlanes: ${n} columns`, { type: "insertSwimlanes", orientation: "vertical", lanes: n }, { keywords: "swimlane swimlanes pool lanes lane columns vertical process cross-functional flowchart bpmn" });
+  }
+  cmd("Diagram", "Lane: add before", { type: "laneOp", op: "addBefore" }, { keywords: "swimlane lane add insert above left" });
+  cmd("Diagram", "Lane: add after", { type: "laneOp", op: "addAfter" }, { keywords: "swimlane lane add insert below right" });
+  cmd("Diagram", "Lane: move back", { type: "laneOp", op: "moveBack" }, { keywords: "swimlane lane move up left reorder" });
+  cmd("Diagram", "Lane: move forward", { type: "laneOp", op: "moveForward" }, { keywords: "swimlane lane move down right reorder" });
+  cmd("Diagram", "Lane: rename", { type: "laneOp", op: "rename" }, { keywords: "swimlane lane rename title" });
+  cmd("Diagram", "Lane: delete (and its contents)", { type: "laneOp", op: "delete" }, { keywords: "swimlane lane delete remove" });
   cmd("Diagram", "Remove zone (keep contents)", { type: "zoneOp", op: "remove" }, { keywords: "zone delete ungroup unwrap" });
   cmd("Diagram", "Insert table (3 × 3)", { type: "insertTable" }, { keywords: "table grid rows columns cells spreadsheet ip plan port map vlan list revision matrix entity" });
   cmd("Diagram", "Table: insert row above", { type: "tableOp", op: "rowAbove" }, { keywords: "table row add insert above" });

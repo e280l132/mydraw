@@ -606,8 +606,13 @@ export async function buildDiagram(
   // Zones, outermost first so inner ones draw on top.
   const depths = zoneDepths(spec.zones ?? []);
   const colors = zoneColors(spec.zones ?? []);
+  // Lanes of a pool (item 24): zebra fills in the spec's order.
+  const poolIds = new Set((spec.zones ?? []).filter((z) => z.pool).map((z) => z.id));
+  const laneIndex = new Map<string, number>();
+  for (const pid of poolIds) (spec.zones ?? []).filter((z) => z.parent === pid && z.kind === "lane").forEach((z, i) => laneIndex.set(z.id, i));
   for (const z of [...(spec.zones ?? [])].sort((a, b) => depths.get(a.id)! - depths.get(b.id)!)) {
-    const c = colors.get(z.id)!;
+    const c0 = colors.get(z.id)!;
+    const c = laneIndex.has(z.id) && !z.fill && !z.color ? { ...c0, fill: laneIndex.get(z.id)! % 2 ? "#ffffff" : "#f8f9fa" } : c0;
     const els = makeZone({
       id: z.id,
       label: z.label,
@@ -621,7 +626,17 @@ export async function buildDiagram(
       fontSize: look.zoneTitle.size,
       locked: z.locked,
       parent: z.parent,
-      ...(c.kind || z.grid ? { customData: { ...(c.kind ? { mydrawZoneKind: c.kind } : {}), ...(z.grid ? { mydrawGrid: z.grid } : {}) } } : {}),
+      ...(c.kind || z.grid || z.pool || laneIndex.has(z.id)
+        ? {
+            customData: {
+              ...(c.kind ? { mydrawZoneKind: c.kind } : {}),
+              ...(z.grid ? { mydrawGrid: z.grid } : {}),
+              // Swimlanes (item 24): the pool carries its orientation, each lane its pool.
+              ...(z.pool ? { mydrawPool: { orientation: z.pool } } : {}),
+              ...(laneIndex.has(z.id) ? { mydrawLaneOf: z.parent } : {}),
+            },
+          }
+        : {}),
     });
     added.push(...els);
     byId.set(z.id, els[0]);

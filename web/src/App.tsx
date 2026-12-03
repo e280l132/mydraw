@@ -1,5 +1,6 @@
 import { CTX_MARK, ctxItem, ctxSeparator, ctxSubmenu, tidySeparators } from "./ctxMenu";
 import { forgetFolds, foldZone, isOverChevron, syncFolds, unfoldEverything, zoneFoldDown } from "./zoneFoldOps";
+import { createSwimlanes, forgetSwimlanes, laneOp, selectedLane, syncSwimlanes } from "./swimlaneOps";
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -119,7 +120,7 @@ import { PropertiesSection } from "./PropertiesSection";
 import { ToolbarExtras } from "./ToolbarExtras";
 import { ZoneSection } from "./ZoneSection";
 import { armZoneTool, editZoneTitle, zoneDrawDown } from "./zoneDraw";
-import { fitZone, kindTitle, removeZone, selectedZone, selectZoneContents, setZoneKind, syncZoneMembership, zoneAroundSelection } from "./zoneOps";
+import { commitZone, fitZone, kindTitle, removeZone, selectedZone, selectZoneContents, setZoneKind, syncZoneMembership, zoneAroundSelection } from "./zoneOps";
 import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
 import { isZoneKind } from "../../shared/zoneKinds";
 import { followZones, type Positions } from "./zoneFollow";
@@ -696,6 +697,8 @@ export function App() {
       // Zones by hand: shapes dropped into / dragged out of a zone join / leave it.
       if (zoneApi) syncZoneMembership(zoneApi, elements as never, appState);
       if (zoneApi) syncFolds(zoneApi, elements);
+      // Swimlanes (item 24): pools stay tiled after a lane is resized, dragged, folded or deleted.
+      if (zoneApi) syncSwimlanes(zoneApi, elements, appState);
       if (zoneApi) {
         let tr = shadowTrackers.current.get(id);
         if (!tr) shadowTrackers.current.set(id, (tr = newTracker()));
@@ -1313,8 +1316,28 @@ export function App() {
         const zSel = selectedZone(api);
         const zoneCmd = (cmd: MenuCommand) => () => void onCommandRef.current(cmd);
         const kindRows = (cls: string, run: (kind: string) => () => void) => HAND_ZONE_KINDS.map((k) => make(`${cls}-${k.kind}`, k.label, "", run(k.kind)));
+        // Swimlanes (item 24): on a lane (or a pool), the lane commands.
+        const lSel = selectedLane(api);
+        const vert = lSel ? (lSel.pool.customData?.mydrawPool as { orientation?: string } | undefined)?.orientation === "vertical" : false;
+        const laneSub =
+          lSel && zSel
+            ? ctxSubmenu(menu, "md-ctx-lanesub", "Lane", [
+                ...(lSel.lane
+                  ? [
+                      make("md-ctx-lane-before", vert ? "Add lane left" : "Add lane above", "", zoneCmd({ type: "laneOp", op: "addBefore" })),
+                      make("md-ctx-lane-after", vert ? "Add lane right" : "Add lane below", "", zoneCmd({ type: "laneOp", op: "addAfter" })),
+                      make("md-ctx-lane-back", vert ? "Move left" : "Move up", "", zoneCmd({ type: "laneOp", op: "moveBack" })),
+                      make("md-ctx-lane-forward", vert ? "Move right" : "Move down", "", zoneCmd({ type: "laneOp", op: "moveForward" })),
+                      make("md-ctx-lane-rename", "Rename", "", zoneCmd({ type: "laneOp", op: "rename" })),
+                      "sep" as const,
+                      make("md-ctx-lane-delete", "Delete lane (and its contents)", "", zoneCmd({ type: "laneOp", op: "delete" })),
+                    ]
+                  : [make("md-ctx-lane-after", "Add lane", "", zoneCmd({ type: "laneOp", op: "addAfter" }))]),
+              ])
+            : null;
         const zoneSubs = zSel
           ? [
+              laneSub,
               ctxSubmenu(menu, "md-ctx-zonesub", "Zone", [
                 make("md-ctx-zone-rename", "Rename", "", zoneCmd({ type: "zoneOp", op: "rename" })),
                 make("md-ctx-zone-fit", "Fit to contents", "", zoneCmd({ type: "zoneOp", op: "fit" })),
@@ -1579,6 +1602,7 @@ export function App() {
       const closing = apis.current.get(id);
       if (closing) forgetLayers(closing);
       if (closing) forgetFolds(closing);
+      if (closing) forgetSwimlanes(closing);
       forgetTab(id);
       dropEdit(id);
       apis.current.delete(id);
@@ -1897,6 +1921,31 @@ export function App() {
           } else if (cmd.op === "fold") {
             const folded = foldZone(api, z.id);
             showToast(folded ? "Zone folded: its contents are hidden (click ▸ or Fold / unfold again to open it)" : "Zone unfolded");
+          }
+          return;
+        }
+        case "insertSwimlanes": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const r = createSwimlanes(api, { orientation: cmd.orientation ?? "horizontal", lanes: cmd.lanes ?? 3 }, commitZone);
+          showToast(`Swimlanes: ${r.lanes.length} ${r.orientation === "vertical" ? "columns" : "lanes"}. Click a lane's title to resize it; right-click it for Lane (add, move, delete)`);
+          return;
+        }
+        case "laneOp": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const sel = selectedLane(api);
+          if (!sel) return showToast("Select a lane first (click its title)", true);
+          if (cmd.op === "rename") {
+            if (!sel.lane) return showToast("Select a lane first (click its title)", true);
+            editZoneTitle(api, sel.lane.id);
+            return;
+          }
+          try {
+            const r = laneOp(api, sel.pool.id, sel.lane?.id ?? null, cmd.op, commitZone);
+            showToast(r.message);
+          } catch (e) {
+            showToast(e instanceof Error ? e.message : String(e), true);
           }
           return;
         }
@@ -2322,6 +2371,15 @@ export function App() {
         e.preventDefault();
         e.stopPropagation();
         void onCommand({ type: "trace" });
+        return;
+      }
+      if (e.altKey && e.shiftKey && e.code === "KeyW") {
+        // ⇧⌥⌘W: insert swimlanes (3 lanes).
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "insertSwimlanes" });
         return;
       }
       if (e.altKey && e.shiftKey && e.code === "KeyL") {

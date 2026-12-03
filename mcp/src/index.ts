@@ -227,6 +227,7 @@ const server = new McpServer(
       "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
       "Title block / page numbers on every page: set_master {template: \"engineering\" | \"simple\" | \"network\", anchor: {corner, dx, dy}, fields: {title, author}} (or ids of elements you drew, with {page} / {pages} / {date} / {title} / {file} / {version} / {author} in their text) puts one locked copy on every frame; export {master: false} leaves it out; get_scene shows `master` and `masterOf` (the frame) on the copies.",
       "Layers: set_layer {layer: \"Physical\"} creates one; put things in it with layer on add_elements / update_elements / build_diagram nodes and zones; set_layer {layer, visible: false} hides it (left out of exports unless export layers: \"all\"); tags on elements + set_layer {tagFilter} show a subset. get_scene shows layer and tags per element.",
+      "Swimlanes (process / cross-functional flows: who does what): create_swimlanes {lanes: [\"Customer\", \"Sales\", \"Warehouse\"], orientation: \"horizontal\" (rows) | \"vertical\" (columns), title} makes a pool of lanes (zones of kind lane inside a zone of kind pool); put shapes in a lane with add_elements zone: <lane id> (or by position), or build the whole thing with build_diagram lanes {title, orientation, lanes: [{id, label}]} + node lane. update_swimlanes {pool, add | remove | move | resize | size | orientation} changes lanes (later lanes shift, contents move with their lane). get_scene shows `pool` {orientation, lanes} and `laneOf`.",
       "Big diagrams: fold_zone {id, folded: true} collapses a zone to its title bar (contents hidden, arrows end on the zone); build_diagram zones take folded: true; get_scene marks folded zones and hidden members.",
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
@@ -469,6 +470,7 @@ tool(
     'Text: {type:"text", x, y, text, fontSize, fontFamily (a name from list_fonts, e.g. "Inter Bold" or "Caveat"), textAlign, textOutline:{color, width?} (outline around the letters)}; labels take fontFamily too. Any shape, text, line, arrow, freedraw or image takes shadow: true | "soft"|"drop"|"lifted"|"hard"|"glow"|"long"|"inner"|"elevated"|"neon"|"extrude"|"float" | {preset?, kind: drop|inner|layered|extrude|contact, color, opacity, blur, distance, angle, amount}. Rectangles, diamonds and ellipses take gradient: "sky"|"sunset"|"mint"|"grape"|"slate"|"peach"|"glow"|"spot" (preset) or {from, to (names or hex), kind: "linear"|"radial", angle (degrees, 90 = top to bottom)}. Rectangles, diamonds, ellipses and closed lines with a pattern fill (hachure, cross-hatch, ...) take fillPattern: {weight (line width 0.25-8 px), gap (spacing 2-48 px)}; otherwise the hatch follows strokeWidth (weight = strokeWidth/2, gap = strokeWidth*4). Frames: {type:"frame", x, y, width, height, name, children:[ids]}.',
     'Arrows/lines: {type:"arrow"|"line", from:id, to:id, label, startLabel, endLabel, routing:"straight"|"elbow"|"curved"} draws a bound connector edge to edge (ids may be earlier in the same call or already in the drawing); or give x, y, points:[[0,0],[dx,dy],...] for a free line. startLabel / endLabel = small labels beside the arrow\'s ends ("eth0", "port 12", "1..*"), free texts that follow the arrow and go with it. jump: "arc" | "gap" | {style, size} = hop over / break at crossings with arrows below it. flow: true | speed | style | {style, speed} on an arrow animates it.',
     "pinned: true on a shape, text, image or zone keeps it in place for auto_layout, tidy, align, distribute and snap.",
+    "zone: <zone or swimlane lane id> on a shape or text puts it in that zone (it moves with it; a lane grows to hold it).",
     "layer: a layer name or id (list_layers; a new name creates the layer) puts the element in that layer; tags: [\"prod\", \"phase-2\"] adds free-form tags (the Layers panel filters by them). Default layer: the active one.",
     "badges (data badges drawn on a shape or icon node from its properties, moving and exporting with it: a list of {kind dot|text|progress|icon, key (property shown) or value, position top-right|top-left|bottom-right|bottom-left|top|bottom, colorMap {value: color} for dots/pills (default: up/ok/running green, warn/degraded orange, down/error/stopped red), color, icon (glyph like \"⚠\"), stencil (an icon badge drawn from a stencil: id or \"Collection:query\", e.g. \"Dashboard Icons:grafana\"; the glyph shows until it loads)}; \"status\" = a status dot from the status property; null removes).",
     'Dimension lines: {type:"dimension", start:[x,y], end:[x,y]} = an arrow with bar ends labelled with its length in the drawing\'s units (set_scale); the label follows when it is moved.',
@@ -850,6 +852,7 @@ const node = z
       .describe("Shape nodes with a pattern fill: hatch line width (weight 0.25-8 px) and spacing (gap 2-48 px), apart from the border width"),
     strokeStyle: lineStyle.optional().describe("Shape nodes: border style (default solid)"),
     zone: z.string().optional().describe("Id of the zone the node sits in"),
+    lane: z.string().optional().describe("Id of the swimlane (build_diagram lanes) the node sits in; same as zone"),
     cell: z.string().optional().describe('Place in the grid instead of zone: "rowId/columnId" (e.g. "web/az-a"); "rowId/*" across a whole row or "*/columnId" across a whole column (a load balancer spanning the AZs: drawn between the two middle AZs)'),
     color: z.string().optional().describe("Stroke/text color (hex)"),
     fill: z.string().optional().describe("Fill color (hex), default white"),
@@ -880,8 +883,9 @@ const zone = z.object({
   layer: z.string().optional().describe("Layer name or id (a new name creates the layer)"),
   tags: z.array(z.string()).optional(),
   folded: z.boolean().optional().describe("Build the zone folded to its title bar (contents hidden, arrows to them end on the zone); fold_zone opens it"),
+  pool: z.enum(["horizontal", "vertical"]).optional().describe("Make this zone a swimlane pool; its child zones of kind lane are stacked as rows (horizontal) or columns. build_diagram `lanes` is the short way"),
   kind: z
-    .enum(["cloud", "region", "az", "vpc", "subnet-public", "subnet-private", "security-group", "autoscaling", "cluster", "namespace", "network", "dmz", "onprem", "trust", "tier", "group"])
+    .enum(["cloud", "region", "az", "vpc", "subnet-public", "subnet-private", "security-group", "autoscaling", "cluster", "namespace", "network", "dmz", "onprem", "trust", "tier", "group", "pool", "lane"])
     .optional()
     .describe(
       "What the zone is; sets its colour and dash the way architecture diagrams do (AWS: cloud dark outline, region/az dashed outlines, vpc violet, subnet-public green, subnet-private teal; cluster/namespace blue; network/onprem slate; trust red dashed; group plain dashed). Guessed from the label when absent; zones with no kind are neutral grey. Prefer kinds over colours.",
@@ -968,6 +972,16 @@ tool(
     nodes: z.array(node),
     edges: z.array(edge).optional(),
     zones: z.array(zone).optional(),
+    lanes: z
+      .object({
+        id: z.string().optional().describe('Pool id (default "pool")'),
+        title: z.string().optional().describe("Pool title, e.g. \"Order process\""),
+        orientation: z.enum(["horizontal", "vertical"]).optional().describe("horizontal (default) = lanes are rows and the flow runs left to right (use direction right); vertical = columns, flow top to bottom (direction down)"),
+        parent: z.string().optional().describe("Zone the pool sits in"),
+        lanes: z.array(z.union([z.string(), z.object({ id: z.string(), label: z.string().optional() })])).describe("Lanes in order (top to bottom / left to right): who or what does the steps (Customer, Sales, Warehouse)"),
+      })
+      .optional()
+      .describe("Swimlanes: one pool split into lanes; nodes join a lane with `lane`. Lanes are stacked in this order and each keeps the nodes' positions along the flow, so a process reads across the lanes"),
     grid: z
       .object({
         id: z.string().optional().describe('Default "grid"; zone ids become "<id>.<column>" and "<id>.<row>.<column>"'),
@@ -1199,6 +1213,38 @@ tool(
   "Remove the master page: every frame loses its title block (one undo step). The component stays in the drawing as a plain component.",
   { drawing },
   call("remove_master"),
+);
+// swimlanes (item 24)
+tool(
+  "create_swimlanes",
+  "Insert a swimlane pool: a titled zone (kind pool) split into lanes (zones of kind lane), stacked as rows (orientation horizontal, default) or columns (vertical). Shapes put in a lane (zone: <lane id>, or dropped there by hand) belong to it and move with it; lanes grow to hold what is in them. One undo step. Returns the pool id and each lane's id and box. Default place: the middle of the view; default sizes 760 x 160 per row, 240 x 480 per column.",
+  {
+    drawing,
+    lanes: z.union([z.number(), z.array(z.string())]).optional().describe("Lane names in order, or a count (default 3)"),
+    orientation: z.enum(["horizontal", "vertical"]).optional(),
+    title: z.string().optional().describe('Pool title (default "Pool"; "" for none)'),
+    id: z.string().optional().describe("Pool id; lanes get <id>.lane1, <id>.lane2, ..."),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    laneSize: z.number().optional().describe("Each lane's size along the stacking direction (row height / column width)"),
+    size: z.number().optional().describe("Size across the lanes (row width / column height)"),
+  },
+  call("create_swimlanes"),
+);
+tool(
+  "update_swimlanes",
+  "Change a swimlane pool, one change per call (one undo step): add {label?, before? | after?: lane id} (default after the last lane), remove (lane id; its contents and their arrows go with it), move {lane, to: position 0..n-1}, resize {lane, size} (later lanes shift), size (px across all lanes), orientation (rows <-> columns). Lanes keep their contents in place relative to the lane. Rename a lane with update_elements {id: <lane>, label}; fold one with fold_zone.",
+  {
+    drawing,
+    pool: z.string().describe("The pool's id (or its title or one of its lanes)"),
+    add: z.object({ label: z.string().optional(), before: z.string().optional(), after: z.string().optional() }).optional(),
+    remove: z.string().optional(),
+    move: z.object({ lane: z.string(), to: z.number() }).optional(),
+    resize: z.object({ lane: z.string(), size: z.number() }).optional(),
+    size: z.number().optional(),
+    orientation: z.enum(["horizontal", "vertical"]).optional(),
+  },
+  call("update_swimlanes"),
 );
 // collapsible zones (item 23)
 tool(

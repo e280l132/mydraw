@@ -222,6 +222,10 @@ export type MenuCommand =
   | { type: "zoneOp"; op: ZoneOpId; kind?: string }
   /** Collapsible zones (item 23): unfold every folded zone. */
   | { type: "unfoldZones" }
+  /** Swimlanes (item 24): insert a pool with lanes (rows = horizontal, columns = vertical). */
+  | { type: "insertSwimlanes"; orientation?: "horizontal" | "vertical"; lanes?: number }
+  /** Swimlanes: on the selected lane (or the last lane of the selected pool). */
+  | { type: "laneOp"; op: "addBefore" | "addAfter" | "delete" | "moveBack" | "moveForward" | "rename" }
   /** Tables: a row / column op on the selected cell (or the whole selected table). */
   | { type: "tableOp"; op: TableOpId }
   /** Tables: copy the selected table as CSV or Markdown. */

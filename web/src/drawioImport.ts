@@ -115,7 +115,12 @@ async function buildPage(page: ImportPage, st: AppState, ids: (id: string) => st
         roughness: z.sketch ? 1 : 0,
         fontFamily: font,
         parent: zoneOf(z) ? ids(zoneOf(z)!) : null,
-        customData: { ...z.data },
+        // Swimlanes (item 24): pools and lanes come back as pools and lanes (the pool is tiled again on load).
+        customData: {
+          ...z.data,
+          ...(z.pool ? { mydrawZoneKind: "pool", mydrawPool: { orientation: z.pool } } : {}),
+          ...(z.lane && zoneOf(z) ? { mydrawZoneKind: "lane", mydrawLaneOf: ids(zoneOf(z)!) } : {}),
+        },
       }),
     );
   }
