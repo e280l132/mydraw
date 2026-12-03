@@ -16,6 +16,8 @@ interface Props {
   onToast(msg: string, warn?: boolean): void;
   /** Present the flow as full-screen slides (one per step). */
   onPresent(flowId: string): void;
+  /** Draw the flow as a sequence diagram (item 30). */
+  onSequence(flowId: string): void;
 }
 
 const POS_KEY = "mydraw.flowsPanelPos";
@@ -73,7 +75,7 @@ function savedPos(): { left: number; top: number } | null {
   return null;
 }
 
-export function FlowsPanel({ tabId, getApi, onClose, onToast, onPresent }: Props) {
+export function FlowsPanel({ tabId, getApi, onClose, onToast, onPresent, onSequence }: Props) {
   const [flows, setList] = useState<Flow[]>(() => {
     const api = getApi();
     return api ? getFlows(api) : [];
@@ -205,6 +207,9 @@ export function FlowsPanel({ tabId, getApi, onClose, onToast, onPresent }: Props
             </button>
             <button type="button" className="md-brush-chip md-flows-present" disabled={!flow.steps.length} title="Present: full-screen slides, one per step (detailed flows after their step)" onClick={() => onPresent(flow.id)}>
               Present
+            </button>
+            <button type="button" className="md-brush-chip md-flows-sequence" disabled={!flow.steps.length} title="Sequence diagram: a lifeline per node, a message per step, in a frame beside the drawing (redrawn when the flow changes)" onClick={() => onSequence(flow.id)}>
+              Sequence
             </button>
             <button
               type="button"

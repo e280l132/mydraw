@@ -1,5 +1,6 @@
 import { CTX_MARK, ctxItem, ctxSeparator, ctxSubmenu, tidySeparators } from "./ctxMenu";
 import { forgetFolds, foldZone, isOverChevron, syncFolds, unfoldEverything, zoneFoldDown } from "./zoneFoldOps";
+import { refreshSequences, showSequence } from "./sequenceOps";
 import { createSwimlanes, forgetSwimlanes, laneOp, selectedLane, syncSwimlanes } from "./swimlaneOps";
 import {
   CaptureUpdateAction,
@@ -2068,6 +2069,28 @@ export function App() {
           playFlow(activeRef.current, api, pick.id);
           return;
         }
+        case "sequenceFromFlow": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const flows = getFlows(api).filter((f) => f.steps.length);
+          const pick = flows.find((f) => f.id === (cmd.flowId ?? localStorage.getItem("mydraw.flowsPanelFlow"))) ?? flows[0];
+          if (!pick) {
+            showToast("This drawing has no flows yet: make one in the Flows panel", true);
+            setFlowsPanel(true);
+            return;
+          }
+          try {
+            const r = showSequence(api, pick.id, commitZone, { force: true });
+            if (r) {
+              const frame = api.getSceneElements().filter((e) => e.id === r.frame);
+              api.scrollToContent(frame, { fitToViewport: true, viewportZoomFactor: 0.85, animate: true });
+              showToast(`Sequence diagram of “${pick.name}”: ${r.participants.length} lifelines, ${r.messages.length} messages. It is drawn again when the flow changes`);
+            }
+          } catch (e) {
+            showToast(e instanceof Error ? e.message : String(e), true);
+          }
+          return;
+        }
         case "saveTraceAsFlow": {
           const t = getTrace();
           const api = apis.current.get(activeRef.current);
@@ -2557,6 +2580,8 @@ export function App() {
       if (!d?.api) return;
       refreshFlow(d.api);
       if (!d.edited) return;
+      // Sequence frames (item 30) follow their flow.
+      refreshSequences(d.api, commitZone);
       for (const [id, a] of apis.current) {
         if (a !== d.api) continue;
         // Not part of the scene hash: a baseline that never matches keeps the tab unsaved until saved.
@@ -3042,7 +3067,7 @@ export function App() {
       {activeId && <TraceHud key={`trace-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} onCommand={(c) => void onCommandRef.current(c)} />}
       {activeId && <ComponentEditBar key={`compedit-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
       {activeId && <FlowPlayer key={`flowplay-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
-      {activeId && flowsOpen && <FlowsPanel key={`flows-${activeId}`} tabId={activeId} getApi={getActiveApi} onClose={() => setFlowsPanel(false)} onToast={showToast} onPresent={(id) => { endFlow(); setPresentFlow(id); setPresenting(true); }} />}
+      {activeId && flowsOpen && <FlowsPanel key={`flows-${activeId}`} tabId={activeId} getApi={getActiveApi} onClose={() => setFlowsPanel(false)} onToast={showToast} onPresent={(id) => { endFlow(); setPresentFlow(id); setPresenting(true); }} onSequence={(id) => void onCommandRef.current({ type: "sequenceFromFlow", flowId: id })} />}
       {activeId && <AgentActivity key={`agent-${activeId}`} tabId={activeId} getApi={getActiveApi} show={settings?.askClaude.showActivity ?? true} follow={settings?.askClaude.follow ?? false} hold={HIGHLIGHT_MS[settings?.askClaude.highlight ?? "normal"]} />}
       {activeId && settings?.rulers && <Rulers key={`rulers-${activeId}`} getApi={getActiveApi} onToast={showToast} />}
       {activeId && minimapOpen && <Minimap key={`map-${activeId}`} getApi={getActiveApi} onClose={toggleMinimap} />}

@@ -5785,6 +5785,40 @@ assert.ok(fs.readFileSync(slDrawio, "utf8").includes("childLayout=stackLayout"),
 await call("open_drawing", { path: slDrawio });
 await waitFor(async () => (await call("get_scene")).elements.some((e) => e.pool?.lanes?.length === 3), "the .drawio opens with the pool and its lanes");
 
+step("Sequence view (item 30): sequence_from_flow on a 3-step flow -> a frame beside the drawing with 3 lifelines and 3 message arrows (one a reply), get_scene sequenceOf, one undo step; editing the flow redraws the frame in place");
+await call("new_drawing", { title: "Sequence" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "sq_web", x: 0, y: 400, width: 120, height: 60, label: "Web" },
+    { type: "rectangle", id: "sq_api", x: 300, y: 400, width: 120, height: 60, label: "API" },
+    { type: "rectangle", id: "sq_db", x: 600, y: 400, width: 120, height: 60, label: "DB" },
+  ],
+});
+await call("add_elements", { elements: [{ type: "arrow", id: "sq_a1", from: "sq_web", to: "sq_api", label: "GET" }, { type: "arrow", id: "sq_a2", from: "sq_api", to: "sq_db" }, { type: "arrow", id: "sq_a3", from: "sq_db", to: "sq_api" }] });
+await call("set_flow", { name: "Order", steps: [{ caption: "Request", ids: ["sq_a1"] }, { caption: "Query", ids: ["sq_a2"] }, { caption: "Rows", ids: ["sq_a3"] }] });
+const sq = await call("sequence_from_flow", { flow: "Order" });
+assert.deepEqual(sq.participants.map((p) => p.id), ["sq_web", "sq_api", "sq_db"], "a lifeline per node in order of appearance");
+assert.deepEqual(sq.messages.map((m) => [m.from, m.to]), [["sq_web", "sq_api"], ["sq_api", "sq_db"], ["sq_db", "sq_api"]], "a message per step, direction from its arrow");
+assert.equal(sq.messages[2].reply, true, "the message straight back is a reply");
+const sqKids = (frame) => t((x, f) => x.api().getSceneElements().filter((e) => e.frameId === f && e.customData?.mydrawSequenceOf).map((e) => ({ type: e.type, dashed: e.strokeStyle === "dashed", text: e.text })), frame);
+const sqK = await sqKids(sq.frame);
+assert.equal(sqK.filter((e) => e.type === "line").length, 3, "3 lifelines in the frame");
+assert.equal(sqK.filter((e) => e.type === "arrow").length, 3, "3 message arrows");
+assert.ok(sqK.some((e) => e.text === "Request"), "captions label the messages");
+const sqFrame = (await call("get_scene")).elements.find((e) => e.id === sq.frame);
+assert.equal(sqFrame.sequenceOf, sq.flow, "get_scene shows the frame's flow");
+assert.ok(sqFrame.x > 720, "the frame is beside the drawing");
+await call("undo");
+await waitFor(async () => (await sqKids(sq.frame)).length === 0, "one undo removes the sequence");
+await call("redo");
+await waitFor(async () => (await sqKids(sq.frame)).length > 0, "redo brings it back");
+// Edit the flow: the frame is drawn again in place with the new message.
+await call("set_flow", { name: "Order", steps: [{ caption: "Request", ids: ["sq_a1"] }, { caption: "Query", ids: ["sq_a2"] }, { caption: "Rows", ids: ["sq_a3"] }, { caption: "Reply", ids: ["sq_api", "sq_web"] }] });
+await waitFor(async () => (await sqKids(sq.frame)).filter((e) => e.type === "arrow").length === 4, "editing the flow redraws the sequence");
+const sqFrame2 = (await call("get_scene")).elements.find((e) => e.id === sq.frame);
+assert.ok(Math.abs(sqFrame2.x - sqFrame.x) < 0.5 && Math.abs(sqFrame2.y - sqFrame.y) < 0.5, "the frame keeps its place");
+assert.equal((await call("get_scene")).elements.filter((e) => e.sequenceOf).length, 1, "still one sequence frame");
+
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");

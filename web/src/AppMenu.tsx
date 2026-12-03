@@ -343,6 +343,7 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <GroupLabel>Flows</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "toggleFlows" })}>Flows…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "playFlow" })}>Play flow</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "sequenceFromFlow" })}>Show flow as sequence diagram</MainMenu.Item>
         <GroupLabel>Components</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "createComponent" })}>Create component from selection…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "editComponent" })}>Edit component</MainMenu.Item>

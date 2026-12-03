@@ -227,6 +227,7 @@ const server = new McpServer(
       "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
       "Title block / page numbers on every page: set_master {template: \"engineering\" | \"simple\" | \"network\", anchor: {corner, dx, dy}, fields: {title, author}} (or ids of elements you drew, with {page} / {pages} / {date} / {title} / {file} / {version} / {author} in their text) puts one locked copy on every frame; export {master: false} leaves it out; get_scene shows `master` and `masterOf` (the frame) on the copies.",
       "Layers: set_layer {layer: \"Physical\"} creates one; put things in it with layer on add_elements / update_elements / build_diagram nodes and zones; set_layer {layer, visible: false} hides it (left out of exports unless export layers: \"all\"); tags on elements + set_layer {tagFilter} show a subset. get_scene shows layer and tags per element.",
+      "Sequence diagrams: sequence_from_flow {flow} draws a flow (set_flow) as a sequence diagram in a frame beside the drawing: a lifeline per node, one message per step (direction from the step's arrow, caption as label), sub-flows as boxes; it is redrawn when the flow changes. Give each step one arrow (or its two nodes) for a clean message.",
       "Swimlanes (process / cross-functional flows: who does what): create_swimlanes {lanes: [\"Customer\", \"Sales\", \"Warehouse\"], orientation: \"horizontal\" (rows) | \"vertical\" (columns), title} makes a pool of lanes (zones of kind lane inside a zone of kind pool); put shapes in a lane with add_elements zone: <lane id> (or by position), or build the whole thing with build_diagram lanes {title, orientation, lanes: [{id, label}]} + node lane. update_swimlanes {pool, add | remove | move | resize | size | orientation} changes lanes (later lanes shift, contents move with their lane). get_scene shows `pool` {orientation, lanes} and `laneOf`.",
       "Big diagrams: fold_zone {id, folded: true} collapses a zone to its title bar (contents hidden, arrows end on the zone); build_diagram zones take folded: true; get_scene marks folded zones and hidden members.",
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
@@ -1213,6 +1214,18 @@ tool(
   "Remove the master page: every frame loses its title block (one undo step). The component stays in the drawing as a plain component.",
   { drawing },
   call("remove_master"),
+);
+// sequence view (item 30)
+tool(
+  "sequence_from_flow",
+  "Draw a flow as a sequence diagram in a frame beside the drawing (one undo step): a lifeline per participant node in order of first appearance (with its icon or colours), one message per step between its two nodes (the step's arrow gives the direction; one node = a message to it from the last participant; no node = a note), the caption as the message label, a message straight back marked as a reply, sub-flows as nested boxes. Drawn again in place when called again or when the flow changes. Returns the frame id, participants and messages.",
+  {
+    drawing,
+    flow: z.string().describe("Flow name or id (list_flows)"),
+    x: z.number().optional().describe("Frame top-left (default right of the drawing; an existing frame keeps its place)"),
+    y: z.number().optional(),
+  },
+  call("sequence_from_flow"),
 );
 // swimlanes (item 24)
 tool(

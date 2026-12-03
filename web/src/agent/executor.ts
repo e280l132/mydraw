@@ -5,6 +5,7 @@
 import { addLayer, deleteLayer, layersSummary, layerView, moveToLayer, patchLayer, reorderLayer, resolveLayer, resolveLayerRefs, setActiveLayer, setTagFilter, stampDiagramLayers } from "../layerOps";
 import { allTags, DEFAULT_LAYER_ID, findLayer, isPlainLayers, layerCounts, normalizeTags } from "../../../shared/layers";
 import { foldZone, isFoldHidden, unfoldEverything, withFoldsOpen } from "../zoneFoldOps";
+import { showSequence } from "../sequenceOps";
 import { applyPoolLayout, createSwimlanes, isPool, laneOf, laneOp, poolLayout, resizePool, tileBuiltPools } from "../swimlaneOps";
 import { isOrientation, moveLane } from "../../../shared/swimlanes";
 import { foldPlan, applyPatches as applyFoldPatches, type FoldEl } from "../../../shared/zoneFold";
@@ -1949,6 +1950,14 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         }));
         if (r.changed.length || r.added.length) commit(api, r.changed, r.added);
         return r.result;
+      }
+
+      // ---------- sequence view (item 30) ----------
+      case "sequence_from_flow": {
+        const { api } = await target(p);
+        if (typeof p.flow !== "string" || !p.flow) throw new Error("flow (a flow name or id from list_flows) is required");
+        const r = showSequence(api, p.flow, commit, { x: typeof p.x === "number" ? p.x : undefined, y: typeof p.y === "number" ? p.y : undefined, force: true });
+        return r;
       }
 
       // ---------- swimlanes (item 24) ----------

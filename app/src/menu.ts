@@ -196,6 +196,7 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Save Trace as Flow", click: cmd({ type: "saveTraceAsFlow" }) },
         { label: "Flows…", click: cmd({ type: "toggleFlows" }) },
         { label: "Play Flow", click: cmd({ type: "playFlow" }) },
+        { label: "Show Flow as Sequence Diagram", click: cmd({ type: "sequenceFromFlow" }) },
         { type: "separator" },
         { label: "Create Component from Selection…", click: cmd({ type: "createComponent" }) },
         { label: "Edit Component", click: cmd({ type: "editComponent" }) },

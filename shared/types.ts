@@ -202,6 +202,8 @@ export type MenuCommand =
   | { type: "toggleFlows" }
   /** Flows: play a flow of the active drawing (default: the one picked in the panel, else the first). */
   | { type: "playFlow"; flowId?: string }
+  /** Sequence view (item 30): draw a flow as a sequence diagram in a frame beside the drawing. */
+  | { type: "sequenceFromFlow"; flowId?: string }
   /** Flows: the trace shown as a new flow. */
   | { type: "saveTraceAsFlow" }
   /** Components (item 19): the selection becomes a component (asks for a name). */

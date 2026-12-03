@@ -291,6 +291,7 @@ export function describe(el: El, map: ElMap): Loose {
   if (el.customData?.mydrawKind) o.kind = el.customData.mydrawKind;
   if (el.customData?.mydrawSubtitle) o.subtitle = el.customData.mydrawSubtitle;
   if (el.type === "frame" || el.type === "magicframe") o.name = e.name ?? null;
+  if (el.type === "frame" && typeof el.customData?.mydrawSequenceOf === "string") o.sequenceOf = el.customData.mydrawSequenceOf;
   if (el.groupIds.length) o.groupIds = el.groupIds;
   if (el.frameId) o.frameId = el.frameId;
   if (el.link) o.link = el.link;
