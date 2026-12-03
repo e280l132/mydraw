@@ -36,6 +36,8 @@ export const SHORTCUTS = {
   trace: "⇧⌥⌘T",
   swimlanes: "⇧⌥⌘W",
   drafts: "⇧⌥⌘D",
+  imageToDiagram: "⇧⌥⌘I",
+  cleanUpSketch: "⇧⌥⌘K",
   align: "⇧⌘←/→/↑/↓",
   quickAdd: "⌥⌘←/→/↑/↓",
   quickAddCopy: "⇧⌥⌘←/→/↑/↓",

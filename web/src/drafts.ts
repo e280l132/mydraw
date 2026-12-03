@@ -7,9 +7,9 @@
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { applyDraft, draftConflicts, draftFileIds, draftFromScenes, newDraftId, cleanDraftName, type Draft, type DraftConflict, type DraftEl, type Resolution } from "../../shared/drafts";
+import { applyDraft, applyDraftMeta, draftConflicts, draftFileIds, draftFromScenes, draftMetaDelta, newDraftId, cleanDraftName, DRAFT_META_KEYS, type Draft, type DraftConflict, type DraftEl, type MetaLists, type Resolution } from "../../shared/drafts";
 import { diffScenes, type DiffEl, type SceneDiff } from "../../shared/sceneDiff";
-import { getDrafts, setDrafts } from "./drawingMeta";
+import { getDrafts, getMeta, setComponents, setDataSources, setDrafts, setFlows, setLayers, setRules } from "./drawingMeta";
 
 /** An open draft tab: which drawing and draft, and the drawing's scene when the tab opened. */
 export interface DraftSession {
@@ -18,6 +18,21 @@ export interface DraftSession {
   base: readonly ExcalidrawElement[];
   /** JSON of the delta last stored (an unchanged delta is not stored again). */
   stored: string;
+  /** The drawing's data lists (rules, flows, layers, ...) when the tab opened. */
+  metaBase: MetaLists;
+}
+
+/** A drawing's data lists a draft can change (rules, flows, layers, components, data sources). */
+export function metaLists(api: ExcalidrawImperativeAPI): MetaLists {
+  const m = getMeta(api);
+  const out: MetaLists = {};
+  for (const k of DRAFT_META_KEYS) out[k] = [...((m[k] as readonly unknown[] | undefined) ?? [])];
+  return out;
+}
+
+/** The drawing data a draft tab starts with: the drawing's, with the draft's own changes merged in. */
+export function draftMetaFor(parent: ExcalidrawImperativeAPI, draft: Draft): MetaLists {
+  return { ...metaLists(parent), ...applyDraftMeta(metaLists(parent), draft.meta) };
 }
 
 const sessions = new Map<string, DraftSession>();
@@ -66,7 +81,7 @@ export function draftScene(parent: ExcalidrawImperativeAPI, draft: Draft): { ele
 }
 
 export function startSession(tabId: string, parentTab: string, parent: ExcalidrawImperativeAPI, draft: Draft): void {
-  sessions.set(tabId, { parent: parentTab, draftId: draft.id, base: parent.getSceneElements().slice(), stored: JSON.stringify(draft) });
+  sessions.set(tabId, { parent: parentTab, draftId: draft.id, base: parent.getSceneElements().slice(), stored: JSON.stringify(draft), metaBase: metaLists(parent) });
 }
 
 /**
@@ -86,8 +101,11 @@ export function storeDraft(tabId: string, parent: ExcalidrawImperativeAPI, draft
   const mine = draftApi.getFiles();
   const files: Record<string, unknown> = {};
   for (const id of draftFileIds(shell)) if (!have[id] && mine[id]) files[id] = mine[id];
-  const next: Draft = { ...shell, ...(Object.keys(files).length ? { files } : {}) };
+  // Rules, flows, layers ... changed in the draft tab travel with the draft too.
+  const meta = draftMetaDelta(s.metaBase, metaLists(draftApi), prev.meta);
+  const next: Draft = { ...shell, ...(Object.keys(files).length ? { files } : {}), ...(meta ? { meta } : {}) };
   if (!Object.keys(files).length) delete next.files;
+  if (!meta) delete next.meta;
   const json = JSON.stringify(next);
   if (json === s.stored) return true;
   s.stored = json;
@@ -121,6 +139,13 @@ export function applyDraftTo(parent: ExcalidrawImperativeAPI, draft: Draft, reso
   parent.updateScene({ elements: r.elements as unknown as ExcalidrawElement[], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   // Excalidraw loads images only for files added while an element uses them.
   if (files.length) parent.addFiles(files);
+  // The draft's rules, flows, layers ... merged into the drawing's (by item id).
+  const merged = applyDraftMeta(metaLists(parent), draft.meta);
+  if (merged.rules) setRules(parent, merged.rules);
+  if (merged.flows) setFlows(parent, merged.flows);
+  if (merged.layers) setLayers(parent, merged.layers);
+  if (merged.components) setComponents(parent, merged.components);
+  if (merged.dataSources) setDataSources(parent, merged.dataSources);
   removeDraft(parent, draft.id);
   return { touched: r.touched, removed: r.removed, conflicts: r.conflicts };
 }

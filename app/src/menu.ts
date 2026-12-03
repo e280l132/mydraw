@@ -176,7 +176,7 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { type: "separator" },
         { label: "Pin / Unpin Selection", ...shown("Alt+CmdOrCtrl+Shift+P"), click: cmd({ type: "togglePin" }) },
         { label: "Snap Selection to Grid", click: cmd({ type: "snapToGrid" }) },
-        { label: "Clean Up Sketch", click: cmd({ type: "cleanUpSketch" }) },
+        { label: "Clean Up Sketch", ...shown("Alt+CmdOrCtrl+Shift+K"), click: cmd({ type: "cleanUpSketch" }) },
         {
           label: "Recognise Shapes While Drawing",
           type: "checkbox",
@@ -267,7 +267,7 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Polish with Claude", click: cmd({ type: "polishWithClaude" }) },
         { label: "Document This Diagram…", click: cmd({ type: "documentDiagram" }) },
         { label: "Document Without Claude", click: cmd({ type: "exportDoc" }) },
-        { label: "Rebuild Picture as Diagram…", click: cmd({ type: "imageToDiagram" }) },
+        { label: "Rebuild Picture as Diagram…", ...shown("Alt+CmdOrCtrl+Shift+I"), click: cmd({ type: "imageToDiagram" }) },
         { type: "separator" },
         {
           label: "Model",

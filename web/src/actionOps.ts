@@ -17,6 +17,7 @@ import { getFlows, getLayers, getRules, setRules } from "./drawingMeta";
 import { registerStage, unregisterStage, type El as PEl, type RenderStage } from "./elementPipeline";
 import { patchLayer } from "./layerOps";
 import { ruleChanges } from "./rulesSync";
+import { badgeKey, badgesSvg } from "./badgeRender";
 
 type El = ExcalidrawElement;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -174,6 +175,7 @@ const stage: RenderStage = {
       for (const v of c.variants.get(el.id) ?? []) {
         const g = doc.createElementNS(SVG_NS, "g");
         g.setAttribute("data-rule", v.set);
+        g.setAttribute("data-el", el.id);
         g.setAttribute("style", "display:none");
         into.appendChild(g);
         next(v.el, args[1], args[2], g, ...args.slice(4));
@@ -285,6 +287,22 @@ async function actionExport(api: ExcalidrawImperativeAPI, elements: readonly El[
     unregisterStage(stage.id);
   }
   const off = offset ?? { x: 0, y: 0 };
+  // Rule badges (drawn by the badges stage after the element) follow the rule set too: a variant
+  // draws its own inside its group, and the drawing's badges hide while a set that changes them is
+  // switched (`data-rule-base` = those sets).
+  const live = new Map(api.getSceneElements().map((e) => [e.id, e]));
+  for (const [id, list] of variants) {
+    const base = live.get(id);
+    if (!base) continue;
+    const differ = list.filter((v) => badgeKey(v.el) !== badgeKey(base));
+    if (!differ.length) continue;
+    const esc = (s: string) => s.replace(/["\\]/g, "\\$&");
+    svg.querySelector(`g[data-md-badges="${esc(id)}"]`)?.setAttribute("data-rule-base", differ.map((v) => v.set).join(" "));
+    for (const v of differ) {
+      const g = svg.querySelector<SVGGElement>(`g[data-rule="${esc(v.set)}"][data-el="${esc(id)}"]`);
+      if (g) badgesSvg(v.el, g, off.x, off.y);
+    }
+  }
   const doc = svg.ownerDocument;
   const hots = doc.createElementNS(SVG_NS, "g");
   hots.setAttribute("class", "md-hots");

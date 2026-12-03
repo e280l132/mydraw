@@ -117,7 +117,7 @@ import { linkOwners, selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
 import { addDrawingColor, LAYERS_EVENT, COMPONENTS_EVENT, DATA_EVENT, DRAFTS_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
-import { addDraft, applyDraftTo, draftScene, draftSession, draftSessions, draftTabOf, findDraft, forgetDraftSession, removeDraft, startSession, storeDraft } from "./drafts";
+import { addDraft, applyDraftTo, draftMetaFor, draftScene, draftSession, draftSessions, draftTabOf, findDraft, forgetDraftSession, removeDraft, startSession, storeDraft } from "./drafts";
 import type { Resolution } from "../../shared/drafts";
 import { emptyMeta, type DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
@@ -1609,7 +1609,7 @@ export function App() {
         keep: true,
         draft: { parent: parentId, id: draft.id },
         // Rules, layers, flows, components ... work in the draft as in the drawing (meta edits stay in the draft tab).
-        meta: { ...getMeta(parent), drafts: [] },
+        meta: { ...getMeta(parent), ...(draftMetaFor(parent, draft) as Partial<DrawingMeta>), drafts: [] },
         initialData: {
           elements: scene.elements,
           appState: { viewBackgroundColor: st.viewBackgroundColor, scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom, ...drawingStyleAppState(style) },
@@ -2715,6 +2715,13 @@ export function App() {
         e.preventDefault();
         e.stopPropagation();
         void onCommand({ type: "insertSwimlanes" });
+        return;
+      }
+      if (e.altKey && e.shiftKey && (e.code === "KeyI" || e.code === "KeyK")) {
+        // ⇧⌥⌘I: rebuild picture as diagram (item 17); ⇧⌥⌘K: clean up sketch (item 18).
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: e.code === "KeyI" ? "imageToDiagram" : "cleanUpSketch" });
         return;
       }
       if (e.altKey && e.shiftKey && e.code === "KeyD") {

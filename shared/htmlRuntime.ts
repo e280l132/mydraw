@@ -71,7 +71,11 @@ export const ACTIONS_SCRIPT = `
   const next = (v, mode) => (mode === "show" ? true : mode === "hide" ? false : !v);
   const each = (sel, fn) => svg.querySelectorAll(sel).forEach(fn);
   const showLayer = (id) => each("[data-layer]", (g) => { if (g.getAttribute("data-layer") === id) g.style.display = layers[id] ? "" : "none"; });
-  const showRules = (set) => each("[data-rule]", (g) => { if (g.getAttribute("data-rule") === set) g.style.display = rules[set] !== (cfg.rules || {})[set] ? "" : "none"; });
+  const flipped = (set) => rules[set] !== (cfg.rules || {})[set];
+  const showRules = (set) => {
+    each("[data-rule]", (g) => { if (g.getAttribute("data-rule") === set) g.style.display = flipped(set) ? "" : "none"; });
+    each("[data-rule-base]", (g) => { g.style.display = (g.getAttribute("data-rule-base") || "").split(" ").some(flipped) ? "none" : ""; });
+  };
   svg.addEventListener("click", (e) => {
     const hot = e.target && e.target.closest ? e.target.closest(".md-hot") : null;
     if (!hot) return;

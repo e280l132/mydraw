@@ -35,6 +35,77 @@ export interface Draft {
   removed: string[];
   /** Image files only the draft's elements use (id -> Excalidraw BinaryFileData). */
   files?: Record<string, unknown>;
+  /**
+   * Drawing data the draft tab changed (rules, flows, layers, components, data sources): per list,
+   * the drawing's list when the draft took it and the draft's list. Apply merges them by item id.
+   */
+  meta?: DraftMeta;
+}
+
+/** The drawing-data lists a draft carries back (items have an `id`). */
+export const DRAFT_META_KEYS = ["rules", "flows", "layers", "components", "dataSources"] as const;
+export type DraftMetaKey = (typeof DRAFT_META_KEYS)[number];
+export type MetaLists = Partial<Record<DraftMetaKey, readonly unknown[]>>;
+export type DraftMeta = Partial<Record<DraftMetaKey, { base: unknown[]; draft: unknown[] }>>;
+
+const itemId = (v: unknown): string | null => (v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string" ? (v as { id: string }).id : null);
+
+/**
+ * What the draft tab changed in the drawing data: lists that differ from `base` (the drawing's when
+ * the tab opened). A list the draft already carried keeps its first base. Undefined = none.
+ */
+export function draftMetaDelta(base: MetaLists, current: MetaLists, prev?: DraftMeta): DraftMeta | undefined {
+  const out: DraftMeta = {};
+  for (const k of DRAFT_META_KEYS) {
+    const b = [...(base[k] ?? [])];
+    const c = [...(current[k] ?? [])];
+    const first = prev?.[k]?.base ?? b;
+    if (JSON.stringify(c) === JSON.stringify(first)) continue;
+    if (JSON.stringify(c) === JSON.stringify(b) && !prev?.[k]) continue;
+    out[k] = { base: first, draft: c };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Three-way merge of one list by item id: what the draft added, changed or removed (against `base`)
+ * wins; items the drawing added or changed meanwhile are kept. Order: the draft's, then the
+ * drawing's new items.
+ */
+export function mergeMetaList(base: readonly unknown[], draft: readonly unknown[], current: readonly unknown[]): unknown[] {
+  const json = (v: unknown) => JSON.stringify(v);
+  const baseById = new Map(base.map((v) => [itemId(v), v]));
+  const draftIds = new Set(draft.map(itemId));
+  const curById = new Map(current.map((v) => [itemId(v), v]));
+  const out: unknown[] = [];
+  for (const d of draft) {
+    const id = itemId(d);
+    const b = baseById.get(id);
+    const c = curById.get(id);
+    // Unchanged in the draft: the drawing's version (it may have changed it); gone from the drawing: gone.
+    if (b !== undefined && json(b) === json(d)) {
+      if (c !== undefined) out.push(c);
+    } else out.push(d);
+  }
+  for (const c of current) {
+    const id = itemId(c);
+    if (draftIds.has(id)) continue;
+    // Removed in the draft: stays removed. New in the drawing: kept.
+    if (baseById.has(id)) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/** The drawing's lists with the draft's changes merged in (only the lists the draft changed). */
+export function applyDraftMeta(current: MetaLists, meta: DraftMeta | undefined): MetaLists {
+  const out: MetaLists = {};
+  if (!meta) return out;
+  for (const k of DRAFT_META_KEYS) {
+    const m = meta[k];
+    if (m) out[k] = mergeMetaList(m.base, m.draft, current[k] ?? []);
+  }
+  return out;
 }
 
 export type ConflictKind = "edited" | "deleted";
@@ -164,7 +235,7 @@ export function draftFromScenes(
 }
 
 /** True when the draft changes nothing. */
-export const isEmptyDraft = (d: Draft) => !d.added.length && !d.changed.length && !d.removed.length;
+export const isEmptyDraft = (d: Draft) => !d.added.length && !d.changed.length && !d.removed.length && !d.meta;
 
 /** Elements the drawing changed (or deleted) since the draft took them, among those the draft changes or removes. */
 export function draftConflicts(scene: readonly DraftEl[], draft: Draft): DraftConflict[] {
@@ -289,8 +360,14 @@ export function applyDraft<T extends DraftEl>(
 }
 
 /** "2 added, 1 removed, 3 changed" (labels count as their own elements here; see diffScenes for the folded view). */
-export function draftSummary(d: Pick<Draft, "added" | "changed" | "removed">): string {
-  const parts = [d.added.length && `${d.added.length} added`, d.removed.length && `${d.removed.length} removed`, d.changed.length && `${d.changed.length} changed`].filter(Boolean);
+export function draftSummary(d: Pick<Draft, "added" | "changed" | "removed"> & { meta?: DraftMeta }): string {
+  const metaWords: Record<DraftMetaKey, string> = { rules: "rules", flows: "flows", layers: "layers", components: "components", dataSources: "data sources" };
+  const parts = [
+    d.added.length && `${d.added.length} added`,
+    d.removed.length && `${d.removed.length} removed`,
+    d.changed.length && `${d.changed.length} changed`,
+    ...DRAFT_META_KEYS.filter((k) => d.meta?.[k]).map((k) => `${metaWords[k]} edited`),
+  ].filter(Boolean);
   return parts.length ? parts.join(", ") : "no changes";
 }
 
@@ -320,10 +397,21 @@ export function normalizeDrafts(raw: unknown): Draft[] {
       changed: elArray(d.changed),
       removed: Array.isArray(d.removed) ? d.removed.filter((x): x is string => typeof x === "string") : [],
       ...(files && Object.keys(files).length ? { files } : {}),
+      ...(normalizeDraftMeta(d.meta) ? { meta: normalizeDraftMeta(d.meta) } : {}),
     });
     if (out.length >= DRAFTS_MAX) break;
   }
   return out;
+}
+
+function normalizeDraftMeta(raw: unknown): DraftMeta | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: DraftMeta = {};
+  for (const k of DRAFT_META_KEYS) {
+    const m = (raw as Record<string, unknown>)[k] as { base?: unknown; draft?: unknown } | undefined;
+    if (m && Array.isArray(m.base) && Array.isArray(m.draft)) out[k] = { base: m.base, draft: m.draft };
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** File ids the draft's elements use. */

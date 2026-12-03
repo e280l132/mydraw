@@ -20,7 +20,7 @@ export interface Stroke {
   time?: number;
 }
 
-export type ShapeKind = "rectangle" | "ellipse" | "diamond" | "triangle" | "line" | "arrow";
+export type ShapeKind = "rectangle" | "ellipse" | "diamond" | "triangle" | "line" | "arrow" | "curve";
 
 export interface Recognized {
   kind: ShapeKind;
@@ -174,7 +174,7 @@ export function recognizePath(raw: Pt[], strokeIds: string[] = []): Recognized |
   }
   const arrow = hookArrow(pts, len, strokeIds);
   const closed = closesOn(pts, Math.max(0.2 * Math.max(box.width, box.height), 8)) && turnCoverage(pts, box.x + box.width / 2, box.y + box.height / 2) > 0.8;
-  if (!closed) return arrow;
+  if (!closed) return arrow ?? curveOf(pts, len, diag, box, strokeIds);
   if (box.width < 8 || box.height < 8) return null;
 
   // Real hands draw lopsided ovals and boxes with slanted sides, so the kind comes from the sharp
@@ -294,6 +294,38 @@ export function closedLoop(raw: Pt[]): Pt[] {
  * Indexes of the sharp corners of a loop: the turn over ±3 points (about 1/10 of the way round)
  * is over 50° and the largest nearby; corners closer than 5 points count once.
  */
+/**
+ * A smooth open stroke (no sharp corner, not a squiggle): a curve through a few points of it, drawn
+ * as a rounded line. Confidence stays under the while-drawing bar (0.8), so only Clean up makes them.
+ */
+function curveOf(pts: Pt[], len: number, diag: number, box: { x: number; y: number; width: number; height: number }, strokeIds: string[]): Recognized | null {
+  if (diag < 40 || len < 50) return null;
+  const straight = dist(pts[0], pts[pts.length - 1]) / len;
+  if (straight < 0.3) return null;
+  // Turns inside the stroke (the ends are skipped: a flick there is not a corner).
+  const W = 3;
+  let total = 0;
+  for (let i = W; i < pts.length - W; i++) {
+    const [p, c, q] = [pts[i - W], pts[i], pts[i + W]];
+    let d = Math.abs(Math.atan2(q[1] - c[1], q[0] - c[0]) - Math.atan2(c[1] - p[1], c[0] - p[0]));
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    if ((d * 180) / Math.PI > 60) return null;
+  }
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]);
+    const b = Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]);
+    let d = b - a;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    total += d;
+  }
+  if (Math.abs(total) > (3 * Math.PI) / 2) return null;
+  let keep = simplify(pts, 0.04 * diag);
+  if (keep.length < 3) keep = [pts[0], pts[Math.floor(pts.length / 2)], pts[pts.length - 1]];
+  if (keep.length > 8) keep = Array.from({ length: 8 }, (_, k) => keep[Math.round((k * (keep.length - 1)) / 7)]);
+  return { kind: "curve", strokeIds, confidence: 0.6, ...box, points: keep };
+}
+
 export function sharpCorners(loop: Pt[], minDeg = 50): number[] {
   const n = loop.length;
   const W = 3;
@@ -392,7 +424,7 @@ export function joinStrokes(strokes: Stroke[], opts: { tol?: number; joinMs?: nu
         // Only join when the result is a better shape than the parts apart (two lines meeting at a
         // node stay two lines).
         const joined = recognizePath(pts);
-        if (!joined || joined.kind === "line" || joined.kind === "arrow") continue;
+        if (!joined || joined.kind === "line" || joined.kind === "arrow" || joined.kind === "curve") continue;
         left[i] = { ids: [...A.ids, ...B.ids], points: pts, time: Math.max(A.time ?? 0, B.time ?? 0) || undefined };
         left.splice(j, 1);
         merged = true;
@@ -520,12 +552,12 @@ export function planSketch(strokes: Stroke[], targets: Target[] = [], opts: { mi
   const r = recognizeStrokes(strokes, opts);
   const bindings: SketchPlan["bindings"] = [];
   r.shapes.forEach((s, i) => {
-    if ((s.kind !== "line" && s.kind !== "arrow") || !s.points) return;
+    if ((s.kind !== "line" && s.kind !== "arrow" && s.kind !== "curve") || !s.points) return;
     const end = (p: Pt): { index: number } | { id: string } | undefined => {
       let best: { index: number } | { id: string } | undefined;
       let bestD = Infinity;
       r.shapes.forEach((o, j) => {
-        if (j === i || o.kind === "line" || o.kind === "arrow") return;
+        if (j === i || o.kind === "line" || o.kind === "arrow" || o.kind === "curve") return;
         const d = touching(p, o);
         if (d < bestD) {
           bestD = d;

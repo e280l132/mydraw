@@ -157,6 +157,11 @@ export function PresentationMode({ api, darkMode, flowId, onClose, onPlayFlow, o
       const set = g.getAttribute("data-rule") ?? "";
       g.style.display = ruleOn[set] !== initial.rules[set] ? "" : "none";
     });
+    // Rule badges of the drawing hide while a set that changes them is switched.
+    root.querySelectorAll<SVGElement>("[data-rule-base]").forEach((g) => {
+      const sets = (g.getAttribute("data-rule-base") ?? "").split(" ");
+      g.style.display = sets.some((s) => ruleOn[s] !== initial.rules[s]) ? "none" : "";
+    });
   });
   /** A hot spot on the slide was clicked: run its action. */
   const runHot = (hot: Element) => {

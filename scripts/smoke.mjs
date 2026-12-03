@@ -5878,8 +5878,11 @@ assert.ok(drScene0.elements.some((e) => e.id === "dr_b"), "the draft starts as t
 await call("add_elements", { drawing: drTab, elements: [{ type: "rectangle", id: "dr_nas", x: 600, y: 400, width: 120, height: 60, label: "NAS" }] });
 await call("move", { drawing: drTab, ids: ["dr_a"], dx: 0, dy: 100 });
 await call("delete_elements", { drawing: drTab, ids: ["dr_b"] });
+// Drawing data edited in the draft (a rule) travels with it and lands on Apply.
+await call("set_rules", { drawing: drTab, rules: [{ id: "dr_rule", name: "Draft rule", when: [{ key: "status", op: "=", value: "down" }], style: { fill: "#ff8787" } }] });
 const drParentScene = await call("get_scene", { drawing: drParent });
 assert.ok(drParentScene.elements.some((e) => e.id === "dr_b") && !drParentScene.elements.some((e) => e.id === "dr_nas"), "the drawing is unchanged by edits in the draft");
+assert.ok(!(await call("list_rules", { drawing: drParent })).rules.some((r) => r.id === "dr_rule"), "...and by its rules");
 const drDiff = await call("diff_draft", { drawing: drTab });
 assert.deepEqual([drDiff.added.map((e) => e.id), drDiff.removed.map((e) => e.id), drDiff.changed.map((e) => e.id)], [["dr_nas"], ["dr_b"], ["dr_a"]], `diff_draft: 1 added, 1 removed, 1 changed (${drDiff.summary})`);
 assert.equal(drDiff.removed[0].label, "Old cache", "...with labels");
@@ -5901,6 +5904,7 @@ await waitFor(async () => (await t((x) => x.state().tabs.length)) > 0 && !(await
 let drAfter = await call("get_scene", { drawing: drParent });
 assert.ok(drAfter.elements.some((e) => e.id === "dr_nas") && !drAfter.elements.some((e) => e.id === "dr_b"), "Apply puts the draft into the drawing");
 assert.ok(!drAfter.drafts, "...and the draft is gone");
+assert.ok((await call("list_rules", { drawing: drParent })).rules.some((r) => r.id === "dr_rule"), "a rule set in the draft tab is in the drawing after Apply");
 await waitFor(async () => (await call("list_versions", { drawing: drParent })).some((v) => v.name === "Draft: Add NAS backup"), "Apply saves a named version");
 await call("undo", { drawing: drParent });
 await waitFor(async () => { const s = await call("get_scene", { drawing: drParent }); return !s.elements.some((e) => e.id === "dr_nas") && s.elements.some((e) => e.id === "dr_b"); }, "one undo takes the whole draft back");
@@ -6018,6 +6022,26 @@ const acDrawio = path.join(work, "actions.drawio");
 await call("export", { path: acDrawio, scope: "frames" });
 const acDrawioText = fs.readFileSync(acDrawio, "utf8");
 assert.ok(acDrawioText.includes('link="data:page/id,page-2"') && acDrawioText.includes("mydrawAction="), "draw.io: a page link and the action kept");
+// A rule-set action switches the rule's badges in the HTML page too.
+await call("new_drawing", { title: "Action badges" });
+await call("add_elements", { elements: [{ type: "rectangle", id: "ab_n", x: 40, y: 360, width: 160, height: 60, label: "Server" }, { type: "rectangle", id: "ab_btn", x: 300, y: 360, width: 160, height: 60, label: "Alerts" }] });
+await call("set_properties", { id: "ab_n", properties: { status: "down" } });
+await call("set_rules", { rules: [{ id: "ab_r", set: "alerts", enabled: false, when: [{ key: "status", op: "=", value: "down" }], style: { fill: "#ff8787" }, badges: [{ kind: "text", value: "DOWN" }] }] });
+await call("update_elements", { updates: [{ id: "ab_btn", action: "rules:alerts:toggle" }] });
+const abHtml = path.join(work, "action-badges.html");
+await call("export", { path: abHtml });
+const abWin = app.waitForEvent("window");
+await app.evaluate(({ BrowserWindow }, f) => {
+  const w = new BrowserWindow({ width: 1100, height: 760, show: false });
+  void w.loadFile(f);
+}, abHtml);
+const abp = await abWin;
+await abp.waitForSelector('#view svg .md-hot[data-el="ab_btn"]');
+const abBadge = () => abp.$$eval('#view svg g[data-rule="alerts"] g[data-md-badges="ab_n"]', (gs) => gs.map((g) => getComputedStyle(g.parentNode).display));
+assert.deepEqual(await abBadge(), ["none"], "the rule set's badge is in its (hidden) variant group");
+await abp.click('#view svg .md-hot[data-el="ab_btn"]');
+await waitFor(async () => (await abBadge())[0] !== "none", "turning the rule set on shows its badge in the HTML page");
+await abp.close();
 
 step("Image to diagram (item 17): Import → From image puts the picture in the drawing and the fake claude gets it as an image block (stream-json) and builds a node beside it; MCP get_image returns it; right-click a picture → Rebuild as diagram; paste and drop into the Ask box → Rebuild as diagram");
 {
@@ -6190,6 +6214,16 @@ step("Sketch cleanup (item 18): pen strokes drawn with the mouse (a box, a circl
   await page.locator(".md-drawing:not([style*='none']) [data-testid=\"button-undo\"]").click();
   await waitFor(async () => (await strokes()).length === 6, "undo brings the stroke back");
   await page.evaluate(() => window.mydraw.updateSettings({ recognizeShapes: false }));
+  // A smooth open stroke becomes a rounded curve (Clean up only, not while drawing).
+  const beforeCurve = new Set(await strokes());
+  await pen(Array.from({ length: 13 }, (_, k) => [300 + k * 25, 590 + 35 * Math.sin((k / 12) * 2 * Math.PI)]));
+  await t((x) => x.api().setActiveTool({ type: "selection" }));
+  const curveStroke = (await strokes()).filter((id) => !beforeCurve.has(id));
+  assert.equal(curveStroke.length, 1, "one curve stroke drawn");
+  const rc = await call("clean_up_sketch", { ids: curveStroke });
+  assert.deepEqual(rc.shapes.map((s) => s.kind), ["curve"], `a smooth stroke becomes a curve (${JSON.stringify(rc)})`);
+  const curveEl = await t((x, id) => x.api().getSceneElements().find((e) => e.id === id), rc.shapes[0].id);
+  assert.ok(curveEl.type === "line" && curveEl.roundness?.type === 2 && curveEl.points.length >= 3, "...a rounded line through its points");
 }
 
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");

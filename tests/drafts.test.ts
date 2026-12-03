@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDraft, cleanDraftName, draftConflicts, draftFileIds, draftFromScenes, draftSummary, fingerprint, isEmptyDraft, normalizeDrafts, repairBindings, sceneFingerprint, type DraftEl } from "../shared/drafts";
+import { applyDraft, applyDraftMeta, draftMetaDelta, mergeMetaList, cleanDraftName, draftConflicts, draftFileIds, draftFromScenes, draftSummary, fingerprint, isEmptyDraft, normalizeDrafts, repairBindings, sceneFingerprint, type DraftEl } from "../shared/drafts";
 
 const el = (id: string, extra: Partial<DraftEl> = {}): DraftEl => ({ id, type: "rectangle", x: 0, y: 0, width: 100, height: 50, version: 1, versionNonce: 1, ...extra });
 const nonce = () => 42;
@@ -139,5 +139,36 @@ describe("normalizeDrafts", () => {
 
   it("lists the image files a draft uses", () => {
     expect(draftFileIds({ added: [el("i", { type: "image", fileId: "f1" })], changed: [el("j", { type: "image", fileId: "f1" }), el("k")] })).toEqual(["f1"]);
+  });
+});
+
+describe("draft meta (rules, flows, layers ... carried back)", () => {
+  const r = (id: string, v: string) => ({ id, v });
+  it("records only the lists the draft tab changed, keeping the first base", () => {
+    const base = { flows: [r("a", "1")], rules: [r("x", "1")] };
+    expect(draftMetaDelta(base, base)).toBeUndefined();
+    const d = draftMetaDelta(base, { flows: [r("a", "2")], rules: [r("x", "1")] })!;
+    expect(Object.keys(d)).toEqual(["flows"]);
+    expect(d.flows).toEqual({ base: [r("a", "1")], draft: [r("a", "2")] });
+    // Reopened later: the tab starts from the merged list; the first base stays.
+    const again = draftMetaDelta({ flows: [r("a", "1")] }, { flows: [r("a", "3")] }, d)!;
+    expect(again.flows!.base).toEqual([r("a", "1")]);
+    // Back to the base: nothing to carry.
+    expect(draftMetaDelta({ flows: [r("a", "1")] }, { flows: [r("a", "1")] }, d)).toBeUndefined();
+  });
+  it("merges by id: the draft's adds / changes / removals win, the drawing's other edits stay", () => {
+    const base = [r("a", "1"), r("b", "1"), r("c", "1")];
+    const draft = [r("a", "2"), r("b", "1"), r("d", "1")]; // a changed, c removed, d added
+    const current = [r("a", "1"), r("b", "9"), r("c", "1"), r("e", "1")]; // b changed, e added in the drawing
+    expect(mergeMetaList(base, draft, current)).toEqual([r("a", "2"), r("b", "9"), r("d", "1"), r("e", "1")]);
+  });
+  it("applies only the lists the draft carries", () => {
+    const out = applyDraftMeta({ flows: [r("a", "1")], rules: [r("x", "1")] }, { flows: { base: [r("a", "1")], draft: [] } });
+    expect(out).toEqual({ flows: [] });
+    expect(applyDraftMeta({}, undefined)).toEqual({});
+  });
+  it("survives the file round trip", () => {
+    const d = normalizeDrafts([{ id: "d1", name: "x", meta: { flows: { base: [], draft: [r("a", "1")] }, junk: 1, rules: { base: 3 } } }])[0];
+    expect(d.meta).toEqual({ flows: { base: [], draft: [r("a", "1")] } });
   });
 });

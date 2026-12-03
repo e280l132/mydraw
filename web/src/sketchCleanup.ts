@@ -77,6 +77,17 @@ function build(api: ExcalidrawImperativeAPI, plan: SketchPlan, strokes: Map<stri
       startArrowhead: s.kind === "arrow" && (s.head === "start" || s.head === "both") ? "arrow" : null,
       endArrowhead: s.kind === "arrow" && (s.head === "end" || s.head === "both" || !s.head) ? "arrow" : null,
     };
+    if (s.kind === "curve") {
+      // A smooth curve through the stroke's points (rounded line); bound ends make it an arrow without
+      // heads (only arrows bind).
+      const [p0] = s.points;
+      const rel = s.points.map((p) => [p[0] - p0[0], p[1] - p0[1]]);
+      skeletons.push({ type: from || to ? "arrow" : "line", id, x: p0[0], y: p0[1], points: rel, roundness: { type: 2 }, ...look, startArrowhead: null, endArrowhead: null });
+      if (from) halfBound.push({ id, end: "start", target: from });
+      if (to) halfBound.push({ id, end: "end", target: to });
+      out.push({ id, kind: s.kind, ...(from ? { from } : {}), ...(to ? { to } : {}) });
+      return;
+    }
     if (from && to) {
       // A connector between two shapes: an arrow (a plain line has no heads; only arrows bind).
       skeletons.push({ type: "arrow", id, from, to, ...look, ...heads });
@@ -98,7 +109,10 @@ function build(api: ExcalidrawImperativeAPI, plan: SketchPlan, strokes: Map<stri
     if (i >= 0) added[i] = el;
     else changed.set(el.id, el);
   };
-  // One end on a shape: bind just that end (Excalidraw keeps it on the shape when it moves).
+  // Curves stay rounded (whatever the skeleton conversion does with roundness).
+  const curves = new Set(out.filter((o) => o.kind === "curve").map((o) => o.id));
+  for (let i = 0; i < added.length; i++) if (curves.has(added[i].id)) added[i] = { ...added[i], roundness: { type: 2 } } as El;
+  // Ends on a shape bound one by one (Excalidraw keeps them on the shape when it moves).
   for (const h of halfBound) {
     const arrow = find(h.id);
     const target = find(h.target);

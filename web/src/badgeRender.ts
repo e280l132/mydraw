@@ -156,32 +156,41 @@ registerStage({
       draws.canvas++;
     },
     svg(el, info) {
-      const items = layoutFor(el as BoxEl);
-      if (!items.length) return;
-      const doc = info.root.ownerDocument;
-      const g = doc.createElementNS(SVG_NS, "g");
-      g.setAttribute("data-md-badges", el.id);
-      const add = (name: string, attrs: Record<string, string | number>, text?: string) => {
-        const n = doc.createElementNS(SVG_NS, name);
-        for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
-        if (text !== undefined) n.textContent = text;
-        g.appendChild(n);
-      };
-      for (const b of items) {
-        const x = b.x + info.offsetX;
-        const y = b.y + info.offsetY;
-        if (b.kind === "dot") add("circle", { cx: x + b.width / 2, cy: y + b.height / 2, r: b.width / 2, fill: b.color, stroke: "#ffffff", "stroke-width": 2 });
-        else if (b.kind === "text") {
-          add("rect", { x, y, width: b.width, height: b.height, rx: b.height / 2, fill: b.color });
-          add("text", { x: x + b.width / 2, y: y + b.height / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: "#ffffff", "font-family": "Inter, system-ui, sans-serif", "font-size": 10, "font-weight": 600 }, b.text);
-        } else if (b.kind === "progress") {
-          add("rect", { x, y, width: b.width, height: b.height, rx: b.height / 2, fill: "rgba(134,142,150,0.3)" });
-          if (b.fraction > 0) add("rect", { x, y, width: Math.max(b.height, b.width * b.fraction), height: b.height, rx: b.height / 2, fill: b.color });
-        } else if (b.stencil && stencilImage(b.stencil)?.dataUrl) add("image", { x, y, width: b.width, height: b.height, href: stencilImage(b.stencil)!.dataUrl!, "data-md-badge-stencil": b.stencil });
-        else add("text", { x: x + b.width / 2, y: y + b.height / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: b.color, "font-size": 14 }, b.text);
-      }
-      info.root.appendChild(g);
-      draws.svg++;
+      if (badgesSvg(el, info.root, info.offsetX, info.offsetY)) draws.svg++;
     },
   },
 });
+
+/** Draws `el`'s badges into `root` as `<g data-md-badges=id>` (SVG coordinates = scene + offset); null = none. */
+export function badgesSvg(el: El, root: SVGElement, offsetX: number, offsetY: number): SVGGElement | null {
+  const info = { root, offsetX, offsetY };
+  const items = layoutFor(el as BoxEl);
+  if (!items.length) return null;
+  const doc = info.root.ownerDocument;
+  const g = doc.createElementNS(SVG_NS, "g");
+  g.setAttribute("data-md-badges", el.id);
+  const add = (name: string, attrs: Record<string, string | number>, text?: string) => {
+    const n = doc.createElementNS(SVG_NS, name);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    if (text !== undefined) n.textContent = text;
+    g.appendChild(n);
+  };
+  for (const b of items) {
+    const x = b.x + info.offsetX;
+    const y = b.y + info.offsetY;
+    if (b.kind === "dot") add("circle", { cx: x + b.width / 2, cy: y + b.height / 2, r: b.width / 2, fill: b.color, stroke: "#ffffff", "stroke-width": 2 });
+    else if (b.kind === "text") {
+      add("rect", { x, y, width: b.width, height: b.height, rx: b.height / 2, fill: b.color });
+      add("text", { x: x + b.width / 2, y: y + b.height / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: "#ffffff", "font-family": "Inter, system-ui, sans-serif", "font-size": 10, "font-weight": 600 }, b.text);
+    } else if (b.kind === "progress") {
+      add("rect", { x, y, width: b.width, height: b.height, rx: b.height / 2, fill: "rgba(134,142,150,0.3)" });
+      if (b.fraction > 0) add("rect", { x, y, width: Math.max(b.height, b.width * b.fraction), height: b.height, rx: b.height / 2, fill: b.color });
+    } else if (b.stencil && stencilImage(b.stencil)?.dataUrl) add("image", { x, y, width: b.width, height: b.height, href: stencilImage(b.stencil)!.dataUrl!, "data-md-badge-stencil": b.stencil });
+    else add("text", { x: x + b.width / 2, y: y + b.height / 2, "text-anchor": "middle", "dominant-baseline": "central", fill: b.color, "font-size": 14 }, b.text);
+  }
+  info.root.appendChild(g);
+  return g;
+}
+
+/** The badges an element shows (its own and its rules'), as JSON (to compare two looks). */
+export const badgeKey = (el: El): string => JSON.stringify(badgesFor(el));

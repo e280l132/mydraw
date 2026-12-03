@@ -311,7 +311,7 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
           Pin / unpin selection
         </MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "snapToGrid" })}>Snap selection to grid</MainMenu.Item>
-        <MainMenu.Item onSelect={run({ type: "cleanUpSketch" })}>Clean up sketch</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "cleanUpSketch" })} shortcut={sc("cleanUpSketch")}>Clean up sketch</MainMenu.Item>
         <GroupLabel>Make same</GroupLabel>
         <ChipRow
           label="Size"
@@ -393,7 +393,7 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "polishWithClaude" })}>Polish with Claude</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "documentDiagram" })}>Document this diagram…</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "exportDoc" })}>Document without Claude</MainMenu.Item>
-        <MainMenu.Item onSelect={run({ type: "imageToDiagram" })}>Rebuild picture as diagram…</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "imageToDiagram" })} shortcut={sc("imageToDiagram")}>Rebuild picture as diagram…</MainMenu.Item>
         {settings && (
           <>
             <GroupLabel>Settings</GroupLabel>
