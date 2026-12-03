@@ -1,3 +1,4 @@
+import { masterState } from "./masterSync";
 import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { isPagedFormat } from "../../shared/agent";
@@ -61,6 +62,7 @@ interface Props {
 }
 
 export function ExportDialog({ api, title, filePath, autoExport, initialFormat, onAutoExport, pageView, onPageView, onClose, onDone }: Props) {
+  const hasMaster = !!masterState(api).spec?.enabled;
   const frames = listFrames(api);
   const [opts, setOpts] = useState<ExportOptions>(() => {
     const o = { ...loadExportOptions(), ...(initialFormat ? { format: initialFormat } : {}) };
@@ -354,6 +356,12 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
                   <input type="checkbox" checked={opts.darkMode} onChange={(e) => set("darkMode", e.target.checked)} />
                   Dark mode
                 </label>
+                {hasMaster && (
+                  <label className="md-check">
+                    <input type="checkbox" className="md-export-master" checked={opts.master !== false} onChange={(e) => set("master", e.target.checked)} />
+                    Master page (title block)
+                  </label>
+                )}
                 {(opts.format === "png" || opts.format === "svg") && (
                   <label className="md-check">
                     <input type="checkbox" checked={opts.embedScene} onChange={(e) => set("embedScene", e.target.checked)} />

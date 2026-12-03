@@ -68,3 +68,15 @@ export function placeholderAction(t: TemplatedText, props: Record<string, unknow
 
 /** Apply `{label}` in a diagram-wide label template (build_diagram `labelTemplate`). */
 export const fillLabelTemplate = (labelTemplate: string, label: string): string => labelTemplate.replace(/\{label\}/g, label);
+
+const FIELD = /\{([A-Za-z_][\w-]*)\}/g;
+
+/**
+ * Master page fields (item 21): `{key}` replaced by `values[key]` (case-insensitive); unknown keys
+ * stay as typed. Then `%key%` placeholders are rendered from `values` too.
+ */
+export function renderFields(template: string, values: Readonly<Record<string, string>>): string {
+  const lower = new Map(Object.entries(values).map(([k, v]) => [k.toLowerCase(), v]));
+  const filled = template.replace(FIELD, (m, key: string) => lower.get(key.toLowerCase()) ?? m);
+  return filled.includes("%") ? renderTemplate(filled, values) : filled;
+}

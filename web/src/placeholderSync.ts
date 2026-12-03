@@ -49,6 +49,7 @@ export function placeholderChanges(elements: readonly El[], st: AppState): El[] 
   const editing = st.editingTextElement?.id;
   for (const e of map.values()) {
     if (e.type !== "text" || e.id === editing) continue;
+    if (e.customData?.mydrawMasterOf) continue; // master page texts: masterSync fills their fields
     const t = e as TextEl;
     const text = t.originalText ?? t.text;
     const template = templateOf(t);

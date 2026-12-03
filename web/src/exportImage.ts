@@ -1,6 +1,8 @@
 import { MIME_TYPES, exportToBlob, exportToCanvas, exportToSvg, getCommonBounds, serializeLibraryAsJSON } from "@excalidraw/excalidraw";
 import { customFonts } from "./fontRegistry";
 import { visibleElements } from "./elementPipeline";
+import { masterOf } from "../../shared/master";
+import { withExportMaster } from "./masterSync";
 import type { ExcalidrawElement, ExcalidrawFrameLikeElement, NonDeleted } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { isPagedFormat } from "../../shared/agent";
@@ -71,6 +73,8 @@ export interface ExportOptions {
   slideSize: SlideSize;
   /** Document title (format doc): the drawing's title; a frame's name wins for scope frame. */
   title?: string;
+  /** Master page (item 21): false leaves the title block out (default: shown). */
+  master?: boolean;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
@@ -118,6 +122,15 @@ export function findFrame(api: ExcalidrawImperativeAPI, ref: string): FrameInfo 
   return hit;
 }
 
+/**
+ * What an export sees of the drawing: the elements the pipeline shows; with `master: false` without
+ * the master page instances (item 21).
+ */
+function sceneOf(api: ExcalidrawImperativeAPI, master = true): Live[] {
+  const all = visibleElements(api.getSceneElements() as Live[]);
+  return master ? all : all.filter((e) => !masterOf(e));
+}
+
 export function frameElements(all: readonly Live[], frameId: string): { frame: ExcalidrawFrameLikeElement; elements: Live[] } {
   const frame = all.find((e) => e.id === frameId) as ExcalidrawFrameLikeElement | undefined;
   if (!frame) throw new Error(`no frame with id "${frameId}"`);
@@ -137,8 +150,9 @@ export function exportElements(
   scope: ExportOptions["scope"],
   ids?: ReadonlySet<string>,
   frameId?: string,
+  master = true,
 ): Live[] {
-  const all = visibleElements(api.getSceneElements() as Live[]);
+  const all = sceneOf(api, master);
   if (scope === "frame") return frameElements(all, findFrame(api, frameId ?? "").id).elements;
   if ((scope === "all" || scope === "frames") && !ids) return all;
   const selected: Record<string, boolean> = ids
@@ -246,7 +260,7 @@ export async function renderExport(
   ids?: ReadonlySet<string>,
 ): Promise<RenderedExport> {
   if (opts.format === "doc" && opts.scope === "frames") throw new Error("a document covers one picture: use scope all, selection or frame");
-  const all = visibleElements(api.getSceneElements() as Live[]);
+  const all = sceneOf(api, opts.master);
   if (isPagedFormat(opts.format) || opts.scope === "frames") {
     const pages = exportPages(api, opts, ids);
     // Previews (and non-paged formats asked for "frames" here) show the first page.
@@ -254,7 +268,9 @@ export async function renderExport(
     return renderPaged(api, opts, pages);
   }
   const framed = opts.scope === "frame" ? frameElements(all, findFrame(api, opts.frameId ?? "").id) : null;
-  const elements = framed ? framed.elements : exportElements(api, opts.scope, ids);
+  let elements = framed ? framed.elements : exportElements(api, opts.scope, ids, undefined, opts.master);
+  // A drawing without frames shows the master around the whole picture (export time only).
+  if (!framed && opts.scope === "all" && !ids && opts.master !== false) elements = withExportMaster(api, elements);
   return renderElements(api, opts, elements, framed?.frame ?? null, previewMaxSize);
 }
 
@@ -266,7 +282,7 @@ export interface ExportPage {
 
 /** The pages of a paged export: one per frame for scope "frames" (empty frames skipped), else one. */
 export function exportPages(api: ExcalidrawImperativeAPI, opts: ExportOptions, ids?: ReadonlySet<string>): ExportPage[] {
-  const all = visibleElements(api.getSceneElements() as Live[]);
+  const all = sceneOf(api, opts.master);
   if (opts.scope === "frames") {
     const frames = shownFrames(api, all);
     const pages = frames
@@ -279,8 +295,9 @@ export function exportPages(api: ExcalidrawImperativeAPI, opts: ExportOptions, i
     const f = findFrame(api, opts.frameId ?? "");
     return [{ name: f.name, ...frameElements(all, f.id) }];
   }
-  const elements = exportElements(api, opts.scope, ids);
+  let elements = exportElements(api, opts.scope, ids, undefined, opts.master);
   if (!elements.length) throw new Error("nothing to export");
+  if (opts.scope === "all" && !ids && opts.master !== false) elements = withExportMaster(api, elements);
   return [{ name: "Diagram", elements, frame: null }];
 }
 
@@ -482,7 +499,7 @@ export async function renderFrameExports(
 ): Promise<{ name: string; extension: ExportExtension; data: ArrayBuffer | string }[]> {
   if (isPagedFormat(opts.format)) throw new Error(`${opts.format} puts every frame in one file: use renderExport`);
   if (opts.format === "doc") throw new Error("a document covers one picture: use scope all, selection or frame");
-  const all = visibleElements(api.getSceneElements() as Live[]);
+  const all = sceneOf(api, opts.master);
   const out: { name: string; extension: ExportExtension; data: ArrayBuffer | string }[] = [];
   for (const f of shownFrames(api, all)) {
     const { frame, elements } = frameElements(all, f.id);

@@ -2,6 +2,8 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { masterSummary, removeMaster, setFrameMaster, setMaster } from "../masterSync";
+import { CORNERS, MASTER_OF_KEY, MASTER_TEMPLATES } from "../../../shared/master";
 import { JUMP_SIZE_DEFAULT, normalizeJump } from "../../../shared/lineJumps";
 import { setJumpsEverywhere } from "../autoJumps";
 import { specFromScene } from "../../../shared/specFromScene";
@@ -169,6 +171,8 @@ function withInstanceOf(api: ExcalidrawImperativeAPI, el: El, o: Record<string, 
   const ref = instanceRef(el as unknown as CompEl);
   if (!ref) return o;
   const def = findComponent(getComponents(api), ref.component);
+  const page = el.customData?.[MASTER_OF_KEY];
+  if (typeof page === "string") o = { ...o, masterOf: page };
   return { ...o, instanceOf: { component: def?.name ?? ref.component, id: ref.component, version: def?.version ?? ref.version, ...(ref.overrides ? { overrides: Object.keys(ref.overrides) } : {}) } };
 }
 
@@ -663,13 +667,14 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           actualSize: p.actualSize === true,
           slideSize: p.slideSize === undefined ? "16:9" : p.slideSize === "4:3" || p.slideSize === "16:9" ? p.slideSize : fail('slideSize must be "16:9" or "4:3"'),
           title: typeof p.title === "string" && p.title.trim() ? p.title : host.tabs().find((t) => t.id === tabId)?.title,
+          master: p.master !== false,
         };
         if (format === "pdf" && opts.actualSize && opts.pageSize === "fit") throw new Error("actualSize needs pageSize a4 or letter");
         if (scope === "frames" && !isPagedFormat(format)) {
           const files = await renderFrameExports(api, opts);
           return { files };
         }
-        if (!exportElements(api, scope, ids, frameId).length) {
+        if (!exportElements(api, scope, ids, frameId, opts.master).length) {
           throw new Error(scope === "selection" && !ids ? "nothing to export: nothing is selected" : "nothing to export: the drawing is empty");
         }
         if (p.trace === true && getTrace()?.tabId !== tabId) throw new Error("trace: no trace is shown on this drawing (call trace with show: true first)");
@@ -723,10 +728,40 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           ...(getJumps(api) ? { jumps: getJumps(api) } : {}),
           ...(getFlows(api).length ? { flows: getFlows(api).map((f) => ({ id: f.id, name: f.name, steps: f.steps.length })) } : {}),
           ...(getComponents(api).length ? { components: getComponents(api).map((c) => ({ id: c.id, name: c.name, version: c.version })) } : {}),
+          ...(masterSummary(api) ? { master: masterSummary(api) } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
           bounds: all.length ? boundsOf(all) : null,
           elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => withInstanceOf(api, e, describe(e, map))),
         };
+      }
+
+      // ---------- master page (item 21) ----------
+      case "set_master": {
+        const { api } = await target(p);
+        if (p.frame !== undefined || p.show !== undefined) {
+          if (typeof p.frame !== "string" || typeof p.show !== "boolean") throw new Error("frame and show go together: {frame: \"Page 2\", show: false}");
+          setFrameMaster(api, findFrame(api, p.frame).id, p.show);
+          if (p.ids === undefined && p.template === undefined && p.component === undefined && p.anchor === undefined && p.fields === undefined && p.enabled === undefined) return { master: masterSummary(api) };
+        }
+        const template = p.template === undefined ? undefined : (MASTER_TEMPLATES.find((t) => t === p.template) ?? fail("template must be simple, engineering or network"));
+        const anchor = p.anchor && typeof p.anchor === "object" ? (p.anchor as Record<string, unknown>) : undefined;
+        if (anchor?.corner !== undefined && !CORNERS.includes(anchor.corner as never)) throw new Error("anchor.corner must be tl, tr, bl or br");
+        const fields = p.fields && typeof p.fields === "object" ? (p.fields as { title?: string; author?: string }) : undefined;
+        setMaster(api, {
+          ids: p.ids === undefined ? undefined : strArray(p.ids, "ids"),
+          template,
+          component: typeof p.component === "string" ? p.component : undefined,
+          anchor: anchor as never,
+          fields,
+          enabled: typeof p.enabled === "boolean" ? p.enabled : undefined,
+        });
+        return { master: masterSummary(api), hint: "every frame shows it; change its look by editing one copy and calling update_component with its name" };
+      }
+
+      case "remove_master": {
+        const { api } = await target(p);
+        if (!masterSummary(api)) return { removed: 0, message: "there was no master page" };
+        return { removed: removeMaster(api) };
       }
 
       // ---------- components (item 19) ----------

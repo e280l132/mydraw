@@ -11,6 +11,7 @@
 //                 overrides?}; the members of one instance share a group (the "instance group",
 //                 right after the definition's own groups in `groupIds`).
 import { cloneElements, type CloneEl } from "./cloneElements";
+import { normalizeMaster, type MasterSpec } from "./master";
 
 export const INSTANCE_KEY = "mydrawInstance";
 export const COMPONENTS_MAX = 200;
@@ -33,6 +34,8 @@ export interface ComponentDef {
   elements: CompEl[];
   /** Image files the elements use (fileId -> Excalidraw BinaryFileData), so the definition outlives its instances. */
   files?: Record<string, unknown>;
+  /** Master page (item 21, shared/master.ts): this component is shown on every frame. */
+  master?: MasterSpec;
 }
 
 /** What an instance keeps of its own when the definition changes. */
@@ -71,7 +74,7 @@ export interface IdGen {
 /** customData keys of an icon's look (recolor, hand-drawn): part of the `icon` override. */
 export const ICON_KEYS = ["mydrawIconColor", "mydrawOriginalSvg", "mydrawOriginalImage", "mydrawIconSketch"] as const;
 /** customData keys that belong to where an instance sits, never to the definition. */
-const PLACE_KEYS = ["mydrawZoneId", "mydrawPinned", INSTANCE_KEY] as const;
+const PLACE_KEYS = ["mydrawZoneId", "mydrawPinned", "mydrawMasterOf", INSTANCE_KEY] as const;
 const OVERRIDE_FIELDS = ["text", "strokeColor", "backgroundColor", "props", "icon", "link"] as const;
 type OverrideField = (typeof OVERRIDE_FIELDS)[number];
 
@@ -103,7 +106,8 @@ export function normalizeComponents(raw: unknown): ComponentDef[] {
       .slice(0, ELEMENTS_MAX);
     if (!elements.length) continue;
     const files = r.files && typeof r.files === "object" && !Array.isArray(r.files) ? (r.files as Record<string, unknown>) : undefined;
-    out.push({ id, name, version: Math.max(1, Math.floor(num(r.version, 1))), elements, ...(files && Object.keys(files).length ? { files } : {}) });
+    const master = normalizeMaster(r.master);
+    out.push({ id, name, version: Math.max(1, Math.floor(num(r.version, 1))), elements, ...(files && Object.keys(files).length ? { files } : {}), ...(master ? { master } : {}) });
     if (out.length >= COMPONENTS_MAX) break;
   }
   return out;

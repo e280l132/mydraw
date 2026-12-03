@@ -225,6 +225,7 @@ const server = new McpServer(
       "Animated flow: flow: true | a speed (slow | normal | fast) | a style (dashes, reverse, both, packets, pulse, comet, breathe, draw) | {style, speed} on arrows (add_elements, connect, update_elements, build_diagram edges and kinds) animates the arrow on screen, in presentations and in SVG / HTML exports; other formats show it still. Use it on the one path the viewer should follow; get_scene shows flow on those arrows.",
       "Explain a drawing: the document_diagram prompt reads it without changes and writes Markdown (overview, zones, roles, data flows, dependencies, single points of failure, open questions); export {format: \"doc\", path: \"x.md\"} writes a template document (zones, inventory table, connections, steps) as x.md + the x.svg it links.",
       "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
+      "Title block / page numbers on every page: set_master {template: \"engineering\" | \"simple\" | \"network\", anchor: {corner, dx, dy}, fields: {title, author}} (or ids of elements you drew, with {page} / {pages} / {date} / {title} / {file} / {version} / {author} in their text) puts one locked copy on every frame; export {master: false} leaves it out; get_scene shows `master` and `masterOf` (the frame) on the copies.",
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
@@ -394,6 +395,7 @@ tool(
     actualSize: z.boolean().optional().describe("PDF on a4/letter at 100% instead of fitted (may span several sheets)"),
     slideSize: z.enum(["16:9", "4:3"]).optional().describe("PPTX slide size, default 16:9"),
     trace: z.boolean().optional().describe("Dim the export like the trace shown in the app (trace {show: true} first); exports ignore a trace otherwise"),
+    master: z.boolean().optional().describe("false = leave the master page (title block) out; default true (set_master)"),
   },
   call("export"),
 );
@@ -1152,6 +1154,36 @@ tool(
   "Save an edited instance as the component's new definition (version + 1) and update every instance (one undo step). ids: elements of the instance you edited (any one member finds it); extra plain element ids are added to the component. Instances keep their position, size, label, properties, colours and arrows; fields an instance overrides (placed with its own label/properties) are not taken into the definition.",
   { drawing, name: z.string().describe("Component name or id"), ids },
   call("update_component"),
+);
+// master page (item 21)
+const anchor = z
+  .object({
+    corner: z.enum(["tl", "tr", "bl", "br"]).optional().describe("Frame corner (default br = bottom right)"),
+    dx: z.number().optional().describe("px in from the corner's side (default 20)"),
+    dy: z.number().optional().describe("px in from the corner's top/bottom (default 20)"),
+  })
+  .describe("Where on every frame: a corner plus an inward offset");
+tool(
+  "set_master",
+  "Master page: a title block (or logo, legend, footer) drawn once and shown on every frame (page) as a locked copy, and in every export. Give ids (those elements become the master and leave the canvas; their place in their frame becomes the anchor), template (simple | engineering | network starter title block) or component (an existing component's name or id). Without any of those it changes the current master (anchor, fields, enabled). Texts of the master may hold fields filled per page: {title} {page} {pages} {date} {file} {version} {author}; pages are frames in reading order. New frames get it, deleted frames lose it, moved / resized frames keep it at the anchor. Drawings without frames show it in exports only. One undo step. To change its look, edit one copy's elements and call update_component with the master's name.",
+  {
+    drawing,
+    ids: ids.optional(),
+    template: z.enum(["simple", "engineering", "network"]).optional(),
+    component: z.string().optional(),
+    anchor: anchor.optional(),
+    fields: z.object({ title: z.string().optional(), author: z.string().optional() }).optional().describe("{title} (default: the file name) and {author}; \"\" clears"),
+    enabled: z.boolean().optional().describe("false hides it on every page (kept for later)"),
+    frame: z.string().optional().describe("With show: a frame name or id to switch the master on/off for that page alone"),
+    show: z.boolean().optional(),
+  },
+  call("set_master"),
+);
+tool(
+  "remove_master",
+  "Remove the master page: every frame loses its title block (one undo step). The component stays in the drawing as a plain component.",
+  { drawing },
+  call("remove_master"),
 );
 // tables (item 20)
 tool(

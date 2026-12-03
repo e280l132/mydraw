@@ -66,6 +66,8 @@ import { DEFAULT_PAGE_VIEW } from "../../shared/canvasGuides";
 import { Minimap } from "./Minimap";
 import { Rulers } from "./Rulers";
 import { ScaleDialog } from "./ScaleDialog";
+import { MasterPageDialog } from "./MasterPageDialog";
+import { setMasterInfo, syncMaster } from "./masterSync";
 import { RulesDialog } from "./RulesDialog";
 import { DataSourcesDialog } from "./DataSourcesDialog";
 import { armDimension, measureSelection, selectionMeasure, syncDimensions } from "./dimensionOps";
@@ -350,6 +352,7 @@ export function App() {
   const [componentsTick, setComponentsTick] = useState(0);
   const [scaleOpen, setScaleOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [masterOpen, setMasterOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   // Show what Claude is changing (item 15): tabs Claude changed while they were not shown get a dot.
   const [agentTabs, setAgentTabs] = useState<string[]>([]);
@@ -668,6 +671,8 @@ export function App() {
     dataLinks.current.get(id)?.();
     dataLinks.current.set(id, registerDataLinks(api, () => tabsRef.current.find((t) => t.id === id)?.filePath ?? null));
     if (id === activeRef.current) setPalette([...getMeta(api).palette]);
+    const t = getTab(id);
+    if (t) setMasterInfo(api, { file: t.filePath ? (t.filePath.split(/[\\/]/).pop() ?? t.title) : t.title, version: "" });
   }, []);
 
   const onChange = useCallback(
@@ -693,6 +698,7 @@ export function App() {
         deselectHidden(zoneApi, elements, appState);
         syncPlaceholders(zoneApi, elements, appState);
         syncTables(zoneApi, elements, appState);
+        syncMaster(zoneApi, elements, appState);
         syncRules(zoneApi, elements, appState.cursorButton === "down");
         showTemplateWhileEditing(id, elements, appState);
       }
@@ -1728,6 +1734,9 @@ export function App() {
         case "drawingScale":
           if (apis.current.get(activeRef.current)) setScaleOpen(true);
           return;
+        case "masterPage":
+          if (apis.current.get(activeRef.current)) setMasterOpen(true);
+          return;
         case "dimensionLine": {
           const api = apis.current.get(activeRef.current);
           if (!api) return;
@@ -2434,6 +2443,28 @@ export function App() {
     return () => window.removeEventListener(FLOWS_EVENT, on);
   }, [patchTab, scheduleBackground]);
 
+  // Master page fields (item 21): {file} / {title} from the tab, {version} = the latest named version.
+  const namedVersions = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const t of tabs) {
+      const api = apis.current.get(t.id);
+      if (!api) continue;
+      const file = t.filePath ? (t.filePath.split(/[\\/]/).pop() ?? t.title) : t.title;
+      setMasterInfo(api, { file, version: (t.filePath && namedVersions.current.get(t.filePath)) || "" });
+      if (!t.filePath || t.dirty || !getComponents(api).some((d) => d.master)) continue;
+      const path = t.filePath;
+      void bridge
+        .listSnapshots(path)
+        .then((list) => {
+          const named = list.filter((v) => v.name).sort((a, b) => b.time - a.time)[0]?.name ?? "";
+          namedVersions.current.set(path, named);
+          const a = apis.current.get(t.id);
+          if (a) setMasterInfo(a, { file, version: named });
+        })
+        .catch(() => undefined);
+    }
+  }, [tabs, componentsTick]);
+
   // Components changed (item 19): the panel's "This drawing" tab re-reads them; an edit leaves the drawing unsaved.
   useEffect(() => {
     const on = (e: Event) => {
@@ -2847,7 +2878,7 @@ export function App() {
           quick={settings?.quickConnect ?? DEFAULT_QUICK_CONNECT}
           insertSketch={insertSketch}
           captionPrefs={settings}
-          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen || rulesOpen || dataOpen}
+          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen || masterOpen || rulesOpen || dataOpen}
           onToast={showToast}
           onOpenSettings={() => setShortcutsOpen(true)}
         />
@@ -2876,7 +2907,7 @@ export function App() {
           key={`tip-${activeId}`}
           tabId={activeId}
           getApi={getActiveApi}
-          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen || rulesOpen || dataOpen}
+          blocked={shortcutsOpen || fontsOpen || helpOpen || inventoryOpen || importOpen || historyOpen || exportOpen || paletteOpen || findOpen || picking || packsOpen || !!saveSelection || !!renaming || !!styleEditing || replacing || scaleOpen || masterOpen || rulesOpen || dataOpen}
         />
       )}
       {presenting && activeApi && (
@@ -2929,6 +2960,7 @@ export function App() {
       )}
       {importOpen && activeApi && <ImportDialog onClose={() => setImportOpen(false)} onDone={showToast} />}
       {scaleOpen && activeApi && <ScaleDialog api={activeApi} onClose={() => setScaleOpen(false)} onDone={showToast} />}
+      {masterOpen && activeApi && <MasterPageDialog key={`master-${activeId}`} tabId={activeId} api={activeApi} onClose={() => setMasterOpen(false)} onDone={showToast} />}
       {rulesOpen && activeApi && <RulesDialog key={`rules-${activeId}`} api={activeApi} onClose={() => setRulesOpen(false)} />}
       {dataOpen && activeApi && <DataSourcesDialog key={`data-${activeId}`} api={activeApi} onClose={() => setDataOpen(false)} onToast={showToast} />}
       {replacing && activeApi && (

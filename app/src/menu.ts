@@ -200,6 +200,7 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Edit Component", click: cmd({ type: "editComponent" }) },
         { label: "Detach Instance", click: cmd({ type: "detachInstance" }) },
         { label: "Select All Instances", click: cmd({ type: "selectInstances" }) },
+        { label: "Master Page…", click: cmd({ type: "masterPage" }) },
         { type: "separator" },
         { label: "Insert Table", click: cmd({ type: "insertTable" }) },
         { type: "separator" },

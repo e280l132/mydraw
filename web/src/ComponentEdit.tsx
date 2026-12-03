@@ -8,6 +8,8 @@ import { viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { instanceRef, instancesOf, type CompEl } from "../../shared/components";
 import { finishEdit, getEdit, onEditChange, startEdit } from "./componentOps";
+import { editMaster } from "./masterSync";
+import { MASTER_OF_KEY } from "../../shared/master";
 import { getComponents } from "./drawingMeta";
 import { elementAt } from "./library/pickColor";
 import { Modal } from "./library/dialogs";
@@ -32,6 +34,14 @@ export function ComponentEditBar({ tabId, getApi, onToast }: Props) {
       if (!api) return;
       const p = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, api.getAppState());
       const hit = elementAt(api, p.x, p.y, { labels: true });
+      if (hit && hit.customData?.[MASTER_OF_KEY] && instanceRef(hit as unknown as CompEl)) {
+        // Master page (item 21): any part of the title block edits the master, fields shown.
+        e.preventDefault();
+        e.stopPropagation();
+        const err = editMaster(tabId, api, hit.id);
+        if (err) onToast(err, true);
+        return;
+      }
       if (!hit || hit.type === "text" || !instanceRef(hit as unknown as CompEl)) return;
       e.preventDefault();
       e.stopPropagation();

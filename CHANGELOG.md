@@ -4,6 +4,10 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.7
+
+- Master page: a title block drawn once and shown on every page (frame) and in every export. Diagram → Master page… starts from a Simple, Engineering or Network title block, or turns the selected shapes into the master (where they sit in their frame becomes its place). Texts in it can show {title}, {page}, {pages}, {date}, {file}, {version} (the latest named version) and {author}, filled in per page in reading order. New frames get it, deleted frames lose it, and moving or resizing a frame keeps it in its corner. Pick the corner and distance, set the title and author, switch it off for one page or all, or double-click it to edit (Done updates every page). Exports can leave it out (Export dialog, `master: false`); a drawing without frames shows it in exports only. Claude can set it with `set_master` / `remove_master`
+
 ## 0.6
 
 - The shape toolbar has mydraw's own tools after Excalidraw's: Table (pick rows × columns) and Zone

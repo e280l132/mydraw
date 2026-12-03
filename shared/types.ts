@@ -242,6 +242,8 @@ export type MenuCommand =
   | { type: "toggleRulers" }
   | { type: "clearGuides" }
   | { type: "drawingScale" }
+  /** Master page dialog (item 21). */
+  | { type: "masterPage" }
   | { type: "conditionalFormatting" }
   | { type: "dataSources" }
   | { type: "refreshInfra" }

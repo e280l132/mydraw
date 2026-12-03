@@ -5438,6 +5438,95 @@ assert.ok((await cmLabels()).includes("core-rtr"), "...with its own label");
 assert.ok((await call("get_scene")).elements.some((e) => e.type === "arrow" && e.from === "cmA" && e.to === "cmB"), "...and the edge is bound to it");
 await call("save", { path: cmPath });
 
+step("Master page (item 21): a starter title block on 3 frames with the right {page}/{pages}, a new frame gets one, a deleted frame loses it, a moved / resized frame keeps it at the anchor; Edit master (dialog) shows the fields and Done updates every page; SVG / PDF exports show it, master: false leaves it out; on / off and per-page opt-out in the dialog");
+await call("new_drawing", { title: "Master" });
+await call("add_elements", {
+  elements: [
+    { type: "frame", id: "mpA", x: 0, y: 300, width: 600, height: 400, name: "One", children: [] },
+    { type: "frame", id: "mpB", x: 700, y: 300, width: 600, height: 400, name: "Two", children: [] },
+    { type: "frame", id: "mpC", x: 0, y: 800, width: 600, height: 400, name: "Three", children: [] },
+    { type: "rectangle", id: "mpR", x: 40, y: 340, width: 120, height: 60, label: "web" },
+  ],
+});
+await call("raw_update", { elements: [{ id: "mpR", frameId: "mpA" }] });
+const mpSet = await call("set_master", { template: "simple", fields: { title: "Core network", author: "Ops" } });
+assert.equal(mpSet.master.component, "Title block", "set_master template makes the master component");
+const mpMembers = async () => t((x) => x.api().getSceneElements().filter((e) => !e.isDeleted && e.customData?.mydrawMasterOf).map((e) => ({ id: e.id, type: e.type, frame: e.customData.mydrawMasterOf, frameId: e.frameId, locked: e.locked, text: e.text, x: e.x, y: e.y, w: e.width, h: e.height, bg: e.backgroundColor })));
+const mpPageText = async () => {
+  const out = {};
+  for (const m of await mpMembers()) if (m.type === "text" && /Page/.test(m.text)) out[m.frame] = m.text.replace(/^.*·\s*/, "");
+  return out;
+};
+await waitFor(async () => JSON.stringify(await mpPageText()) === JSON.stringify({ mpA: "Page 1 of 3", mpB: "Page 2 of 3", mpC: "Page 3 of 3" }), "every frame shows its own page number");
+const mpAll = await mpMembers();
+assert.ok(mpAll.every((m) => m.locked === true && m.frameId === m.frame), "master copies are locked children of their frame");
+assert.ok(mpAll.some((m) => m.text === "Core network"), "{title} comes from the master's fields");
+const mpBox = (f, all) => all.filter((m) => m.frame === f && m.type === "rectangle").sort((a, b) => b.w * b.h - a.w * a.h)[0];
+let mpRect = mpBox("mpA", mpAll);
+const mpFrame = async (id) => t((x, fid) => { const f = x.api().getSceneElements().find((e) => e.id === fid); return { x: f.x, y: f.y, w: f.width, h: f.height }; }, id);
+const mpFA = await mpFrame("mpA");
+assert.ok(Math.abs(mpRect.x + mpRect.w - (mpFA.x + mpFA.w - 20)) < 1 && Math.abs(mpRect.y + mpRect.h - (mpFA.y + mpFA.h - 20)) < 1, `bottom-right anchor 20 px in, got ${mpRect.x + mpRect.w},${mpRect.y + mpRect.h}`);
+const mpScene = await call("get_scene");
+assert.equal(mpScene.master.pages, 3, "get_scene shows the master");
+assert.ok(mpScene.elements.some((e) => e.masterOf === "mpB"), "...and masterOf on the copies");
+// A new frame gets one; page counts follow.
+await call("add_elements", { elements: [{ type: "frame", id: "mpD", x: 700, y: 800, width: 600, height: 400, name: "Four", children: [] }] });
+await waitFor(async () => (await mpPageText()).mpD === "Page 4 of 4" && (await mpPageText()).mpA === "Page 1 of 4", "a new frame gets the master; every page now says of 4");
+// Moving / resizing a frame keeps the master at the anchor.
+await call("raw_update", { elements: [{ id: "mpB", x: 760, width: 700 }] });
+await waitFor(async () => {
+  const r = mpBox("mpB", await mpMembers());
+  const f = await mpFrame("mpB");
+  return r && f.w === 700 && Math.abs(r.x + r.w - (f.x + f.w - 20)) < 1;
+}, "a moved / resized frame keeps its master at the anchor");
+// A deleted frame loses it.
+await call("delete_elements", { ids: ["mpD"] });
+await waitFor(async () => !(await mpMembers()).some((m) => m.frame === "mpD") && (await mpPageText()).mpC === "Page 3 of 3", "a deleted frame's master goes; pages count 3 again");
+// Edit master from the dialog: the fields show while editing; Done updates every page.
+await t((x) => x.command({ type: "masterPage" }));
+await page.waitForSelector(".md-master", { timeout: 5000 });
+assert.equal(await page.locator(".md-master-status").getAttribute("data-enabled"), "1");
+await page.locator(".md-master-edit").click();
+await waitFor(async () => (await page.locator(".md-comp-edit").count()) === 1, "Edit master opens Edit component mode");
+await waitFor(async () => (await mpMembers()).some((m) => m.frame === "mpA" && m.text === "{title}"), "...the edited copy shows its fields");
+const mpEditRect = mpBox("mpA", await mpMembers());
+await call("update_elements", { updates: [{ id: mpEditRect.id, backgroundColor: "#ffec99" }] });
+await page.locator(".md-comp-done").click();
+await waitFor(async () => {
+  const all = await mpMembers();
+  return ["mpA", "mpB", "mpC"].every((f) => mpBox(f, all)?.bg === "#ffec99") && all.every((m) => m.locked === true);
+}, "Done: every page's title block follows the edit (locked again)");
+assert.deepEqual(await mpPageText(), { mpA: "Page 1 of 3", mpB: "Page 2 of 3", mpC: "Page 3 of 3" }, "...with the right page numbers");
+assert.equal((await call("list_components")).components.find((c) => c.name === "Title block").version, 2, "the master is version 2");
+// Exports.
+const mpSvg = await call("export", { path: path.join(work, "master-b.svg"), scope: "frame", frame: "Two" });
+assert.ok(mpSvg);
+assert.ok(fs.readFileSync(path.join(work, "master-b.svg"), "utf8").includes("Page 2 of 3"), "a frame's SVG shows its master");
+await call("export", { path: path.join(work, "master-b-off.svg"), scope: "frame", frame: "Two", master: false });
+assert.ok(!fs.readFileSync(path.join(work, "master-b-off.svg"), "utf8").includes("Page 2 of 3"), "master: false leaves it out");
+await call("export", { path: path.join(work, "master.pdf"), scope: "frames" });
+await call("export", { path: path.join(work, "master-off.pdf"), scope: "frames", master: false });
+const mpPdf = fs.readFileSync(path.join(work, "master.pdf"));
+assert.equal((mpPdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length, 3, "PDF of the frames: 3 pages");
+assert.ok(mpPdf.length > fs.readFileSync(path.join(work, "master-off.pdf")).length, "the PDF with the master holds more than without");
+// Dialog: per-page opt-out and on / off.
+await t((x) => x.command({ type: "masterPage" }));
+await page.waitForSelector(".md-master", { timeout: 5000 });
+await page.locator('.md-master-frame[data-frame="mpC"]').uncheck();
+await waitFor(async () => !(await mpMembers()).some((m) => m.frame === "mpC") && (await mpPageText()).mpB === "Page 2 of 3", "a page can opt out (others still count it)");
+await page.locator('.md-master-frame[data-frame="mpC"]').check();
+await page.locator(".md-master-enabled").uncheck();
+await waitFor(async () => (await mpMembers()).length === 0, "switched off: no page shows it");
+await page.locator(".md-master-enabled").check();
+await waitFor(async () => Object.keys(await mpPageText()).length === 3, "switched on again: every page");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-master").count()) === 0, "Esc closes the dialog");
+const mpPath = path.join(work, "master.excalidraw");
+await call("save", { path: mpPath });
+assert.equal(JSON.parse(fs.readFileSync(mpPath, "utf8")).mydrawData.components.find((c) => c.master).master.anchor.corner, "br", "the master is saved on its component");
+await call("remove_master", {});
+await waitFor(async () => (await mpMembers()).length === 0, "remove_master takes it off every page");
+
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");

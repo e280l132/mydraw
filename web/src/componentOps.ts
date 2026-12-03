@@ -69,7 +69,7 @@ function addDefFiles(api: ExcalidrawImperativeAPI, def: ComponentDef) {
  * Text members measured again (an instance's own label, a definition whose text changed size) and
  * kept aligned where the definition put them (centre / right, middle / bottom).
  */
-function fitTexts(els: El[]): El[] {
+export function fitTexts(els: El[]): El[] {
   return els.map((e) => {
     if (e.type !== "text" || e.isDeleted) return e;
     const t = e as El & { text: string; originalText?: string; fontSize: number; fontFamily: number; textAlign?: string; verticalAlign?: string; containerId?: string | null };
@@ -190,6 +190,14 @@ export function instanceInfo(api: ExcalidrawImperativeAPI, id: string): { def: C
 
 // ---------- updating every instance ----------
 
+const MASTER_OF = "mydrawMasterOf";
+type MasterRebuild = (api: ExcalidrawImperativeAPI, scene: readonly El[]) => { changed: El[]; added: El[] };
+let masterRebuild: MasterRebuild | null = null;
+/** web/src/masterSync.ts: rebuild the master page instances after the master's definition changed. */
+export function setMasterRebuild(fn: MasterRebuild): void {
+  masterRebuild = fn;
+}
+
 /**
  * Every instance of `old` brought to `next` (one undo step) and the definition saved. `edited`: the
  * instance the new definition was made from, with elements added to it while editing.
@@ -201,6 +209,12 @@ export function syncComponent(api: ExcalidrawImperativeAPI, old: ComponentDef, n
   const added: El[] = [];
   const g = gen();
   for (const inst of insts) {
+    if (masterRebuild && inst.members.some((m) => m.customData?.[MASTER_OF])) {
+      // Master page (item 21): its instances are rebuilt below, with what was drawn while editing.
+      const gone = [...asEl(inst.members), ...(edited && inst.key === edited.key ? edited.added : [])];
+      changed.push(...gone.map((e) => ({ ...e, isDeleted: true, version: e.version + 1, versionNonce: randomInt() }) as El));
+      continue;
+    }
     let members = inst.members;
     if (edited && inst.key === edited.key) {
       // New elements join the instance under their own id as key (defElementsFrom used it).
@@ -211,10 +225,17 @@ export function syncComponent(api: ExcalidrawImperativeAPI, old: ComponentDef, n
     added.push(...fitTexts(asEl(r.added)));
   }
   const arrows = rerouteOutside(api, [...changed, ...added]);
-  commitScene(api, [...changed, ...arrows], added, appState);
-  const files = { ...(next.files ?? {}) };
   setComponents(api, upsertComponent(getComponents(api), next));
-  addDefFiles(api, { ...next, files });
+  addDefFiles(api, next);
+  if (masterRebuild && next.master) {
+    const byId = new Map([...changed, ...arrows].map((e) => [e.id, e]));
+    const scene = [...live(api).map((e) => byId.get(e.id) ?? e), ...added];
+    const m = masterRebuild(api, scene);
+    const seen = new Set(changed.map((e) => e.id));
+    changed.push(...m.changed.filter((e) => !seen.has(e.id)));
+    added.push(...m.added);
+  }
+  commitScene(api, [...changed, ...arrows], added, appState);
   return { instances: insts.length };
 }
 
@@ -222,7 +243,7 @@ export function syncComponent(api: ExcalidrawImperativeAPI, old: ComponentDef, n
 export function definitionFrom(api: ExcalidrawImperativeAPI, old: ComponentDef, members: readonly El[], opts: { before?: Map<string, CompEl>; overrides?: Map<string, Overrides> } = {}): { next: ComponentDef; offset: { x: number; y: number } } {
   const { elements, offset } = defElementsFrom(asComp(members), { old, ...opts });
   const files = filesOf(api, elements);
-  const next: ComponentDef = { id: old.id, name: old.name, version: old.version + 1, elements, ...(Object.keys(files).length ? { files } : {}) };
+  const next: ComponentDef = { id: old.id, name: old.name, version: old.version + 1, elements, ...(Object.keys(files).length ? { files } : {}), ...(old.master ? { master: old.master } : {}) };
   return { next, offset };
 }
 

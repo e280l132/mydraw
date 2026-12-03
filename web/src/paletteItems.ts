@@ -121,6 +121,7 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Diagram", "Flows (story steps): open / close the panel", { type: "toggleFlows" }, { keywords: "flow flows story stories walkthrough walk through steps tour scenario sequence narrative playback" });
   cmd("Diagram", "Play flow", { type: "playFlow" }, { keywords: "flow flows story play playback walkthrough steps tour present dim highlight caption" });
   cmd("Diagram", "Save trace as flow", { type: "saveTraceAsFlow" }, { keywords: "trace flow save story steps path dependencies" });
+  cmd("Diagram", "Master page… (title block on every page)", { type: "masterPage" }, { keywords: "master page title block footer header page number sheet every frame legend logo date author revision" }),
   cmd("Edit", "Create component from selection…", { type: "createComponent" }, { keywords: "component components symbol master reusable linked copies instance template make new" });
   cmd("Edit", "Edit component (every instance follows)", { type: "editComponent" }, { keywords: "component components edit master symbol instance linked update all copies" });
   cmd("Edit", "Detach instance (plain shapes)", { type: "detachInstance" }, { keywords: "component instance detach unlink break link plain shapes" });
