@@ -63,6 +63,8 @@ export interface AskRequest {
   resume?: string;
   /** Ask only: reply with an outline first and change nothing (the user answers "build it" in a follow-up). */
   plan?: boolean;
+  /** Propose as draft (item 31): `drawing` is a draft tab of this drawing; the changes stay in the draft. */
+  draftOf?: { id: string; title: string };
 }
 
 /** Session ids as claude prints them (uuids); anything else is ignored. */
@@ -92,6 +94,9 @@ export function normalizeAskRequest(raw: unknown): AskRequest {
     model: normalizeAskSettings({ model: r.model }).model,
     ...(resume ? { resume } : {}),
     ...(mode === "ask" && r.plan === true ? { plan: true } : {}),
+    ...(mode !== "document" && r.draftOf && typeof r.draftOf === "object" && str((r.draftOf as Record<string, unknown>).id, 200)
+      ? { draftOf: { id: str((r.draftOf as Record<string, unknown>).id, 200), title: str((r.draftOf as Record<string, unknown>).title, 200) } }
+      : {}),
   };
 }
 
@@ -117,6 +122,11 @@ export function askSystemPrompt(req: AskRequest): string {
     "You are running inside the mydraw app (a local Excalidraw editor), started from its Ask Claude box. The user watches the drawing change live and cannot answer follow-up questions during this run.",
     `Work only with the mydraw MCP tools, on the drawing ${quote(req.drawing.id)}${req.drawing.title ? ` (titled ${quote(req.drawing.title)})` : ""}: pass drawing: ${quote(req.drawing.id)} on every call. Do not touch other drawings.`,
     scopeLine(req),
+    ...(req.draftOf
+      ? [
+          `PROPOSE AS DRAFT: ${quote(req.drawing.id)} is a draft of the drawing ${quote(req.draftOf.id)}${req.draftOf.title ? ` (${quote(req.draftOf.title)})` : ""}, opened for this request. Make every change in the draft (drawing: ${quote(req.drawing.id)}); the user reviews it (Diff) and applies or discards it. Never edit the drawing itself and never call apply_draft or discard_draft.`,
+        ]
+      : []),
     "Look before you change: get_scene (and screenshot when the layout matters). Each tool call is one undo step for the user, so prefer a few well-aimed calls over many tiny ones.",
     "Do not save, export, copy to the clipboard, open or create drawings, or change the stencil library, themes or presets unless the user asked for exactly that.",
     "If the request is unclear, make the smallest reasonable change and say what you assumed. Finish with 1-3 short plain sentences for the user (no headings, no lists): what you changed, or why you changed nothing.",
@@ -156,6 +166,8 @@ export function askPrompt(req: AskRequest): string {
 
 /** MCP tools Claude may not call from the box: they change app-wide data, not the drawing. */
 export const ASK_DISALLOWED_TOOLS = ["delete_stencil", "delete_style_preset", "delete_theme", "add_stencil_file"].map((t) => `mcp__mydraw__${t}`);
+/** A run proposing a draft may not apply or discard it: the user decides. */
+export const ASK_DRAFT_DISALLOWED_TOOLS = ["apply_draft", "discard_draft"].map((t) => `mcp__mydraw__${t}`);
 /** Tidy and Polish also may not edit raw elements or replace the scene: those leave arrows unbound and badges behind. */
 export const ASK_RECIPE_DISALLOWED_TOOLS = ["raw_update", "set_scene"].map((t) => `mcp__mydraw__${t}`);
 
@@ -195,7 +207,7 @@ export function claudeArgs(req: AskRequest, mcpConfig: string): string[] {
     "--tools=",
     // Document runs only read: just the read tools are allowed (and the server refuses the rest too).
     req.mode === "document" ? `--allowedTools=${READ_ONLY_TOOLS.map((t) => `mcp__mydraw__${t}`).join(",")}` : "--allowedTools=mcp__mydraw",
-    `--disallowedTools=${[...ASK_DISALLOWED_TOOLS, ...(req.mode === "ask" ? [] : ASK_RECIPE_DISALLOWED_TOOLS)].join(",")}`,
+    `--disallowedTools=${[...ASK_DISALLOWED_TOOLS, ...(req.mode === "ask" ? [] : ASK_RECIPE_DISALLOWED_TOOLS), ...(req.draftOf ? ASK_DRAFT_DISALLOWED_TOOLS : [])].join(",")}`,
     `--append-system-prompt=${askSystemPrompt(req)}`,
     // Sessions are kept (in Claude Code's own store, under the box's working folder) so a follow-up
     // in the box can continue the conversation.

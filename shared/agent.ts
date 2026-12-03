@@ -113,6 +113,8 @@ export const READ_ONLY_TOOLS = [
   "play_flow",
   // Components (item 19): reading them.
   "list_components",
+  // Drafts (item 31): what a draft would change.
+  "diff_draft",
 ] as const;
 
 /** Why a read-only run may not make this call, or null when it may. */

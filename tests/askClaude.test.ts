@@ -228,3 +228,14 @@ describe("document mode (item 16)", () => {
     expect(readOnlyRefusal("export", {})).toMatch(/read-only/);
   });
 });
+
+describe("propose as draft (item 31)", () => {
+  it("keeps draftOf, tells Claude to stay in the draft and forbids applying it", () => {
+    const r = normalizeAskRequest(req({ drawing: { id: "draft-tab", title: "Draft: x" }, draftOf: { id: "tab-1", title: "Homelab" } }));
+    expect(r.draftOf).toEqual({ id: "tab-1", title: "Homelab" });
+    expect(askSystemPrompt(r)).toMatch(/PROPOSE AS DRAFT: "draft-tab" is a draft of the drawing "tab-1"/);
+    expect(claudeArgs(r, "{}").find((a) => a.startsWith("--disallowedTools="))).toMatch(/mcp__mydraw__apply_draft,mcp__mydraw__discard_draft/);
+    expect(normalizeAskRequest(req({ mode: "document", prompt: "", draftOf: { id: "tab-1", title: "" } })).draftOf).toBeUndefined();
+    expect(askSystemPrompt(req())).not.toMatch(/PROPOSE AS DRAFT/);
+  });
+});

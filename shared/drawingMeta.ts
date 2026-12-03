@@ -13,6 +13,7 @@ import { normalizeSources, type DataSource } from "./dataLink";
 import { normalizeFlows, type Flow } from "./flows";
 import { normalizeComponents, type ComponentDef } from "./components";
 import { isPlainLayers, normalizeLayers, type Layer } from "./layers";
+import { normalizeDrafts, type Draft } from "./drafts";
 
 export const META_KEY = "mydraw";
 /**
@@ -44,6 +45,8 @@ export interface DrawingMeta {
   components?: ComponentDef[];
   /** Layers (shared/layers.ts), bottom to top, in the file's "mydrawData" key; absent = the default layer only. */
   layers?: Layer[];
+  /** Drafts / future state (shared/drafts.ts), in the file's "mydrawData" key. */
+  drafts?: Draft[];
 }
 
 /** The "mydrawData" part of a drawing's meta (absent when empty). */
@@ -54,18 +57,20 @@ export function dataBlockOf(meta: DrawingMeta): Record<string, unknown> | null {
   if (meta.flows?.length) out.flows = meta.flows;
   if (meta.components?.length) out.components = meta.components;
   if (meta.layers?.length && !isPlainLayers(meta.layers)) out.layers = meta.layers;
+  if (meta.drafts?.length) out.drafts = meta.drafts;
   return Object.keys(out).length ? out : null;
 }
 
 /** Untrusted "mydrawData" value -> the meta fields it holds. */
-export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources" | "flows" | "components" | "layers"> {
+export function dataFromFile(raw: unknown): Pick<DrawingMeta, "rules" | "dataSources" | "flows" | "components" | "layers" | "drafts"> {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const rules = normalizeRules(r.rules);
   const dataSources = normalizeSources(r.dataSources);
   const flows = normalizeFlows(r.flows);
   const components = normalizeComponents(r.components);
   const layers = normalizeLayers(r.layers);
-  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}), ...(flows.length ? { flows } : {}), ...(components.length ? { components } : {}), ...(layers.length ? { layers } : {}) };
+  const drafts = normalizeDrafts(r.drafts);
+  return { ...(rules.length ? { rules } : {}), ...(dataSources.length ? { dataSources } : {}), ...(flows.length ? { flows } : {}), ...(components.length ? { components } : {}), ...(layers.length ? { layers } : {}), ...(drafts.length ? { drafts } : {}) };
 }
 
 const HEX = /^#[0-9a-f]{6}$/;

@@ -168,6 +168,10 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   add("Edit", "Remove links from selection", c.clearLinks, { keywords: "hyperlink unlink" });
   cmd("View", "Start presentation (frames as slides)", { type: "present" }, { hint: sc("present"), keywords: "slides fullscreen present show pages" });
   cmd("File", "Version history…", { type: "versionHistory" }, { hint: sc("versionHistory"), keywords: "snapshots restore previous older undo save compare diff scrub" });
+  cmd("File", "Drafts…", { type: "drafts" }, { hint: sc("drafts"), keywords: "draft drafts future state proposal plan change request branch what if to-be apply discard" }),
+  cmd("File", "New draft", { type: "newDraft" }, { keywords: "draft future state proposal branch what if to-be start" }),
+  cmd("File", "Apply draft", { type: "applyDraft" }, { keywords: "draft merge accept apply future state proposal" }),
+  cmd("File", "Discard draft", { type: "discardDraft" }, { keywords: "draft throw away reject discard proposal" }),
   cmd("File", "Save named version…", { type: "saveNamedVersion" }, { hint: sc("saveNamedVersion"), keywords: "snapshot milestone checkpoint tag label version history keep" });
   cmd("Preferences", "Fonts…", { type: "fonts" }, { keywords: "font typeface handwriting hand drawn cartoon comic professional serif sans mono download google install" }),
   cmd("Preferences", "Quick connect shortcuts…", { type: "quickConnectSettings" }, { keywords: "keyboard modifiers option command shift click handle plus arrow link rebind settings preferences" });

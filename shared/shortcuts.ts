@@ -35,6 +35,7 @@ export const SHORTCUTS = {
   pin: "⇧⌥⌘P",
   trace: "⇧⌥⌘T",
   swimlanes: "⇧⌥⌘W",
+  drafts: "⇧⌥⌘D",
   align: "⇧⌘←/→/↑/↓",
   quickAdd: "⌥⌘←/→/↑/↓",
   quickAddCopy: "⇧⌥⌘←/→/↑/↓",

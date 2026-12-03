@@ -231,6 +231,7 @@ const server = new McpServer(
       "Swimlanes (process / cross-functional flows: who does what): create_swimlanes {lanes: [\"Customer\", \"Sales\", \"Warehouse\"], orientation: \"horizontal\" (rows) | \"vertical\" (columns), title} makes a pool of lanes (zones of kind lane inside a zone of kind pool); put shapes in a lane with add_elements zone: <lane id> (or by position), or build the whole thing with build_diagram lanes {title, orientation, lanes: [{id, label}]} + node lane. update_swimlanes {pool, add | remove | move | resize | size | orientation} changes lanes (later lanes shift, contents move with their lane). get_scene shows `pool` {orientation, lanes} and `laneOf`.",
       "Big diagrams: fold_zone {id, folded: true} collapses a zone to its title bar (contents hidden, arrows end on the zone); build_diagram zones take folded: true; get_scene marks folded zones and hidden members.",
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
+      "Proposals / future state (\"what would adding a NAS backup look like\", changes the user should review first): create_draft {name} opens a draft of the drawing in its own tab and returns its tab id; pass that as `drawing` to every editing tool so the real drawing stays untouched. diff_draft shows what the draft adds / changes / removes (and conflicts with edits made in the drawing since); apply_draft puts it into the drawing (one undo step + a named version; conflicts need resolve {id: draft|current} or prefer); discard_draft throws it away. Apply only when the user asks. get_scene of a draft tab shows `draft` (its drawing and base); of a drawing, its `drafts`.",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
   },
@@ -800,6 +801,37 @@ tool(
   "Save the drawing (it must have been saved to a file once) as a named version in its version history, e.g. \"before VLAN change\". Named versions are never pruned. Use before a big change so the user can compare or go back.",
   { drawing, name: z.string() },
   call("save_version"),
+);
+tool(
+  "create_draft",
+  "Start a draft of the drawing (or open an existing one with `draft`): a copy in its own tab where changes stay apart from the drawing until applied. Returns `drawing` = the draft tab's id: pass it to add_elements, build_diagram, update_elements ... to edit the draft. Use it for proposals and future states the user should review before they go into the drawing.",
+  { drawing, name: z.string().optional().describe("Name of a new draft, e.g. \"Add NAS backup\""), draft: z.string().optional().describe("Id or name of an existing draft to open instead") },
+  call("create_draft"),
+);
+tool(
+  "diff_draft",
+  "What a draft changes compared with the drawing now: added, removed and changed elements (with labels and what changed), and conflicts (elements the drawing changed since the draft took them). `drawing` = the draft tab, or the drawing + `draft` (id or name; the only draft when omitted).",
+  { drawing, draft: z.string().optional().describe("Draft id or name (when `drawing` is the drawing itself)") },
+  call("diff_draft"),
+  { readOnlyHint: true },
+);
+tool(
+  "apply_draft",
+  "Put a draft's changes into its drawing as ONE undo step, save a named version \"Draft: <name>\" (drawings saved to a file) and close the draft. Fails while there are conflicts unless resolve or prefer says which side wins. Only when the user asked to apply it.",
+  {
+    drawing,
+    draft: z.string().optional().describe("Draft id or name (when `drawing` is the drawing itself)"),
+    resolve: z.record(z.string(), z.enum(["draft", "current"])).optional().describe("Per conflicting element id: keep the draft's version or the drawing's (current)"),
+    prefer: z.enum(["draft", "current"]).optional().describe("Who wins the conflicts resolve does not name"),
+  },
+  call("apply_draft"),
+);
+tool(
+  "discard_draft",
+  "Throw a draft away (its tab closes; the drawing is unchanged). `drawing` = the draft tab, or the drawing + `draft`.",
+  { drawing, draft: z.string().optional().describe("Draft id or name") },
+  call("discard_draft"),
+  { destructiveHint: true },
 );
 tool(
   "list_versions",

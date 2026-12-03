@@ -227,6 +227,9 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
       <MainMenu.Item icon={<HistoryIcon />} onSelect={run({ type: "versionHistory" })} shortcut={sc("versionHistory")}>
         Version history…
       </MainMenu.Item>
+      <MainMenu.Item onSelect={run({ type: "drafts" })} shortcut={sc("drafts")}>
+        Drafts…
+      </MainMenu.Item>
       <MainMenu.Item icon={<ExportIcon />} onSelect={run({ type: "export" })} shortcut={sc("export")}>
         Export…
       </MainMenu.Item>

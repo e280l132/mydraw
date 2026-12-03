@@ -125,7 +125,7 @@ if (prompt.startsWith("Document the mydraw drawing")) {
   process.exit(0);
 }
 out({ type: "assistant", message: { content: [{ type: "text", text: "Adding a box." }, { type: "tool_use", id: "t1", name: "mcp__mydraw__add_elements", input: {} }] } });
-const boxId = opt("--resume") ? "askbox2" : "askbox";
+const boxId = prompt.includes("DRAFTBOX") ? "askdraftbox" : opt("--resume") ? "askbox2" : "askbox";
 const res = await rpc("tools/call", { name: "add_elements", arguments: { drawing, elements: [{ type: "rectangle", id: boxId, x: opt("--resume") ? 200 : 0, y: 400, width: 120, height: 60, label: "from Claude" }] } });
 out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: !!res.result?.isError, content: res.result?.content ?? [] }] } });
 if (prompt.includes("SLOW")) await new Promise((r) => setTimeout(r, 60000));
@@ -2182,6 +2182,27 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   assert.match(polish.prompt, /Polish the look of the mydraw drawing/);
   assert.match(polish.prompt, /Design guide/);
   assert.match(polish.args.find((x) => x.startsWith("--append-system-prompt=")), /Design guide/, "every run carries the design guide");
+
+  // Propose as draft (item 31): the run works in a new draft tab; the drawing stays as it was.
+  await page.click(".md-ask-clear");
+  const askBefore = JSON.stringify((await call("get_scene", { drawing: "Ask test" })).elements.map((e) => e.id).sort());
+  const askParent = (await call("get_scene", { drawing: "Ask test" })).drawing.id;
+  await page.check(".md-ask-draft input");
+  await page.fill(".md-ask-input", "add a box DRAFTBOX");
+  await page.click(".md-ask-send");
+  await page.waitForSelector('.md-ask[data-ask-state="done"]', { timeout: 30000 });
+  const drafted = JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8"));
+  assert.match(drafted.args.find((x) => x.startsWith("--append-system-prompt=")), /PROPOSE AS DRAFT/, "the run is told to work in the draft");
+  assert.match(drafted.args.find((x) => x.startsWith("--disallowedTools=")), /apply_draft/, "...and may not apply it");
+  const askDraftTab = await t((x) => x.state().activeId);
+  assert.notEqual(askDraftTab, askParent, "a draft tab is opened for the run");
+  assert.equal(JSON.stringify((await call("get_scene", { drawing: askParent })).elements.map((e) => e.id).sort()), askBefore, "the drawing is unchanged");
+  assert.match(drafted.args.find((x) => x.startsWith("--append-system-prompt=")), new RegExp(`drawing: "${askDraftTab}"`), "...on the draft tab");
+  assert.ok((await call("diff_draft", { drawing: askDraftTab })).added.some((e) => e.id === "askdraftbox"), "Claude's box is in the draft");
+  assert.equal(await page.$eval(".md-ask-draft input", (i) => i.disabled), true, "Propose as draft is off inside a draft");
+  await call("discard_draft", { drawing: askDraftTab });
+  await waitFor(async () => (await t((x) => x.state().activeId)) === askParent, "back on the drawing after discarding");
+  await page.uncheck(".md-ask-draft input");
   await page.click(".md-find-close");
   await waitFor(async () => !(await page.$(".md-ask")), "box closes");
 
@@ -5818,6 +5839,78 @@ await waitFor(async () => (await sqKids(sq.frame)).filter((e) => e.type === "arr
 const sqFrame2 = (await call("get_scene")).elements.find((e) => e.id === sq.frame);
 assert.ok(Math.abs(sqFrame2.x - sqFrame.x) < 0.5 && Math.abs(sqFrame2.y - sqFrame.y) < 0.5, "the frame keeps its place");
 assert.equal((await call("get_scene")).elements.filter((e) => e.sequenceOf).length, 1, "still one sequence frame");
+
+step("Drafts (item 31): create_draft opens a draft tab; edits there leave the drawing alone; diff_draft = 1 added / 1 removed / 1 changed; the Diff view outlines them; an edit in the drawing is a conflict (apply_draft refuses, the bar asks); Apply = one undo step + a named version; discard leaves the drawing unchanged; drafts are saved in the file");
+await call("new_drawing", { title: "Drafts" });
+const drParent = (await call("get_scene")).drawing.id;
+await call("add_elements", { elements: [{ type: "rectangle", id: "dr_a", x: 0, y: 400, width: 120, height: 60, label: "App" }, { type: "rectangle", id: "dr_b", x: 300, y: 400, width: 120, height: 60, label: "Old cache" }] });
+const drFile = path.join(work, "drafts.excalidraw");
+await call("save", { path: drFile });
+const drNew = await call("create_draft", { name: "Add NAS backup" });
+assert.equal(drNew.of, drParent, "create_draft names the drawing");
+const drTab = drNew.drawing;
+await waitFor(async () => (await t((x) => x.state().activeId)) === drTab, "the draft opens in its own tab");
+assert.equal(await page.locator(`.md-tab.md-tab-draft[data-draft-of="${drParent}"]`).count(), 1, "the tab bar marks the draft tab");
+assert.match(await page.locator(".md-tab.md-tab-draft .md-tab-title").innerText(), /Draft: Add NAS backup/, "...titled Draft: <name>");
+const drScene0 = await call("get_scene", { drawing: drTab });
+assert.equal(drScene0.draft.of, drParent, "get_scene of a draft tab shows its drawing");
+assert.ok(drScene0.draft.base, "...and its base");
+assert.ok(drScene0.elements.some((e) => e.id === "dr_b"), "the draft starts as the drawing");
+await call("add_elements", { drawing: drTab, elements: [{ type: "rectangle", id: "dr_nas", x: 600, y: 400, width: 120, height: 60, label: "NAS" }] });
+await call("move", { drawing: drTab, ids: ["dr_a"], dx: 0, dy: 100 });
+await call("delete_elements", { drawing: drTab, ids: ["dr_b"] });
+const drParentScene = await call("get_scene", { drawing: drParent });
+assert.ok(drParentScene.elements.some((e) => e.id === "dr_b") && !drParentScene.elements.some((e) => e.id === "dr_nas"), "the drawing is unchanged by edits in the draft");
+const drDiff = await call("diff_draft", { drawing: drTab });
+assert.deepEqual([drDiff.added.map((e) => e.id), drDiff.removed.map((e) => e.id), drDiff.changed.map((e) => e.id)], [["dr_nas"], ["dr_b"], ["dr_a"]], `diff_draft: 1 added, 1 removed, 1 changed (${drDiff.summary})`);
+assert.equal(drDiff.removed[0].label, "Old cache", "...with labels");
+assert.ok((await call("get_scene", { drawing: drParent })).drafts.some((d) => d.name === "Add NAS backup"), "get_scene of the drawing lists its drafts");
+assert.ok((await t((x, id) => x.state().tabs.find((tb) => tb.id === id).dirty, drParent)), "the drawing is unsaved: the draft is stored in it");
+// The Diff view.
+await page.click(".md-draft-diff-btn");
+await waitFor(async () => (await page.locator('.md-draft-box[data-kind="added"]').count()) === 1 && (await page.locator('.md-draft-box[data-kind="removed"]').count()) === 1 && (await page.locator('.md-draft-box[data-kind="changed"]').count()) === 1, "Diff outlines the added, removed and changed shapes");
+assert.match(await page.locator(".md-draft-summary").innerText(), /1 added, 1 removed, 1 changed/, "the bar sums up the draft");
+// Meanwhile the drawing changes the same shape: a conflict.
+await call("update_elements", { drawing: drParent, updates: [{ id: "dr_a", strokeColor: "#e03131" }] });
+const drRefused = await callRaw("apply_draft", { drawing: drTab });
+assert.ok(drRefused.isError && /dr_a/.test(drRefused.content[0].text), "apply_draft refuses while a conflict is open");
+await page.click(".md-draft-apply");
+await page.waitForSelector('.md-draft-conflicts li[data-id="dr_a"]');
+await page.click(".md-draft-apply");
+await waitFor(async () => (await t((x) => x.state().activeId)) === drParent, "Apply goes back to the drawing");
+await waitFor(async () => (await t((x) => x.state().tabs.length)) > 0 && !(await t((x, id) => x.state().tabs.some((tb) => tb.id === id), drTab)), "...and closes the draft tab");
+let drAfter = await call("get_scene", { drawing: drParent });
+assert.ok(drAfter.elements.some((e) => e.id === "dr_nas") && !drAfter.elements.some((e) => e.id === "dr_b"), "Apply puts the draft into the drawing");
+assert.ok(!drAfter.drafts, "...and the draft is gone");
+await waitFor(async () => (await call("list_versions", { drawing: drParent })).some((v) => v.name === "Draft: Add NAS backup"), "Apply saves a named version");
+await call("undo", { drawing: drParent });
+await waitFor(async () => { const s = await call("get_scene", { drawing: drParent }); return !s.elements.some((e) => e.id === "dr_nas") && s.elements.some((e) => e.id === "dr_b"); }, "one undo takes the whole draft back");
+await call("redo", { drawing: drParent });
+await waitFor(async () => (await call("get_scene", { drawing: drParent })).elements.some((e) => e.id === "dr_nas"), "redo applies it again");
+// Discard leaves the drawing unchanged.
+const drVersions = await t((x) => Object.fromEntries(x.api().getSceneElements().map((e) => [e.id, e.version])));
+const drThrow = await call("create_draft", { drawing: drParent, name: "Throwaway" });
+await call("add_elements", { drawing: drThrow.drawing, elements: [{ type: "rectangle", id: "dr_tmp", x: 900, y: 400, width: 80, height: 60 }] });
+await call("discard_draft", { drawing: drThrow.drawing });
+await waitFor(async () => (await t((x) => x.state().activeId)) === drParent, "discard goes back to the drawing");
+assert.deepEqual(await t((x) => Object.fromEntries(x.api().getSceneElements().map((e) => [e.id, e.version]))), drVersions, "discard leaves the drawing unchanged");
+assert.ok(!(await call("get_scene", { drawing: drParent })).drafts, "...and drops the draft");
+// A draft is kept in the file; the Drafts dialog lists it.
+const drKept = await call("create_draft", { drawing: drParent, name: "Kept" });
+await call("add_elements", { drawing: drKept.drawing, elements: [{ type: "ellipse", id: "dr_k", x: 900, y: 600, width: 80, height: 60 }] });
+await call("activate_drawing", { drawing: drParent });
+await call("save", { drawing: drParent });
+const drJson = JSON.parse(fs.readFileSync(drFile, "utf8"));
+assert.equal(drJson.mydrawData?.drafts?.[0]?.name, "Kept", "the draft is saved in the drawing's file");
+assert.deepEqual(drJson.mydrawData.drafts[0].added.map((e) => e.id), ["dr_k"], "...as a delta (its added element)");
+assert.ok(!drJson.elements.some((e) => e.id === "dr_k"), "...not in the drawing itself");
+await t((x) => x.command({ type: "drafts" }));
+await page.waitForSelector('.md-drafts-item');
+assert.equal(await page.locator(".md-drafts-item").count(), 1, "the Drafts dialog lists the drawing's draft");
+assert.match(await page.locator(".md-drafts-item .md-drafts-sum").innerText(), /1 added/, "...with what it changes");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-drafts").count()) === 0, "Esc closes the Drafts dialog");
+await call("discard_draft", { drawing: drParent, draft: "Kept" });
 
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });

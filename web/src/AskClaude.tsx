@@ -14,7 +14,7 @@ import { saveDocument, savedMessage } from "./docSave";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
-  drawing: { id: string; title: string } | null;
+  drawing: { id: string; title: string; isDraft?: boolean } | null;
   /** The active drawing's file (a document is saved beside it), or null when unsaved. */
   filePath: string | null;
   model: AskModel;
@@ -25,10 +25,13 @@ interface Props {
   onSetup(): void;
   onClose(): void;
   onToast(text: string, error?: boolean): void;
+  /** Propose as draft (item 31): open a new draft of the drawing for the run; its tab id and title, or null. */
+  onDraft?(name: string): { id: string; title: string } | null;
 }
 
 const KEEP_STORE = "mydraw.askKeep";
 const PLAN_STORE = "mydraw.askPlan";
+const DRAFT_STORE = "mydraw.askDraft";
 
 /**
  * Builds a request for the active drawing and its current selection. An Ask right after a finished
@@ -107,13 +110,14 @@ function DocResult({ answer, canSave, save }: { answer: string; canSave: boolean
   );
 }
 
-export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFollow, onSetup, onClose, onToast }: Props) {
+export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFollow, onSetup, onClose, onToast, onDraft }: Props) {
   const s = useAskState();
   // Step links select in the drawing the run worked on, only while it is the active one.
   const onDrawing = !!drawing && s.drawingId === drawing.id;
   const [text, setText] = useState("");
   const [keep, setKeep] = useState(() => localStorage.getItem(KEEP_STORE) === "1");
   const [plan, setPlan] = useState(() => localStorage.getItem(PLAN_STORE) === "1");
+  const [asDraft, setAsDraft] = useState(() => localStorage.getItem(DRAFT_STORE) === "1");
   const [selCount, setSelCount] = useState(() => (api ? selectedIds(api).length : 0));
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLOListElement>(null);
@@ -141,6 +145,7 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
   }, [api]);
   useEffect(() => localStorage.setItem(KEEP_STORE, keep ? "1" : "0"), [keep]);
   useEffect(() => localStorage.setItem(PLAN_STORE, plan ? "1" : "0"), [plan]);
+  useEffect(() => localStorage.setItem(DRAFT_STORE, asDraft ? "1" : "0"), [asDraft]);
   useEffect(() => {
     log.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
   }, [s.steps.length]);
@@ -150,6 +155,16 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
     if (mode === "ask" && !text.trim()) return input.current?.focus();
     // An outline is only asked for at the start of a conversation; follow-ups act.
     const following = !!followUpSession(drawing.id);
+    // Propose as draft: a new draft tab of the drawing takes the changes (not for a read-only document,
+    // an outline or a follow-up in a draft that is already the target).
+    if (asDraft && onDraft && mode !== "document" && !(plan && !following) && !drawing.isDraft) {
+      const name = text.trim().replace(/\s+/g, " ").slice(0, 48) || (mode === "tidy" ? "Tidy" : mode === "polish" ? "Polish" : "Claude's proposal");
+      const target = onDraft(name);
+      if (!target) return;
+      void startAsk({ ...askRequest(api, target, mode, text, model, keep, { fresh: true }), draftOf: { id: drawing.id, title: drawing.title } });
+      if (mode === "ask") setText("");
+      return;
+    }
     void startAsk(askRequest(api, drawing, mode, text, model, keep, { plan: plan && !following }));
     if (mode === "ask") setText("");
   };
@@ -218,6 +233,9 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
         </button>
         <label className="md-ask-plan" title="Ask: Claude first replies with an outline (zones, nodes, flows) and changes nothing; then Build it or say what to change">
           <input type="checkbox" checked={plan} disabled={busy} onChange={(e) => setPlan(e.target.checked)} /> Outline first
+        </label>
+        <label className="md-ask-draft" title="Claude makes its changes in a new draft of the drawing (its own tab); you look at the Diff and Apply or Discard it">
+          <input type="checkbox" checked={asDraft} disabled={busy || !onDraft || !!drawing?.isDraft} onChange={(e) => setAsDraft(e.target.checked)} /> Propose as draft
         </label>
         <label className="md-ask-follow" title="Move the view to each change Claude makes (waits while you drag or type). Also in Preferences">
           <input type="checkbox" checked={follow} onChange={(e) => onFollow(e.target.checked)} /> Follow changes

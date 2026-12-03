@@ -114,7 +114,9 @@ import { fileLink } from "../../shared/links";
 import { selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
-import { addDrawingColor, LAYERS_EVENT, COMPONENTS_EVENT, DATA_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
+import { addDrawingColor, LAYERS_EVENT, COMPONENTS_EVENT, DATA_EVENT, DRAFTS_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
+import { addDraft, applyDraftTo, draftScene, draftSession, draftSessions, draftTabOf, findDraft, forgetDraftSession, removeDraft, startSession, storeDraft } from "./drafts";
+import type { Resolution } from "../../shared/drafts";
 import { emptyMeta, type DrawingMeta } from "../../shared/drawingMeta";
 import { StyleSection } from "./StyleSection";
 import { PropertiesSection } from "./PropertiesSection";
@@ -139,6 +141,7 @@ import { colorOfElement, elementAt } from "./library/pickColor";
 import { IconRecolorSession, NO_ICONS, iconSelection, recolorSelectedIcons, type IconSelection } from "./library/iconColor";
 import { COMPONENT_DRAG_TYPE, STENCIL_DRAG_TYPE, StencilPanel } from "./library/StencilPanel";
 import { ComponentEditBar, ComponentNameDialog } from "./ComponentEdit";
+import { DraftBar, DraftsDialog } from "./DraftBar";
 import { createComponent, deleteComponent, detachInstances, dropEdit, instancesOfIds, placeComponent, renameComponent, selectAllInstances, selectedIds as selectedIdList, startEdit, stencilCopy } from "./componentOps";
 import { findComponent } from "../../shared/components";
 import { insertTable, syncTables, tableOp, tableOfElement, tableText, modelOf, selectedCells, type CellTarget } from "./tableOps";
@@ -384,6 +387,8 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [fontsOpen, setFontsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** Drafts dialog (item 31): the drawing tab it lists, or null. */
+  const [draftsFor, setDraftsFor] = useState<string | null>(null);
   const [historyNameFirst, setHistoryNameFirst] = useState(false);
   const [presenting, setPresenting] = useState(false);
   /** Style brush (Copy look) is painting on the active tab. */
@@ -539,7 +544,26 @@ export function App() {
     [commitTabs],
   );
   const getTab = (id: string) => tabsRef.current.find((t) => t.id === id);
+  // ---------- drafts (item 31): a draft tab's changes go into its drawing's meta ----------
+  const draftTimers = useRef(new Map<string, number>());
+  /** Store a draft tab's changes in its drawing now. */
+  const flushDraft = (tabId: string) => {
+    window.clearTimeout(draftTimers.current.get(tabId));
+    draftTimers.current.delete(tabId);
+    const s = draftSession(tabId);
+    const parent = s && apis.current.get(s.parent);
+    const own = apis.current.get(tabId);
+    if (s && parent && own && !own.getAppState().isLoading) storeDraft(tabId, parent, own);
+  };
+  const scheduleDraftStore = (tabId: string) => {
+    window.clearTimeout(draftTimers.current.get(tabId));
+    draftTimers.current.set(
+      tabId,
+      window.setTimeout(() => flushDraft(tabId), 600),
+    );
+  };
   const setActive = useCallback((id: string) => {
+    if (activeRef.current !== id && draftSession(activeRef.current)) flushDraft(activeRef.current);
     activeRef.current = id;
     setActiveIdState(id);
     iconsKey.current = "";
@@ -753,6 +777,11 @@ export function App() {
       const dirty = hash !== base;
       const tab = getTab(id);
       if (!tab) return;
+      // A draft tab is never unsaved itself: its changes go into its drawing (which then is).
+      if (tab.draft) {
+        if (dirty) scheduleDraftStore(id);
+        return;
+      }
       if (tab.dirty !== dirty) patchTab(id, { dirty });
       if (dirty) scheduleBackground(id);
     },
@@ -1503,6 +1532,55 @@ export function App() {
     return tab.id;
   }, [commitTabs, setActive]);
 
+  /**
+   * Open a draft of the drawing in tab `parentId` in its own tab (item 31): draft `ref` (id or name),
+   * or a new one called `name`. A draft already open is shown. Returns the draft tab and draft ids.
+   */
+  const openDraft = useCallback(
+    (parentId: string, ref?: string, name?: string): { tabId: string; draftId: string } => {
+      const parentTab = getTab(parentId);
+      const parent = apis.current.get(parentId);
+      if (!parentTab || !parent) throw new Error("the drawing is not open");
+      if (parentTab.draft) throw new Error("this tab is already a draft: open drafts from its drawing");
+      const draft = ref ? findDraft(parent, ref) : addDraft(parent, name ?? "Draft");
+      if (!draft) throw new Error(`no draft "${ref}" in this drawing`);
+      const open = draftTabOf(parentId, draft.id);
+      if (open) {
+        setActive(open);
+        return { tabId: open, draftId: draft.id };
+      }
+      const scene = draftScene(parent, draft);
+      const st = parent.getAppState();
+      const style = settingsRef.current?.drawingStyle ?? "clean";
+      const tab: Tab = {
+        id: newId(),
+        title: `Draft: ${draft.name}`,
+        filePath: null,
+        dirty: false,
+        conflict: null,
+        keep: true,
+        draft: { parent: parentId, id: draft.id },
+        // Rules, layers, flows, components ... work in the draft as in the drawing (meta edits stay in the draft tab).
+        meta: { ...getMeta(parent), drafts: [] },
+        initialData: {
+          elements: scene.elements,
+          appState: { viewBackgroundColor: st.viewBackgroundColor, scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom, ...drawingStyleAppState(style) },
+          files: Object.fromEntries(scene.files.map((f) => [f.id, f])),
+        },
+      };
+      startSession(tab.id, parentId, parent, draft);
+      commitTabs((ts) => {
+        // Right after the drawing and its other drafts.
+        let at = ts.findIndex((t) => t.id === parentId) + 1;
+        while (at < ts.length && ts[at].draft?.parent === parentId) at++;
+        return [...ts.slice(0, at), tab, ...ts.slice(at)];
+      });
+      setActive(tab.id);
+      return { tabId: tab.id, draftId: draft.id };
+    },
+    [commitTabs, setActive], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   const openFiles = useCallback(
     async (files: OpenedFile[]) => {
       const style = settingsRef.current?.drawingStyle ?? "clean";
@@ -1597,6 +1675,13 @@ export function App() {
     (id: string) => {
       const tab = getTab(id);
       if (!tab) return;
+      // A drawing's open drafts close with it (their changes are already in its meta).
+      for (const [child, sess] of [...draftSessions()]) if (sess.parent === id) removeTab(child);
+      if (tab.draft) {
+        window.clearTimeout(draftTimers.current.get(id));
+        draftTimers.current.delete(id);
+        forgetDraftSession(id);
+      }
       clearTimers(id);
       dataLinks.current.get(id)?.();
       dataLinks.current.delete(id);
@@ -1616,10 +1701,13 @@ export function App() {
       if (!tabsRef.current.length) {
         newTab();
       } else if (activeRef.current === id) {
-        setActive(tabsRef.current[Math.min(idx, tabsRef.current.length - 1)].id);
+        // Leaving a draft goes back to its drawing.
+        const back = tab.draft && getTab(tab.draft.parent) ? tab.draft.parent : tabsRef.current[Math.min(idx, tabsRef.current.length - 1)].id;
+        activeRef.current = "";
+        setActive(back);
       }
     },
-    [commitTabs, newTab, setActive],
+    [commitTabs, newTab, setActive], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   /** Tabs whose unsaved edits would be lost (autosave covers file-backed tabs without conflicts). */
@@ -1629,17 +1717,89 @@ export function App() {
     async (id: string) => {
       const tab = getTab(id);
       if (!tab) return;
-      if (needsPrompt(tab)) {
+      // A draft closes without asking: its changes are kept in its drawing.
+      if (tab.draft) {
+        flushDraft(id);
+        return removeTab(id);
+      }
+      for (const [child, sess] of draftSessions()) if (sess.parent === id) flushDraft(child);
+      const fresh = getTab(id) ?? tab;
+      if (needsPrompt(fresh)) {
         setActive(id);
         const choice = await bridge.askUnsaved([tab.title]);
         if (choice === "cancel") return;
         if (choice === "save" && !(await save(id))) return;
-      } else if (tab.dirty && !(await save(id))) {
+      } else if (fresh.dirty && !(await save(id))) {
         return;
       }
       removeTab(id);
     },
     [removeTab, save, setActive],
+  );
+
+  /**
+   * Apply draft `draftId` to its drawing: one undo step, then a named version "Draft: <name>" when
+   * the drawing has a file. Conflicts not in `resolve` follow `prefer`. The draft's tab closes.
+   */
+  const applyDraftNow = useCallback(
+    async (parentId: string, draftId: string, resolve: Record<string, Resolution> = {}, prefer: Resolution = "draft") => {
+      const open = draftTabOf(parentId, draftId);
+      if (open) flushDraft(open);
+      const parent = apis.current.get(parentId);
+      const draft = parent && findDraft(parent, draftId);
+      if (!parent || !draft) throw new Error("the draft is gone");
+      const r = applyDraftTo(parent, draft, resolve, prefer);
+      if (open) removeTab(open);
+      setActive(parentId);
+      let version: string | null = null;
+      const path = getTab(parentId)?.filePath;
+      if (path) {
+        try {
+          await prepareSerialize(parent);
+          version = await bridge.addSnapshot(path, serializeScene(parent), `Draft: ${draft.name}`);
+        } catch {
+          version = null;
+        }
+      }
+      return { ...r, name: draft.name, version };
+    },
+    [removeTab, setActive], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  /** Drop a draft from its drawing (and close its tab). */
+  const discardDraftNow = useCallback(
+    (parentId: string, draftId: string) => {
+      const parent = apis.current.get(parentId);
+      if (!parent || !findDraft(parent, draftId)) throw new Error("the draft is gone");
+      const open = draftTabOf(parentId, draftId);
+      if (open) {
+        forgetDraftSession(open);
+        removeTab(open);
+      }
+      removeDraft(parent, draftId);
+      setActive(parentId);
+    },
+    [removeTab, setActive], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  /** Apply or discard a draft from the UI, with a toast. */
+  const runDraftAction = useCallback(
+    async (parentId: string, draftId: string, what: "apply" | "discard", resolve: Record<string, Resolution> = {}) => {
+      try {
+        if (what === "discard") {
+          const name = findDraft(apis.current.get(parentId)!, draftId)?.name ?? "draft";
+          discardDraftNow(parentId, draftId);
+          showToast(`Discarded the draft “${name}”`);
+          return;
+        }
+        const r = await applyDraftNow(parentId, draftId, resolve);
+        const done = [r.touched.length && `${r.touched.length} added or changed`, r.removed.length && `${r.removed.length} removed`].filter(Boolean).join(", ") || "no changes";
+        showToast(`Applied the draft “${r.name}”: ${done}${r.version ? `. Saved as the version “Draft: ${r.name}”` : ""}. ⌘Z undoes it`);
+      } catch (e) {
+        showToast((e as Error).message, true);
+      }
+    },
+    [applyDraftNow, discardDraftNow, showToast],
   );
 
   const reloadFromContent = useCallback(
@@ -2069,6 +2229,35 @@ export function App() {
           playFlow(activeRef.current, api, pick.id);
           return;
         }
+        case "drafts": {
+          // In a draft tab the dialog lists its drawing's drafts.
+          const own = getTab(activeRef.current);
+          const parentId = own?.draft?.parent ?? activeRef.current;
+          if (apis.current.get(parentId)) setDraftsFor(parentId);
+          return;
+        }
+        case "newDraft": {
+          const own = getTab(activeRef.current);
+          try {
+            openDraft(own?.draft?.parent ?? activeRef.current, undefined, "Draft");
+          } catch (e) {
+            showToast((e as Error).message, true);
+          }
+          return;
+        }
+        case "applyDraft":
+        case "discardDraft": {
+          const own = getTab(activeRef.current);
+          if (!own?.draft) {
+            showToast("Open a draft first (File → Drafts…)", true);
+            if (apis.current.get(activeRef.current)) setDraftsFor(activeRef.current);
+            return;
+          }
+          if (cmd.type === "discardDraft") return void runDraftAction(own.draft.parent, own.draft.id, "discard");
+          // Conflicts are settled in the draft bar.
+          (document.querySelector(".md-draft-apply") as HTMLButtonElement | null)?.click();
+          return;
+        }
         case "sequenceFromFlow": {
           const api = apis.current.get(activeRef.current);
           if (!api) return;
@@ -2207,7 +2396,7 @@ export function App() {
           return pasteLook();
       }
     },
-    [closeTab, newTab, openFiles, openSaveStencil, quickSaveStencil, copyLook, pasteLook, save, setActive, showToast, toggleLint, togglePinPanel, togglePages, togglePanel, setGridPanel, setFlowsPanel],
+    [closeTab, newTab, openFiles, openSaveStencil, quickSaveStencil, copyLook, pasteLook, save, setActive, showToast, toggleLint, togglePinPanel, togglePages, togglePanel, setGridPanel, setFlowsPanel, openDraft, runDraftAction],
   );
   onCommandRef.current = onCommand;
 
@@ -2228,7 +2417,8 @@ export function App() {
   }, []);
 
   const runCloseFlow = async () => {
-    // Flush autosave for file-backed tabs first.
+    // Drafts go into their drawings first, then autosave flushes file-backed tabs.
+    for (const tabId of draftSessions().keys()) flushDraft(tabId);
     for (const t of tabsRef.current) {
       if (t.dirty && !needsPrompt(t)) await save(t.id);
     }
@@ -2405,6 +2595,13 @@ export function App() {
         void onCommand({ type: "insertSwimlanes" });
         return;
       }
+      if (e.altKey && e.shiftKey && e.code === "KeyD") {
+        // ⇧⌥⌘D: drafts of the drawing (item 31).
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "drafts" });
+        return;
+      }
       if (e.altKey && e.shiftKey && e.code === "KeyL") {
         // ⇧⌥⌘L: layers panel.
         e.preventDefault();
@@ -2511,6 +2708,12 @@ export function App() {
   }, [active?.title, active?.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- agent control (MCP): commands forwarded by the main process ----------
+  const openDraftRef = useRef(openDraft);
+  openDraftRef.current = openDraft;
+  const applyDraftRef = useRef(applyDraftNow);
+  applyDraftRef.current = applyDraftNow;
+  const discardDraftRef = useRef(discardDraftNow);
+  discardDraftRef.current = discardDraftNow;
 
   useEffect(() => {
     const run = createAgentExecutor(
@@ -2542,6 +2745,10 @@ export function App() {
         markStencilUsed: (id) => void bridge.libraryMarkUsed(id),
         insertSketch: () => (settingsRef.current ? insertSketchOf(settingsRef.current) : null),
         captionFont: (sketched, current) => captionFontId(settingsRef.current, sketched, current),
+        draftOf: (id) => getTab(id)?.draft ?? null,
+        openDraft: (parentTab, ref, name) => openDraftRef.current(parentTab, ref, name),
+        applyDraft: (parentTab, draftId, resolve, prefer) => applyDraftRef.current(parentTab, draftId, resolve, prefer),
+        discardDraft: (parentTab, draftId) => discardDraftRef.current(parentTab, draftId),
       },
       (r) => bridge.agentReply(r as AgentReply),
     );
@@ -2632,6 +2839,24 @@ export function App() {
     };
     window.addEventListener(LAYERS_EVENT, on);
     return () => window.removeEventListener(LAYERS_EVENT, on);
+  }, [patchTab, scheduleBackground]);
+
+  // Drafts changed (item 31): stored in the drawing's file, so the drawing is unsaved; the Drafts dialog and bar re-read them.
+  const [draftsTick, setDraftsTick] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ api: ExcalidrawImperativeAPI; edited: boolean }>).detail;
+      setDraftsTick((t) => t + 1);
+      if (!d?.api || !d.edited) return;
+      for (const [id, a] of apis.current) {
+        if (a !== d.api || getTab(id)?.draft) continue;
+        baselines.current.set(id, RECOVERED);
+        if (!getTab(id)?.dirty) patchTab(id, { dirty: true });
+        scheduleBackground(id);
+      }
+    };
+    window.addEventListener(DRAFTS_EVENT, on);
+    return () => window.removeEventListener(DRAFTS_EVENT, on);
   }, [patchTab, scheduleBackground]);
 
   // Components changed (item 19): the panel's "This drawing" tab re-reads them; an edit leaves the drawing unsaved.
@@ -3065,6 +3290,47 @@ export function App() {
       )}
       {activeId && <PinMarks key={`pins-${activeId}`} getApi={getActiveApi} />}
       {activeId && <TraceHud key={`trace-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} onCommand={(c) => void onCommandRef.current(c)} />}
+      {active?.draft && (
+        <DraftBar
+          key={`draft-${activeId}-${draftsTick}`}
+          tabId={activeId}
+          getApi={getActiveApi}
+          getParentApi={() => apis.current.get(active.draft!.parent)}
+          parentTitle={getTab(active.draft.parent)?.title ?? "the drawing"}
+          onApply={(resolve) => void runDraftAction(active.draft!.parent, active.draft!.id, "apply", resolve)}
+          onDiscard={() => void runDraftAction(active.draft!.parent, active.draft!.id, "discard")}
+          onShowDrawing={() => setActive(active.draft!.parent)}
+        />
+      )}
+      {draftsFor && apis.current.get(draftsFor) && (
+        <DraftsDialog
+          key={`drafts-${draftsFor}-${draftsTick}`}
+          api={apis.current.get(draftsFor)!}
+          openTabs={Object.fromEntries([...draftSessions()].filter(([, s]) => s.parent === draftsFor).map(([tab, s]) => [s.draftId, tab]))}
+          onClose={() => setDraftsFor(null)}
+          onNew={(name) => {
+            setDraftsFor(null);
+            try {
+              openDraft(draftsFor, undefined, name);
+            } catch (e) {
+              showToast((e as Error).message, true);
+            }
+          }}
+          onOpen={(id) => {
+            setDraftsFor(null);
+            try {
+              openDraft(draftsFor, id);
+            } catch (e) {
+              showToast((e as Error).message, true);
+            }
+          }}
+          onApply={(id, resolve) => {
+            setDraftsFor(null);
+            void runDraftAction(draftsFor, id, "apply", resolve);
+          }}
+          onDiscard={(id) => void runDraftAction(draftsFor, id, "discard")}
+        />
+      )}
       {activeId && <ComponentEditBar key={`compedit-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
       {activeId && <FlowPlayer key={`flowplay-${activeId}`} tabId={activeId} getApi={getActiveApi} onToast={showToast} />}
       {activeId && flowsOpen && <FlowsPanel key={`flows-${activeId}`} tabId={activeId} getApi={getActiveApi} onClose={() => setFlowsPanel(false)} onToast={showToast} onPresent={(id) => { endFlow(); setPresentFlow(id); setPresenting(true); }} onSequence={(id) => void onCommandRef.current({ type: "sequenceFromFlow", flowId: id })} />}
@@ -3153,7 +3419,16 @@ export function App() {
       {askOpen && (
         <AskClaude
           api={activeApi}
-          drawing={tabs.find((t) => t.id === activeId) ? { id: activeId, title: tabs.find((t) => t.id === activeId)!.title } : null}
+          drawing={tabs.find((t) => t.id === activeId) ? { id: activeId, title: tabs.find((t) => t.id === activeId)!.title, isDraft: !!tabs.find((t) => t.id === activeId)!.draft } : null}
+          onDraft={(name) => {
+            try {
+              const r = openDraft(activeRef.current, undefined, name);
+              return { id: r.tabId, title: getTab(r.tabId)?.title ?? `Draft: ${name}` };
+            } catch (e) {
+              showToast((e as Error).message, true);
+              return null;
+            }
+          }}
           filePath={tabs.find((t) => t.id === activeId)?.filePath ?? null}
           onToast={showToast}
           model={settings?.askClaude.model ?? "sonnet"}

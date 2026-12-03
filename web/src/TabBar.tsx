@@ -5,6 +5,8 @@ export interface TabInfo {
   title: string;
   filePath: string | null;
   dirty: boolean;
+  /** A draft tab (plan-upgrades item 31): the drawing tab it belongs to and the draft's id. */
+  draft?: { parent: string; id: string };
 }
 
 interface Props {
@@ -54,8 +56,10 @@ export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, on
             key={t.id}
             role="tab"
             aria-selected={t.id === activeId}
-            className={`md-tab${t.id === activeId ? " active" : ""}${t.dirty ? " dirty" : ""}`}
-            title={t.filePath ?? "Not saved yet"}
+            className={`md-tab${t.id === activeId ? " active" : ""}${t.dirty ? " dirty" : ""}${t.draft ? " md-tab-draft" : ""}`}
+            data-md-tab-id={t.id}
+            {...(t.draft ? { "data-draft-of": t.draft.parent } : {})}
+            title={t.draft ? "A draft: its changes stay out of the drawing until you apply them (saved in the drawing's file)" : (t.filePath ?? "Not saved yet")}
             onMouseDown={(e) => {
               if (e.button === 1) {
                 e.preventDefault();

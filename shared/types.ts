@@ -240,6 +240,10 @@ export type MenuCommand =
   | { type: "matchSize"; dimension: SizeDimension }
   | { type: "editStyle" }
   | { type: "saveNamedVersion" }
+  | { type: "drafts" }
+  | { type: "newDraft" }
+  | { type: "applyDraft" }
+  | { type: "discardDraft" }
   | { type: "replaceShape" }
   | { type: "toggleMinimap" }
   /** Layers panel (item 22). */

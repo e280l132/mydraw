@@ -10,6 +10,7 @@ import { normalizeSources, type DataSource } from "../../shared/dataLink";
 import { normalizeFlows, type Flow } from "../../shared/flows";
 import { normalizeComponents, type ComponentDef } from "../../shared/components";
 import { layersOf, normalizeLayers, type Layer } from "../../shared/layers";
+import { normalizeDrafts, type Draft } from "../../shared/drafts";
 import type { BinaryFileData } from "@excalidraw/excalidraw/types";
 
 /** Fired when a drawing's data sources change (detail: its API): links are restarted. */
@@ -39,7 +40,7 @@ export function getMeta(api: ExcalidrawImperativeAPI): DrawingMeta {
 }
 
 export function setMeta(api: ExcalidrawImperativeAPI, meta: DrawingMeta): void {
-  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])], flows: [...(meta.flows ?? [])], components: [...(meta.components ?? [])], layers: [...(meta.layers ?? [])] });
+  metas.set(api, { id: meta.id, palette: [...meta.palette], guides: [...(meta.guides ?? [])], scale: meta.scale ?? null, jumps: meta.jumps ?? null, rules: [...(meta.rules ?? [])], dataSources: [...(meta.dataSources ?? [])], flows: [...(meta.flows ?? [])], components: [...(meta.components ?? [])], layers: [...(meta.layers ?? [])], drafts: [...(meta.drafts ?? [])] });
   try {
     addComponentFiles(api);
   } catch {
@@ -174,4 +175,20 @@ export function setLayers(api: ExcalidrawImperativeAPI, layers: unknown): Layer[
   getMeta(api).layers = list;
   window.dispatchEvent(new CustomEvent(LAYERS_EVENT, { detail: { api, edited: true } }));
   return layersOf(list);
+}
+
+/** Fired when a drawing's drafts change (detail: {api, edited}: edited = the tab is unsaved). */
+export const DRAFTS_EVENT = "mydraw-drafts";
+
+/** The drawing's drafts (shared/drafts.ts). */
+export function getDrafts(api: ExcalidrawImperativeAPI): Draft[] {
+  return getMeta(api).drafts ?? [];
+}
+
+/** Replace the drawing's drafts (normalized; marks the drawing unsaved). Not part of undo. */
+export function setDrafts(api: ExcalidrawImperativeAPI, drafts: unknown): Draft[] {
+  const list = normalizeDrafts(drafts);
+  getMeta(api).drafts = list;
+  window.dispatchEvent(new CustomEvent(DRAFTS_EVENT, { detail: { api, edited: true } }));
+  return list;
 }

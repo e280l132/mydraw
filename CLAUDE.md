@@ -19,6 +19,7 @@ Detailed notes per area live in `docs/notes/`. Read the matching file before cha
 | `docs/notes/drawings.md` | Drawing meta in the file, per-drawing palette, history ids, .excalidrawlib export, clipboard, page previews, property tips |
 | `docs/notes/canvas.md` | Layout grid, static canvas hook (in-canvas dark theme), element pipeline (stages, hidden = not selectable) |
 | `docs/notes/tracing.md` | Path tracing |
+| `docs/notes/drafts.md` | Drafts / future state: delta in the file, draft tabs (own undo), Diff view, conflicts, Apply = one step + named version, Drafts dialog, Ask box Propose as draft, MCP create_draft / diff_draft / apply_draft / discard_draft |
 | `docs/notes/components.md` | Components (linked instances): model, sync + overrides, Edit component mode, This drawing tab, MCP |
 | `docs/notes/master.md` | Master page: title block on every frame (a component flagged master), anchor, fields, sync on frame changes, exports, dialog, MCP set_master |
 | `docs/notes/layers.md` | Layers and tags: model, pipeline stage (hidden / locked), active layer, Layers panel, tag chips + filter, exports `layers` / CLI `--layers`, draw.io layers, MCP list_layers / set_layer |

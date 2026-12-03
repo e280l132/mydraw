@@ -2,6 +2,8 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { draftSession, draftTabOf, elementLabel, findDraft, previewDraft, sessionDiff, storeDraft } from "../drafts";
+import { draftSummary, sceneFingerprint, type Resolution } from "../../../shared/drafts";
 import { addLayer, deleteLayer, layersSummary, layerView, moveToLayer, patchLayer, reorderLayer, resolveLayer, resolveLayerRefs, setActiveLayer, setTagFilter, stampDiagramLayers } from "../layerOps";
 import { allTags, DEFAULT_LAYER_ID, findLayer, isPlainLayers, layerCounts, normalizeTags } from "../../../shared/layers";
 import { foldZone, isFoldHidden, unfoldEverything, withFoldsOpen } from "../zoneFoldOps";
@@ -20,7 +22,7 @@ import { emitActivity, userTouchedSince } from "../activityBus";
 import { specToMermaid, specToYaml } from "../../../shared/specWriter";
 import { normalizeRules } from "../../../shared/rules";
 import { matchCount } from "../rulesSync";
-import { getComponents, getDataSources, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
+import { getComponents, getDataSources, getDrafts, getFlows, getRules, setDataSources, setFlows, setRules } from "../drawingMeta";
 import { componentSummary, elementBounds, findComponent, instanceRef, labelKey, mainKey, type CompEl } from "../../../shared/components";
 import { addComponentFilesFor, createComponent, instanceElements, updateComponentFrom } from "../componentOps";
 import { createZone } from "../zoneOps";
@@ -136,6 +138,12 @@ export interface AgentHost {
   insertSketch(): IconSketch | null;
   /** Caption font for an inserted icon (Settings.captionFont): `current` = the drawing's font. */
   captionFont(sketched: boolean, current: number): number;
+  /** Drafts (item 31): the drawing tab and draft a draft tab edits, or null for a drawing tab. */
+  draftOf(tabId: string): { parent: string; id: string } | null;
+  /** Open draft `ref` of the drawing (or a new one named `name`) in its own tab. */
+  openDraft(parentTab: string, ref?: string, name?: string): { tabId: string; draftId: string };
+  applyDraft(parentTab: string, draftId: string, resolve: Record<string, Resolution>, prefer: Resolution): Promise<{ touched: string[]; removed: string[]; name: string; version: string | null }>;
+  discardDraft(parentTab: string, draftId: string): void;
 }
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -382,10 +390,47 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     return { tabId, api: await apiFor(tabId) };
   }
 
+  /** The draft a call is about: `drawing` = a draft tab, or the drawing + `draft` (id or name; the only one when omitted). */
+  async function draftRef(p: Params) {
+    const tabId = resolveTab(p.drawing);
+    const own = host.draftOf(tabId);
+    const parentTab = own?.parent ?? tabId;
+    const parent = await apiFor(parentTab);
+    let draft = own ? findDraft(parent, own.id) : undefined;
+    if (!own) {
+      const list = getDrafts(parent);
+      if (typeof p.draft === "string" && p.draft) draft = findDraft(parent, p.draft);
+      else if (list.length === 1) draft = list[0];
+      else if (!list.length) throw new Error("this drawing has no drafts (create_draft makes one)");
+      else throw new Error(`name the draft: ${list.map((d) => `"${d.name}" (${d.id})`).join(", ")}`);
+    }
+    if (!draft) throw new Error(`no draft "${String(p.draft ?? "")}" in this drawing`);
+    // The draft tab's latest edits first.
+    const tab = draftTabOf(parentTab, draft.id);
+    const tabApi = tab ? host.api(tab) : undefined;
+    if (tab && tabApi) storeDraft(tab, parent, tabApi);
+    return { parentTab, parent, draft: findDraft(parent, draft.id) ?? draft, tabId: tab, tabApi };
+  }
+
+  /** get_scene: a draft tab says which drawing and draft it is; a drawing lists its drafts. */
+  function draftSceneInfo(tabId: string, api: ExcalidrawImperativeAPI): Record<string, unknown> {
+    const own = host.draftOf(tabId);
+    if (own) {
+      const parent = host.api(own.parent);
+      const d = parent ? findDraft(parent, own.id) : undefined;
+      const s = draftSession(tabId);
+      return { draft: { id: own.id, name: d?.name ?? null, of: own.parent, base: s ? sceneFingerprint(s.base as never) : null, ...(parent ? { changes: diffSummary(sessionDiff(parent, api)) } : {}) } };
+    }
+    const list = getDrafts(api);
+    return list.length ? { drafts: list.map((d) => ({ id: d.id, name: d.name, changes: draftSummary(d), ...(draftTabOf(tabId, d.id) ? { tab: draftTabOf(tabId, d.id) } : {}) })) } : {};
+  }
+
   function tabSummary(tabId: string) {
     const t = host.tabs().find((x) => x.id === tabId)!;
     const api = host.api(tabId);
+    const draft = host.draftOf(tabId);
     return {
+      ...(draft ? { draftOf: draft.parent } : {}),
       id: t.id,
       title: t.title,
       path: t.filePath,
@@ -738,6 +783,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           ...(getJumps(api) ? { jumps: getJumps(api) } : {}),
           ...(getFlows(api).length ? { flows: getFlows(api).map((f) => ({ id: f.id, name: f.name, steps: f.steps.length })) } : {}),
           ...(getComponents(api).length ? { components: getComponents(api).map((c) => ({ id: c.id, name: c.name, version: c.version })) } : {}),
+          ...draftSceneInfo(tabId, api),
           ...(masterSummary(api) ? { master: masterSummary(api) } : {}),
           ...(getLayers(api).length > 1 || !isPlainLayers(getLayers(api)) ? { layers: layersSummary(api).map((l) => ({ id: l.id, name: l.name, ...(l.visible ? {} : { visible: false }), ...(l.locked ? { locked: true } : {}) })) } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
@@ -1142,6 +1188,50 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         commit(api, [...changed.values()], r.added);
         if (newFiles.length) api.addFiles(newFiles);
         return { updated: [...new Set([...r.ids, ...styled.map((s) => s.id)])] };
+      }
+
+      // ---------- drafts (item 31) ----------
+      case "create_draft": {
+        let parentTab = resolveTab(p.drawing);
+        parentTab = host.draftOf(parentTab)?.parent ?? parentTab;
+        await apiFor(parentTab);
+        const r = host.openDraft(parentTab, typeof p.draft === "string" && p.draft ? p.draft : undefined, typeof p.name === "string" ? p.name : "Draft");
+        await apiFor(r.tabId);
+        const parent = host.api(parentTab)!;
+        const d = findDraft(parent, r.draftId)!;
+        return { draft: d.id, name: d.name, drawing: r.tabId, of: parentTab, note: `Edit the draft by passing drawing: "${r.tabId}" to the other tools; diff_draft shows what it changes, apply_draft puts it into the drawing.` };
+      }
+      case "diff_draft":
+      case "apply_draft":
+      case "discard_draft": {
+        const ref = await draftRef(p);
+        if (method === "discard_draft") {
+          host.discardDraft(ref.parentTab, ref.draft.id);
+          return { discarded: ref.draft.id, name: ref.draft.name };
+        }
+        const pv = previewDraft(ref.parent, ref.draft);
+        const label = (id: string) => ({ id, label: elementLabel(ref.parent, id, ref.tabApi?.getSceneElements()) });
+        const conflicts = pv.conflicts.map((c) => ({ ...label(c.id), kind: c.kind, draft: c.draft }));
+        if (method === "diff_draft") {
+          return {
+            draft: ref.draft.id,
+            name: ref.draft.name,
+            of: ref.parentTab,
+            ...(ref.tabId ? { drawing: ref.tabId } : {}),
+            summary: diffSummary(pv.diff),
+            added: pv.diff.added.map(label),
+            removed: pv.diff.removed.map(label),
+            changed: pv.diff.changed.map((c) => ({ ...label(c.id), what: c.what })),
+            conflicts,
+          };
+        }
+        const resolve: Record<string, Resolution> = {};
+        if (p.resolve && typeof p.resolve === "object") for (const [id, v] of Object.entries(p.resolve as Record<string, unknown>)) if (v === "draft" || v === "current") resolve[id] = v;
+        const prefer = p.prefer === "current" || p.prefer === "draft" ? p.prefer : null;
+        const open = pv.conflicts.filter((c) => !resolve[c.id]);
+        if (open.length && !prefer) throw new Error(`the drawing changed since the draft took ${open.length} element(s): ${conflicts.filter((c) => !resolve[c.id]).map((c) => `${c.id} (${c.label}: ${c.kind === "deleted" ? "deleted in the drawing" : "edited in the drawing"})`).join(", ")}. Pass resolve {id: "draft"|"current"} or prefer`);
+        const r = await host.applyDraft(ref.parentTab, ref.draft.id, resolve, prefer ?? "draft");
+        return { applied: ref.draft.id, name: r.name, drawing: ref.parentTab, summary: diffSummary(pv.diff), touched: r.touched, removed: r.removed, ...(r.version ? { version: r.version } : {}) };
       }
 
       case "save_version":
