@@ -2,6 +2,7 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { resolveActionRefs } from "../actionOps";
 import { draftSession, draftTabOf, elementLabel, findDraft, previewDraft, sessionDiff, storeDraft } from "../drafts";
 import { draftSummary, sceneFingerprint, type Resolution } from "../../../shared/drafts";
 import { addLayer, deleteLayer, layersSummary, layerView, moveToLayer, patchLayer, reorderLayer, resolveLayer, resolveLayerRefs, setActiveLayer, setTagFilter, stampDiagramLayers } from "../layerOps";
@@ -1045,7 +1046,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         };
         const dims = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number } }>();
         // Layers (item 22): layer names become ids (a missing layer is created).
-        const skeletons = resolveLayerRefs(api, objArray(p.elements, "elements")).map((raw) => {
+        const skeletons = resolveActionRefs(api, resolveLayerRefs(api, objArray(p.elements, "elements"))).map((raw) => {
           const sk = raw as Params;
           if (sk.type !== "dimension") return sk;
           const a = point(sk.start ?? sk.from, "start");
@@ -1158,7 +1159,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         const { api } = await target(p);
         // iconStyle needs new image files (async), so it is done here, not in applyUpdates.
         const styled: { id: string; sketch: IconSketch | null }[] = [];
-        const updates = resolveLayerRefs(api, objArray(p.updates, "updates")).map((u) => {
+        const updates = resolveActionRefs(api, resolveLayerRefs(api, objArray(p.updates, "updates"))).map((u) => {
           if (!u || typeof u !== "object" || !("iconStyle" in u)) return u;
           const { iconStyle, ...rest } = u as Params;
           const id = String(rest.id ?? "");

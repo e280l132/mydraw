@@ -1,7 +1,7 @@
 // Single-file HTML viewer: the exported SVG inline, pan (drag) / zoom (wheel, pinch buttons,
 // double-click to fit) and working links (Excalidraw wraps linked elements in <a>). The drawing's
 // flows (item 29) come along as step pictures played by the shared step player (shared/htmlRuntime.ts).
-import { STEP_PLAYER_CSS, STEP_PLAYER_SCRIPT } from "./htmlRuntime";
+import { ACTIONS_SCRIPT, STEP_PLAYER_CSS, STEP_PLAYER_SCRIPT } from "./htmlRuntime";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -35,7 +35,23 @@ export interface HtmlOptions {
   background?: string;
   /** Flows to play, one picture per step. */
   flows?: HtmlFlow[];
+  /** Click actions (item 32): the state the hot spots in the SVG switch (shared/htmlRuntime.ts ACTIONS_SCRIPT). */
+  actions?: HtmlActions;
 }
+
+export interface HtmlActions {
+  /** Layer id -> visible at export. */
+  layers: Record<string, boolean>;
+  /** Rule set -> on at export. */
+  rules: Record<string, boolean>;
+  /** Frame id -> its box in SVG coordinates (go to page zooms there). */
+  frames: Record<string, { x: number; y: number; w: number; h: number }>;
+  /** Flow id -> index of its player (data-play). */
+  flows: Record<string, number>;
+}
+
+/** JSON for an inline <script type="application/json"> (never closes the tag). */
+export const inlineJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
 /** The flow buttons and the step player's markup (empty without flows). */
 export function flowsHtml(flows: readonly HtmlFlow[] | undefined): string {
@@ -96,6 +112,11 @@ const SCRIPT = `
   document.getElementById("in").onclick = () => zoomAt(1.25, ...c());
   document.getElementById("out").onclick = () => zoomAt(0.8, ...c());
   document.getElementById("fit").onclick = fit;
+  // Click actions (item 32): go to page zooms to a frame's box (SVG coordinates).
+  window.__mdFitBox = (b) => {
+    k = Math.min(stage.clientWidth / b.w, stage.clientHeight / b.h) * 0.95 || 1;
+    x = (stage.clientWidth - b.w * k) / 2 - b.x * k; y = (stage.clientHeight - b.h * k) / 2 - b.y * k; apply();
+  };
   window.addEventListener("resize", fit);
   fit();
 })();`;
@@ -118,7 +139,7 @@ html, body { margin: 0; height: 100%; background: ${bg}; color: ${fg}; font: 14p
 #view svg { display: block; max-width: none; }
 #bar { position: fixed; right: 12px; top: 12px; display: flex; gap: 6px; z-index: 1; }
 #bar button { width: 32px; height: 32px; border: 1px solid #8884; border-radius: 6px; background: ${o.dark ? "#2b2b2b" : "#f1f3f5"}; color: ${fg}; font-size: 16px; cursor: pointer; }
-#title { position: fixed; left: 12px; top: 12px; opacity: .6; z-index: 1; pointer-events: none; }
+${o.actions ? ".md-hot { cursor: pointer; } .md-hot:hover { fill-opacity: .06; }\n" : ""}#title { position: fixed; left: 12px; top: 12px; opacity: .6; z-index: 1; pointer-events: none; }
 ${o.flows?.some((f) => f.steps.length) ? STEP_PLAYER_CSS : ""}
 </style>
 </head>
@@ -129,6 +150,7 @@ ${o.flows?.some((f) => f.steps.length) ? STEP_PLAYER_CSS : ""}
 ${flowsHtml(o.flows)}
 <script>${SCRIPT}</script>
 ${o.flows?.some((f) => f.steps.length) ? `<script>${STEP_PLAYER_SCRIPT}</script>` : ""}
+${o.actions ? `<script type="application/json" id="md-actions">${inlineJson(o.actions)}</script>\n<script>${ACTIONS_SCRIPT}</script>` : ""}
 </body>
 </html>
 `;

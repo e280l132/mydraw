@@ -241,6 +241,9 @@ export type MenuCommand =
   | { type: "editStyle" }
   | { type: "saveNamedVersion" }
   | { type: "drafts" }
+  | { type: "clickAction" }
+  | { type: "runClickAction" }
+  | { type: "clearClickAction" }
   | { type: "newDraft" }
   | { type: "applyDraft" }
   | { type: "discardDraft" }

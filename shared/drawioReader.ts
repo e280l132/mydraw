@@ -7,6 +7,7 @@
 // - edges: bound when source/target were imported, else free arrows from their points
 // - html labels are reduced to text; <object> attributes become properties (customData)
 // - compressed diagrams (base64 + deflate-raw + URI encoding) are inflated
+import { normalizeAction } from "./actions";
 import { svgToDataURL } from "./recolor";
 import { orientationOfLanes, type PoolOrientation } from "./swimlanes";
 import { childElements, decodeEntities, parseXml, textContent, type XmlElement } from "./xml";
@@ -274,6 +275,10 @@ function readCells(model: XmlElement): RawCell[] {
       value = node.attrs.label ?? "";
       for (const [k, v] of Object.entries(node.attrs)) if (!OBJECT_SKIP.has(k) && v !== "") data[k] = v;
       if (node.attrs.link) link = node.attrs.link;
+      // Click actions (item 32): the mydrawAction attribute is the action; the link mydraw wrote for
+      // draw.io beside it (a page / layer action or the same web link) is not a link of its own.
+      const act = node.attrs.mydrawAction ? normalizeAction(node.attrs.mydrawAction) : null;
+      if (act && link && (/^data:/i.test(link) || link === act.target)) link = undefined;
       if (node.attrs.placeholders === "1" && value && /%[A-Za-z_][\w.-]*%/.test(value)) {
         template = value;
         value = value.replace(/%([A-Za-z_][\w.-]*)%/g, (m, k: string) => node.attrs[k] ?? m);

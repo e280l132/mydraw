@@ -9,7 +9,8 @@
 // - arrow/line -> edge (source/target when bound, waypoints, arrowheads, dashed, elbow/curved)
 // - user customData (keys not starting with "mydraw") and links -> <object> attributes
 // - freedraw, embeds and iframes are skipped (reported in `warnings`)
-import { DEFAULT_LAYER_ID, defaultLayer, isPlainLayers, layerMap, layersOf, type Layer } from "./layers";
+import { DEFAULT_LAYER_ID, defaultLayer, findLayer, isPlainLayers, layerMap, layersOf, type Layer } from "./layers";
+import { ACTION_KEY, actionOf, drawioLinkOf } from "./actions";
 import { endLabelRef, endLabelsOf } from "./endLabels";
 import { jumpOf } from "./lineJumps";
 import { flowOf } from "./flow";
@@ -267,10 +268,29 @@ function labelCell(t: DrawioEl | undefined): { value: string; placeholders?: boo
   return { value: htmlLabel(t?.text ?? "") };
 }
 
+/** Click actions (item 32) while a file is written: frame id -> its draw.io page id, mydraw layers. */
+let actionCtx: { pageOfFrame: Map<string, string>; layers: readonly Layer[] } | null = null;
+
 function props(el: DrawioEl): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(userData(el))) if (NAME_OK.test(k) && !RESERVED.has(k)) out[k] = v;
   if (el.link) out.link = el.link;
+  // Click actions (item 32): kept as an attribute (read back by drawioReader); where draw.io has the
+  // same thing (a page link, a layer show / hide / toggle action, a web link) also as the cell's link.
+  const action = actionOf(el.customData);
+  if (action) {
+    out[ACTION_KEY] = JSON.stringify(action);
+    const layers = actionCtx?.layers ?? [];
+    const link = drawioLinkOf(
+      action,
+      (t) => actionCtx?.pageOfFrame.get(t) ?? null,
+      (t) => {
+        const l = findLayer(layersOf(layers), t);
+        return l ? layerCellId(l.id) : null;
+      },
+    );
+    if (link && !el.link) out.link = link;
+  }
   return out;
 }
 
@@ -736,7 +756,15 @@ function pageXml(page: DrawioPage, files: Record<string, DrawioFile>, opts: Draw
 export function toDrawio(pages: readonly DrawioPage[], files: Record<string, DrawioFile>, opts: DrawioOptions = {}): DrawioResult {
   if (!pages.length) throw new Error("nothing to export");
   const warnings = new Set<string>();
-  const body = pages.map((p, i) => pageXml(p, files, opts, warnings, i)).join("");
+  const pageOfFrame = new Map<string, string>();
+  pages.forEach((p, i) => p.elements.forEach((e) => (e.type === "frame" || e.type === "magicframe") && !e.isDeleted && pageOfFrame.set(e.id, `page-${i + 1}`)));
+  actionCtx = { pageOfFrame, layers: opts.layers ?? [] };
+  let body: string;
+  try {
+    body = pages.map((p, i) => pageXml(p, files, opts, warnings, i)).join("");
+  } finally {
+    actionCtx = null;
+  }
   return {
     xml: `<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="mydraw" agent="mydraw" version="1" type="device">${body}</mxfile>\n`,
     warnings: [...warnings],

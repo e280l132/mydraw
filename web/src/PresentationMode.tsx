@@ -4,7 +4,9 @@
 // you see is what exports. A drawing without frames is one slide.
 // With `flowId` (item 29) the slides are the flow's steps instead (renderFlowSlides: the drawing dimmed
 // like the step, cropped to it), with the caption under the picture.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { nextState, type ActionMode } from "../../shared/actions";
+import { actionTargets } from "./actionOps";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { sanitizeSvg } from "../../shared/htmlExport";
 import { DEFAULT_EXPORT_OPTIONS, listFrames, renderExport, renderFlowSlides, type FlowSlide } from "./exportImage";
@@ -23,6 +25,9 @@ interface Props {
   /** Present this flow's steps instead of the frames. */
   flowId?: string;
   onClose(): void;
+  /** Click actions (item 32): play a flow, open a link. */
+  onPlayFlow?(flowId: string): void;
+  onOpenLink?(link: string): void;
 }
 
 /** `svg` is the sanitized inline SVG of the slide. */
@@ -33,7 +38,7 @@ export function slidesOf(api: ExcalidrawImperativeAPI): Slide[] {
   return frames.length ? frames.map((f) => ({ id: f.id, name: f.name })) : [{ id: null, name: "Drawing" }];
 }
 
-export function PresentationMode({ api, darkMode, flowId, onClose }: Props) {
+export function PresentationMode({ api, darkMode, flowId, onClose, onPlayFlow, onOpenLink }: Props) {
   const [slides] = useState<Slide[]>(() =>
     flowId
       ? flowSequence(getFlows(api), flowId).map((s) => ({ id: null, name: `${getFlows(api).find((f) => f.id === s.flowId)?.name ?? ""} · ${s.index + 1}` }))
@@ -53,6 +58,14 @@ export function PresentationMode({ api, darkMode, flowId, onClose }: Props) {
   const [hud, setHud] = useState(true);
   const root = useRef<HTMLDivElement>(null);
   const background = api.getAppState().viewBackgroundColor;
+  // Click actions (item 32): layers / rule sets as the drawing has them, switched by hot spots on the slides.
+  const [initial] = useState(() => {
+    const t = actionTargets(api);
+    return { layers: Object.fromEntries(t.layers.map((l) => [l.id, l.visible])), rules: Object.fromEntries(t.rules.map((r) => [r.id, r.on])) };
+  });
+  const [layerVis, setLayerVis] = useState<Record<string, boolean>>(initial.layers);
+  const [ruleOn, setRuleOn] = useState<Record<string, boolean>>(initial.rules);
+  const slideRef = useRef<HTMLDivElement>(null);
 
   const render = useCallback(
     async (i: number) => {
@@ -77,6 +90,7 @@ export function PresentationMode({ api, darkMode, flowId, onClose }: Props) {
           padding: s.id ? 0 : 40,
           background: true,
           darkMode,
+          actions: true,
         });
         cache.current.set(i, { svg: sanitizeSvg(String(out.data)) });
       } catch (e) {
@@ -132,6 +146,32 @@ export function PresentationMode({ api, darkMode, flowId, onClose }: Props) {
 
   const current = cache.current.get(index);
   const slide = slides[index];
+  // Switched layers / rule sets show on every slide.
+  useLayoutEffect(() => {
+    const root = slideRef.current;
+    if (!root) return;
+    root.querySelectorAll<SVGElement>("[data-layer]").forEach((g) => {
+      g.style.display = layerVis[g.getAttribute("data-layer") ?? ""] === false ? "none" : "";
+    });
+    root.querySelectorAll<SVGElement>("[data-rule]").forEach((g) => {
+      const set = g.getAttribute("data-rule") ?? "";
+      g.style.display = ruleOn[set] !== initial.rules[set] ? "" : "none";
+    });
+  });
+  /** A hot spot on the slide was clicked: run its action. */
+  const runHot = (hot: Element) => {
+    const kind = hot.getAttribute("data-action");
+    const target = hot.getAttribute("data-target") ?? "";
+    const mode = (hot.getAttribute("data-mode") ?? undefined) as ActionMode | undefined;
+    if (kind === "page") {
+      const i = slides.findIndex((s) => s.id === target);
+      if (i >= 0) setIndex(i);
+    } else if (kind === "layer") setLayerVis((v) => ({ ...v, [target]: nextState(v[target] !== false, mode) }));
+    else if (kind === "rules") setRuleOn((v) => ({ ...v, [target]: nextState(!!v[target], mode) }));
+    else if (kind === "flow") onPlayFlow?.(target);
+    else if (kind === "link") onOpenLink?.(target);
+    root.current?.setAttribute("data-last-action", `${kind}:${target}`);
+  };
   return (
     <div
       ref={root}
@@ -143,12 +183,17 @@ export function PresentationMode({ api, darkMode, flowId, onClose }: Props) {
       data-count={slides.length}
       style={{ background }}
       onClick={(e) => {
+        const hot = (e.target as Element).closest?.(".md-hot");
+        if (hot) {
+          e.stopPropagation();
+          return runHot(hot);
+        }
         // Right two thirds go forward, the left third back.
         const third = (e.currentTarget as HTMLElement).clientWidth / 3;
         go(e.clientX < third ? index - 1 : index + 1);
       }}
     >
-      {current && "svg" in current && <div key={index} className={`md-present-slide${flowId ? " md-present-step" : ""}`} role="img" aria-label={slide.name} dangerouslySetInnerHTML={{ __html: current.svg }} />}
+      {current && "svg" in current && <div key={index} ref={slideRef} className={`md-present-slide${flowId ? " md-present-step" : ""}`} role="img" aria-label={slide.name} dangerouslySetInnerHTML={{ __html: current.svg }} />}
       {current && "svg" in current && current.caption !== undefined && <div className="md-present-caption">{current.caption}</div>}
       {current && "error" in current && <div className="md-present-msg">{slide.name}: {current.error}</div>}
       {!current && <div className="md-present-msg">Rendering…</div>}

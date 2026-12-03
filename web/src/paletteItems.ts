@@ -120,6 +120,9 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Diagram", "Trace dependencies (what it reaches / what reaches it)", { type: "trace" }, { hint: sc("trace"), keywords: "trace path upstream downstream depends dependency dependencies impact blast radius reach reaches what breaks highlight dim" });
   cmd("Diagram", "Trace path between the two selected nodes", { type: "tracePath" }, { keywords: "trace path paths route between connection how connected from to" });
   cmd("Diagram", "Flows (story steps): open / close the panel", { type: "toggleFlows" }, { keywords: "flow flows story stories walkthrough walk through steps tour scenario sequence narrative playback" });
+  cmd("Diagram", "Click action…", { type: "clickAction" }, { keywords: "click action hotspot hot spot interactive prototype drill down link page layer toggle rule flow on click presentation html" }),
+  cmd("Diagram", "Run click action", { type: "runClickAction" }, { keywords: "click action hotspot run trigger test cmd click" }),
+  cmd("Diagram", "Remove click action", { type: "clearClickAction" }, { keywords: "click action hotspot remove clear delete" }),
   cmd("Diagram", "Show flow as sequence diagram", { type: "sequenceFromFlow" }, { keywords: "flow sequence diagram uml lifeline lifelines messages swimlane interaction timeline participants" });
   cmd("Diagram", "Play flow", { type: "playFlow" }, { keywords: "flow flows story play playback walkthrough steps tour present dim highlight caption" });
   cmd("Diagram", "Save trace as flow", { type: "saveTraceAsFlow" }, { keywords: "trace flow save story steps path dependencies" });

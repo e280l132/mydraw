@@ -94,6 +94,7 @@ export function helpSections(): Section[] {
       rows: [
         { keys: sc("pages"), text: "Pages panel: frames are pages, each with a preview; click to zoom, double-click to rename, arrows to reorder" },
         { keys: sc("present"), text: "Presentation: frames as full-screen slides (arrows, space or click to move; Esc to leave)" },
+        { keys: `${cmd}-click`, text: `Click actions: a shape's On click (Properties) goes to a page, shows / hides / toggles a layer, switches a rule set, plays a flow or opens a link when it is clicked in presentation mode or in the exported HTML file; ${cmd}-click runs it in the editor (a plain click selects)` },
       ],
     },
     {

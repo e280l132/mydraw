@@ -100,7 +100,7 @@ import { onAskFinished, startAsk, useAskState } from "./askRun";
 import { ImportDialog } from "./ImportDialog";
 import { QuickConnectSettingsDialog } from "./QuickConnectSettings";
 import { FontsDialog } from "./FontsDialog";
-import { DEFAULT_QUICK_CONNECT } from "../../shared/quickBindings";
+import { DEFAULT_QUICK_CONNECT, IS_MAC_PLATFORM } from "../../shared/quickBindings";
 import { VersionHistoryDialog } from "./VersionHistoryDialog";
 import { PresentationMode } from "./PresentationMode";
 import { LintPanel } from "./LintPanel";
@@ -111,7 +111,7 @@ import { StyleBrush } from "./StyleBrush";
 import { brushParts, loadedLook, paintLook, pickUpSelection, setLoadedLook } from "./styleBrushOps";
 import { listFrames } from "./exportImage";
 import { fileLink } from "../../shared/links";
-import { selectedIds, setSelectionLink } from "./uiActions";
+import { linkOwners, selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
 import { addDrawingColor, LAYERS_EVENT, COMPONENTS_EVENT, DATA_EVENT, DRAFTS_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
@@ -138,6 +138,7 @@ import { IconStyleSection } from "./IconStyleSection";
 import { newTracker, stampNewShadows, type NewShadowTracker } from "./shadowOps";
 import { newPatternTracker, pinPatterns, type PatternTracker } from "./fillPatternOps";
 import { colorOfElement, elementAt } from "./library/pickColor";
+import { actionFor, runEditorAction, setActions } from "./actionOps";
 import { IconRecolorSession, NO_ICONS, iconSelection, recolorSelectedIcons, type IconSelection } from "./library/iconColor";
 import { COMPONENT_DRAG_TYPE, STENCIL_DRAG_TYPE, StencilPanel } from "./library/StencilPanel";
 import { ComponentEditBar, ComponentNameDialog } from "./ComponentEdit";
@@ -958,6 +959,31 @@ export function App() {
     };
   }, []);
 
+  // Click actions (item 32): ⌘-click (Ctrl-click) on a shape with an action runs it in the editor
+  // (a plain click selects). Shapes without an action keep Excalidraw's own ⌘-click.
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 || !(IS_MAC_PLATFORM ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || !(e.target instanceof HTMLCanvasElement)) return;
+      if (!(e.target as Element).closest(`[data-md-tab="${activeRef.current}"]`)) return;
+      const api = apis.current.get(activeRef.current);
+      if (!api) return;
+      const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, api.getAppState());
+      const hit = actionFor(api, elementAt(api, x, y, { labels: true }));
+      if (!hit) return;
+      e.preventDefault();
+      e.stopPropagation();
+      runEditorAction(api, hit.action, {
+        playFlow: (flowId) => playFlow(activeRef.current, api, flowId),
+        openLink: (link) => void onOpenLinkRef.current(activeRef.current, link),
+        toast: (text, error) => showToast(text, error),
+      });
+    };
+    root.addEventListener("pointerdown", onPointerDown, true);
+    return () => root.removeEventListener("pointerdown", onPointerDown, true);
+  }, [showToast]);
+
   // Eyedropper: the next click on the canvas copies that element's color into the custom swatch.
   // The click is swallowed so Excalidraw doesn't change the selection.
   useEffect(() => {
@@ -1651,6 +1677,9 @@ export function App() {
     [openFiles, showToast],
   );
 
+  const onOpenLinkRef = useRef(onOpenLink);
+  onOpenLinkRef.current = onOpenLink;
+
   /** Link the selected shapes to a drawing chosen in a file dialog (relative path when it is nearby). */
   const linkSelectionToDrawing = useCallback(async () => {
     const api = apis.current.get(activeRef.current);
@@ -2227,6 +2256,33 @@ export function App() {
             return;
           }
           playFlow(activeRef.current, api, pick.id);
+          return;
+        }
+        case "clickAction":
+        case "runClickAction":
+        case "clearClickAction": {
+          // Click actions (item 32): set in Properties (On click), run like a ⌘-click, or removed.
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const sel = selectedIds(api);
+          if (!sel.length) return showToast("Select a shape first", true);
+          if (cmd.type === "clearClickAction") {
+            const n = setActions(api, linkOwners(api).map((e) => e.id), null);
+            return showToast(n ? `Removed ${n} click action${n === 1 ? "" : "s"}` : "The selection has no click action", !n);
+          }
+          if (cmd.type === "runClickAction") {
+            const hit = actionFor(api, api.getSceneElements().find((e) => e.id === sel[0]) ?? null);
+            if (!hit) return showToast("The selected shape has no click action (Properties → On click)", true);
+            return runEditorAction(api, hit.action, {
+              playFlow: (flowId) => playFlow(activeRef.current, api, flowId),
+              openLink: (link) => void onOpenLinkRef.current(activeRef.current, link),
+              toast: (text, error) => showToast(text, error),
+            });
+          }
+          const kind = document.querySelector<HTMLSelectElement>(".md-props-action-kind");
+          if (!kind) return showToast("Select one shape: its Properties have an On click row", true);
+          kind.scrollIntoView({ block: "nearest" });
+          kind.focus();
           return;
         }
         case "drafts": {
@@ -3348,7 +3404,7 @@ export function App() {
       )}
       {presenting && activeApi && (
         <PresentationMode
-          key={activeId}
+          key={`${activeId}-${presentFlow ?? ""}`}
           api={activeApi}
           darkMode={theme === "dark"}
           flowId={presentFlow ?? undefined}
@@ -3356,6 +3412,8 @@ export function App() {
             setPresenting(false);
             setPresentFlow(null);
           }}
+          onPlayFlow={(id) => setPresentFlow(id)}
+          onOpenLink={(link) => void onOpenLink(activeRef.current, link)}
         />
       )}
       {historyOpen && activeApi && active?.filePath && (

@@ -118,6 +118,7 @@ npm run smoke      # builds, then drives the real app with Playwright and the MC
 - **Drill-down links**: a shape can link to a web address (opens in the browser) or a `.excalidraw` drawing (opens in a tab). Relative paths resolve from the saved drawing.
 - **Pages** (⌥⌘P): frames are pages, each with a small preview that updates as you edit. Click to zoom, double-click to rename, arrows to reorder. Exports follow the order.
 - **Presentation** (⌥⌘↵): frames as full-screen slides. Arrows, space or click to move, Esc to leave.
+- **Click actions (hotspots)**: in Properties, **On click** gives a shape an action: go to a page (frame), show / hide / toggle a layer, switch a rule set on / off, play a flow, or open a link (a web address or another `.excalidraw`). Clicking the shape runs it in presentation mode and in the exported HTML file (the layer and rule-set looks are in the file, so it works offline), which makes clickable drill-down maps and simple prototypes. In the editor, ⌘-click runs it (a plain click selects). Command palette: "Click action…", "Run click action", "Remove click action". draw.io export writes page and layer actions as draw.io links (`data:page/id`, `data:action/json`) and keeps every action for a round trip. Claude can set `action` on add_elements / update_elements.
 
 **Quick connect** (hover or select a shape, icon or group, or select several; four "+" handles appear)
 - **Click**: add a copy beside it (no arrow). Hovering a handle shows where it will go (with Option held, the arrow too).

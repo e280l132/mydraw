@@ -20,6 +20,7 @@ Detailed notes per area live in `docs/notes/`. Read the matching file before cha
 | `docs/notes/canvas.md` | Layout grid, static canvas hook (in-canvas dark theme), element pipeline (stages, hidden = not selectable) |
 | `docs/notes/tracing.md` | Path tracing |
 | `docs/notes/drafts.md` | Drafts / future state: delta in the file, draft tabs (own undo), Diff view, conflicts, Apply = one step + named version, Drafts dialog, Ask box Propose as draft, MCP create_draft / diff_draft / apply_draft / discard_draft |
+| `docs/notes/actions.md` | Click actions / hotspots: `mydrawAction` model, On click row, ⌘-click, export stage (layer / rule groups, hot rects), HTML runtime, presentation, MCP `action`, draw.io links |
 | `docs/notes/components.md` | Components (linked instances): model, sync + overrides, Edit component mode, This drawing tab, MCP |
 | `docs/notes/master.md` | Master page: title block on every frame (a component flagged master), anchor, fields, sync on frame changes, exports, dialog, MCP set_master |
 | `docs/notes/layers.md` | Layers and tags: model, pipeline stage (hidden / locked), active layer, Layers panel, tag chips + filter, exports `layers` / CLI `--layers`, draw.io layers, MCP list_layers / set_layer |

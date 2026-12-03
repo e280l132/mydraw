@@ -6795,3 +6795,23 @@ input.md-is-range {
 .md-drafts-empty {
   opacity: 0.6;
 }
+
+/* Click actions (plan-upgrades item 32): hot spots on presentation slides (actionOps.ts) */
+.md-present .md-hot {
+  cursor: pointer;
+  pointer-events: all;
+}
+.md-present .md-hot:hover {
+  fill-opacity: 0.06;
+}
+.md-props-action select,
+.md-props-action input {
+  max-width: 140px;
+}
+.md-props-action-link.bad {
+  outline: 1px solid var(--md-agent-deleted, #e03131);
+}
+.md-props-action-none {
+  opacity: 0.6;
+  font-size: 11px;
+}

@@ -1,4 +1,5 @@
 import { MIME_TYPES, exportToBlob, exportToCanvas, exportToSvg, getCommonBounds, serializeLibraryAsJSON } from "@excalidraw/excalidraw";
+import { actionExportLayers, withActionExport } from "./actionOps";
 import { customFonts } from "./fontRegistry";
 import { visibleElements } from "./elementPipeline";
 import { masterOf } from "../../shared/master";
@@ -79,6 +80,8 @@ export interface ExportOptions {
   master?: boolean;
   /** Layers (item 22): "visible" (default: what the screen shows), "all", or layer names / ids. */
   layers?: "visible" | "all" | string[];
+  /** Click actions (item 32): hot spots, switchable layer / rule groups in the SVG (default: on for HTML). */
+  actions?: boolean;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
@@ -264,10 +267,18 @@ export async function renderExport(
   previewMaxSize?: number,
   ids?: ReadonlySet<string>,
 ): Promise<RenderedExport> {
+  // Click actions (item 32): layers an action shows / hides come along (hidden ones switched off in the SVG).
+  if (actionsWanted(opts) && previewMaxSize == null && opts.layers !== "all") {
+    const extra = actionExportLayers(api, api.getSceneElements());
+    if (extra) opts = { ...opts, layers: [...new Set([...(Array.isArray(opts.layers) ? opts.layers : extra), ...extra])] };
+  }
   // Layers (item 22): hidden layers are left out unless asked for (also headless, where no tab state exists).
   if (opts.layers || !isPlainLayers(getLayers(api))) return withLayersExport(api, opts.layers ?? "visible", () => renderExportNow(api, opts, previewMaxSize, ids));
   return renderExportNow(api, opts, previewMaxSize, ids);
 }
+
+/** Click actions (item 32) go into HTML files by default and into SVG when asked (presentation slides). */
+const actionsWanted = (opts: ExportOptions) => (opts.format === "html" && opts.actions !== false) || (opts.format === "svg" && opts.actions === true);
 
 async function renderExportNow(
   api: ExcalidrawImperativeAPI,
@@ -443,16 +454,19 @@ async function renderElements(
   const common = { elements, appState, files, exportPadding: shadowPadding(elements, opts.padding), exportingFrame };
 
   if ((opts.format === "svg" || opts.format === "html") && !preview) {
-    const svg = await exportToSvg(common);
+    const { svg, info: actionInfo } = actionsWanted(opts) ? await withActionExport(api, elements, () => exportToSvg(common)) : { svg: await exportToSvg(common), info: null };
     addFlowStyle(svg); // flow arrows (item 27) carry their @keyframes
     const text = `<?xml version="1.0" encoding="UTF-8"?>\n${svg.outerHTML}`;
     if (opts.format === "svg") return { data: text, extension, mime: MIME.svg };
     // The drawing's flows (item 29) play in the HTML file: one picture per step, prev / next.
     const flows: HtmlFlow[] = [];
+    const flowIndex: Record<string, number> = {};
     if (!exportingFrame && opts.scope === "all") {
       for (const f of getFlows(api)) {
         const slides = await renderFlowSlides(api, f.id, opts);
-        if (slides.length) flows.push({ name: f.name, steps: slides.map((s) => ({ caption: s.caption, flow: s.flowName, depth: s.depth, svg: s.svg })) });
+        if (!slides.length) continue;
+        flowIndex[f.id] = flows.length;
+        flows.push({ name: f.name, steps: slides.map((s) => ({ caption: s.caption, flow: s.flowName, depth: s.depth, svg: s.svg })) });
       }
     }
     const html = buildHtml({
@@ -461,6 +475,7 @@ async function renderElements(
       dark: opts.darkMode,
       background: opts.background && !opts.darkMode ? api.getAppState().viewBackgroundColor : undefined,
       flows,
+      ...(actionInfo ? { actions: { layers: actionInfo.layers, rules: actionInfo.rules, frames: actionInfo.frames, flows: flowIndex } } : {}),
     });
     return { data: html, extension, mime: MIME.html };
   }

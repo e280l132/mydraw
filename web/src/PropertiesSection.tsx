@@ -19,6 +19,8 @@ import { pinStateOf, pinUnits, setPinnedUnits } from "./pinOps";
 import { PinIcon } from "./PinMarks";
 import { instanceInfo, instancesOfIds, selectedIds } from "./componentOps";
 import { mainKey, instanceRef, type CompEl } from "../../shared/components";
+import { ACTION_KIND_LABELS, ACTION_KINDS, actionOf, linkProblem, type ActionKind, type ActionMode, type ClickAction } from "../../shared/actions";
+import { actionTargets, resolveActionTarget, setActions } from "./actionOps";
 
 interface Props {
   api: ExcalidrawImperativeAPI | undefined;
@@ -145,6 +147,7 @@ export function PropertiesSection({ api, tick }: Props) {
       )}
       {!collapsed && <BadgeRow api={api} target={target} />}
       {!collapsed && <TagRow api={api} target={target} />}
+      {!collapsed && <ActionRow key={target.id} api={api} target={target} />}
       {!collapsed && inLabel.length > 0 && (
         <div className="md-props-inlabel" title="The label shows these values and updates when they change">
           Used in label: {inLabel.map((k) => PROPERTY_FIELDS.find((f) => f.key === k)?.label ?? k).join(", ")}
@@ -178,6 +181,87 @@ export function PropertiesSection({ api, tick }: Props) {
         return multiline ? <textarea key={f.key} rows={2} {...common} /> : <input key={f.key} type="text" spellCheck={false} {...common} />;
       })}
     </fieldset>
+  );
+}
+
+/**
+ * On click (item 32): what a click on the shape does in presentation mode and the HTML export
+ * (⌘-click in the editor): go to a page, show / hide a layer, switch a rule set, play a flow, open a link.
+ */
+function ActionRow({ api, target }: { api: ExcalidrawImperativeAPI; target: El }) {
+  const action = actionOf(target.customData);
+  const targets = actionTargets(api);
+  const [kind, setKind] = useState<ActionKind | "">(action?.kind ?? "");
+  const [link, setLink] = useState(action?.kind === "link" ? action.target : "");
+  const list = kind === "page" ? targets.pages : kind === "layer" ? targets.layers : kind === "rules" ? targets.rules : kind === "flow" ? targets.flows : [];
+  const current = action && action.kind === kind ? resolveActionTarget(api, action, targets) : null;
+  const save = (a: ClickAction | null) => setActions(api, [target.id], a);
+  const pickKind = (k: ActionKind | "") => {
+    setKind(k);
+    if (!k) return save(null);
+    if (k === "link") return;
+    const first = (k === "page" ? targets.pages : k === "layer" ? targets.layers : k === "rules" ? targets.rules : targets.flows)[0];
+    if (first) save({ kind: k, target: first.id, ...(k === "layer" || k === "rules" ? { mode: "toggle" as const } : {}) });
+  };
+  const commitLink = () => {
+    const t = link.trim();
+    if (!t) return;
+    if (linkProblem(t)) return;
+    save({ kind: "link", target: t });
+  };
+  const none: Record<ActionKind, string> = { page: "no frames yet", layer: "no layers yet", rules: "no rule sets yet", flow: "no flows yet", link: "" };
+  return (
+    <div className="md-props-badges md-props-action" data-action={action?.kind ?? ""} title="What a click on this shape does in presentation mode and in the HTML export (⌘-click here)">
+      <span className="md-props-badges-title">On click</span>
+      <select className="md-props-action-kind" aria-label="On click" value={kind} onChange={(e) => pickKind(e.target.value as ActionKind | "")}>
+        <option value="">nothing</option>
+        {ACTION_KINDS.map((k) => (
+          <option key={k} value={k}>
+            {ACTION_KIND_LABELS[k]}
+          </option>
+        ))}
+      </select>
+      {kind && kind !== "link" && (
+        list.length ? (
+          <select className="md-props-action-target" aria-label="Target" value={current?.id ?? ""} onChange={(e) => save({ kind, target: e.target.value, ...(kind === "layer" || kind === "rules" ? { mode: action?.mode ?? "toggle" } : {}) })}>
+            {!current && <option value="">choose…</option>}
+            {list.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="md-props-action-none">{none[kind]}</span>
+        )
+      )}
+      {(kind === "layer" || kind === "rules") && current && action && (
+        <select className="md-props-action-mode" aria-label="Show, hide or toggle" value={action.mode ?? "toggle"} onChange={(e) => save({ ...action, mode: e.target.value as ActionMode })}>
+          <option value="toggle">toggle</option>
+          <option value="show">{kind === "rules" ? "turn on" : "show"}</option>
+          <option value="hide">{kind === "rules" ? "turn off" : "hide"}</option>
+        </select>
+      )}
+      {kind === "link" && (
+        <input
+          className={`md-props-action-link${link.trim() && linkProblem(link) ? " bad" : ""}`}
+          value={link}
+          placeholder="https://… or other.excalidraw"
+          aria-label="Link"
+          spellCheck={false}
+          title={link.trim() ? (linkProblem(link) ?? "") : ""}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitLink();
+            }
+          }}
+          onBlur={commitLink}
+        />
+      )}
+    </div>
   );
 }
 

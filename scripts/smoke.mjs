@@ -5912,6 +5912,94 @@ await page.keyboard.press("Escape");
 await waitFor(async () => (await page.locator(".md-drafts").count()) === 0, "Esc closes the Drafts dialog");
 await call("discard_draft", { drawing: drParent, draft: "Kept" });
 
+step("Click actions (item 32): action on add_elements (names -> ids), get_scene action; HTML export: a toggle-layer hot spot hides the layer group and shows it again, go to page zooms; presentation: toggle layer on the slide, go to page and back; ⌘-click runs it in the editor; Properties On click; Remove click action; draw.io page link");
+await call("new_drawing", { title: "Actions" });
+await call("set_layer", { layer: "Detail" });
+const acLayer = (await call("get_scene")).layers.find((l) => l.name === "Detail").id;
+await call("add_elements", { elements: [{ type: "frame", id: "ac_f1", x: 0, y: 300, width: 700, height: 300, name: "Overview", children: [] }, { type: "frame", id: "ac_f2", x: 0, y: 700, width: 400, height: 260, name: "Detail page", children: [] }] });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "ac_btn", x: 40, y: 360, width: 160, height: 60, label: "Toggle detail", action: "layer:Detail:toggle", layer: "default" },
+    { type: "rectangle", id: "ac_go", x: 260, y: 360, width: 160, height: 60, label: "Go to detail", action: { kind: "page", target: "Detail page" }, layer: "default" },
+    { type: "rectangle", id: "ac_d", x: 40, y: 480, width: 160, height: 60, label: "Detail box", layer: "Detail" },
+    { type: "rectangle", id: "ac_back", x: 40, y: 760, width: 160, height: 60, label: "Back", action: "page:Overview", layer: "default" },
+  ],
+});
+await call("raw_update", { elements: [{ id: "ac_btn", frameId: "ac_f1" }, { id: "ac_go", frameId: "ac_f1" }, { id: "ac_d", frameId: "ac_f1" }, { id: "ac_back", frameId: "ac_f2" }] });
+const acScene = await call("get_scene");
+assert.deepEqual(acScene.elements.find((e) => e.id === "ac_go").action, { kind: "page", target: "ac_f2" }, "get_scene shows the action, its target stored by id");
+assert.deepEqual(acScene.elements.find((e) => e.id === "ac_btn").action, { kind: "layer", target: acLayer, mode: "toggle" }, "...a layer action by its layer id");
+const acBad = await callRaw("update_elements", { updates: [{ id: "ac_d", action: "flow:Nope" }] });
+assert.ok(acBad.isError && /no flow "Nope"/.test(acBad.content[0].text), "an action to a missing target is refused");
+// HTML: hot spots, the layer group and the runtime.
+const acHtml = path.join(work, "actions.html");
+await call("export", { path: acHtml });
+const acHtmlText = fs.readFileSync(acHtml, "utf8");
+assert.equal((acHtmlText.match(/class="md-hot"/g) ?? []).length, 3, "a hot spot per action");
+assert.ok(acHtmlText.includes(`data-layer="${acLayer}"`) && acHtmlText.includes('id="md-actions"'), "the switched layer is a group, the state is in the file");
+const acWin = app.waitForEvent("window");
+await app.evaluate(({ BrowserWindow }, f) => {
+  const w = new BrowserWindow({ width: 1100, height: 760, show: false });
+  void w.loadFile(f);
+}, acHtml);
+const hp = await acWin;
+await hp.waitForSelector('#view svg .md-hot[data-el="ac_btn"]');
+const acGroups = () => hp.$$eval("#view svg g[data-layer]", (gs) => gs.map((g) => getComputedStyle(g).display));
+assert.ok((await acGroups()).length > 0 && (await acGroups()).every((d) => d !== "none"), "the Detail layer shows at first");
+await hp.click('#view svg .md-hot[data-el="ac_btn"]');
+await waitFor(async () => (await acGroups()).every((d) => d === "none"), "a click on the hot spot hides the layer in the HTML page");
+await hp.click('#view svg .md-hot[data-el="ac_btn"]');
+await waitFor(async () => (await acGroups()).every((d) => d !== "none"), "...and a second click shows it again");
+const acView = await hp.$eval("#view", (v) => v.style.transform);
+await hp.click('#view svg .md-hot[data-el="ac_go"]');
+await waitFor(async () => (await hp.$eval("#view", (v) => v.style.transform)) !== acView, "go to page zooms the HTML view to the frame");
+assert.equal(await hp.getAttribute("body", "data-last-action"), "page:ac_f2", "...the page action ran");
+await hp.close();
+// Presentation: slides are frames; hot spots act on them.
+await t((x) => x.command({ type: "present" }));
+await page.waitForSelector('.md-present .md-present-slide svg .md-hot[data-el="ac_btn"]', { timeout: 15000 });
+assert.equal(await page.locator(".md-present").getAttribute("data-count"), "2", "two slides (frames)");
+const acSlideLayer = () => page.$$eval(".md-present-slide g[data-layer]", (gs) => gs.map((g) => g.style.display));
+await page.click('.md-present-slide .md-hot[data-el="ac_btn"]');
+await waitFor(async () => (await acSlideLayer()).length > 0 && (await acSlideLayer()).every((d) => d === "none"), "the toggle hides the layer on the slide");
+assert.equal(await page.locator(".md-present").getAttribute("data-index"), "0", "...without moving to the next slide");
+await page.click('.md-present-slide .md-hot[data-el="ac_go"]');
+await waitFor(async () => (await page.locator(".md-present").getAttribute("data-index")) === "1", "go to page jumps to the frame's slide");
+await page.waitForSelector('.md-present-slide .md-hot[data-el="ac_back"]', { timeout: 15000 });
+await page.click('.md-present-slide .md-hot[data-el="ac_back"]');
+await waitFor(async () => (await page.locator(".md-present").getAttribute("data-index")) === "0", "...and its Back hot spot returns");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-present").count()) === 0, "Esc ends the presentation");
+// The editor: ⌘-click runs the action, a plain click selects.
+const acVisible = async () => (await call("get_scene")).layers.find((l) => l.id === acLayer).visible !== false;
+assert.equal(await acVisible(), true, "presenting did not change the drawing's layers");
+const acAt = await screenOf(120, 390);
+await page.keyboard.down(MOD);
+await page.mouse.click(acAt.x, acAt.y);
+await page.keyboard.up(MOD);
+await waitFor(async () => !(await acVisible()), "⌘-click on the shape runs its action in the editor (hides the layer)");
+await page.keyboard.down(MOD);
+await page.mouse.click(acAt.x, acAt.y);
+await page.keyboard.up(MOD);
+await waitFor(acVisible, "...and again shows it");
+// Properties: On click.
+await call("select", { ids: ["ac_d"] });
+await page.waitForSelector(".md-props");
+if (await page.locator(".md-props.md-collapsed").count()) await page.click(".md-props legend .md-legend-text");
+await page.waitForSelector(".md-props-action-kind");
+assert.equal(await page.$eval(".md-props-action-kind", (s) => s.value), "", "a shape without an action shows nothing");
+await page.selectOption(".md-props-action-kind", "page");
+await waitFor(async () => JSON.stringify((await call("get_scene")).elements.find((e) => e.id === "ac_d").action) === JSON.stringify({ kind: "page", target: "ac_f1" }), "On click → Go to page sets the first page");
+await page.selectOption(".md-props-action-target", "ac_f2");
+await waitFor(async () => (await call("get_scene")).elements.find((e) => e.id === "ac_d").action?.target === "ac_f2", "...and the target picker changes it");
+await t((x) => x.command({ type: "clearClickAction" }));
+await waitFor(async () => !(await call("get_scene")).elements.find((e) => e.id === "ac_d").action, "Remove click action clears it");
+// draw.io: a page action becomes a draw.io page link.
+const acDrawio = path.join(work, "actions.drawio");
+await call("export", { path: acDrawio, scope: "frames" });
+const acDrawioText = fs.readFileSync(acDrawio, "utf8");
+assert.ok(acDrawioText.includes('link="data:page/id,page-2"') && acDrawioText.includes("mydrawAction="), "draw.io: a page link and the action kept");
+
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");
