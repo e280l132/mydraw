@@ -4,6 +4,7 @@
 // One pipeline stage "layers": skip = hidden layers and the tag filter (on screen; exports ask through
 // `withLayersExport`), noHit = locked layers. Never touches Excalidraw's own `locked`.
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
+import { isPressing } from "./pointerState";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
@@ -109,7 +110,7 @@ export function refreshLayers(api: ExcalidrawImperativeAPI, elements?: readonly 
 /** App onChange: new elements land in the active layer; hidden / locked sets follow the scene. */
 export function syncLayers(api: ExcalidrawImperativeAPI, elements: readonly ExcalidrawElement[], st: AppState): void {
   const s = stateOf(api);
-  const busy = !!(st.newElement || st.editingTextElement || (st as AppState & { multiElement?: unknown }).multiElement || st.cursorButton === "down");
+  const busy = !!(st.newElement || st.editingTextElement || (st as AppState & { multiElement?: unknown }).multiElement || isPressing(st));
   if (!busy) {
     const ids = new Set(elements.map((e) => e.id));
     const prev = s.known;

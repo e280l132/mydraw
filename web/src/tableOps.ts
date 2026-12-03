@@ -4,6 +4,7 @@
 // edit). The model is pure in shared/table.ts; editing by hand (cell keys, border drag, paste,
 // double-click into a cell) is in web/src/tableEdit.ts.
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
+import { isPressing } from "./pointerState";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { TableOpId } from "../../shared/types";
 import {
@@ -383,15 +384,6 @@ export function ensureCellText(api: ExcalidrawImperativeAPI, cellId: string): vo
 
 const pending = new WeakMap<ExcalidrawImperativeAPI, boolean>();
 
-// Whether a pointer is really down. Excalidraw's appState.cursorButton can stay "down" after a
-// press it never saw released (a right-click that opened the context menu, a press we took).
-let pointerDown = false;
-if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", () => (pointerDown = true), true);
-  window.addEventListener("pointerup", () => (pointerDown = false), true);
-  window.addEventListener("pointercancel", () => (pointerDown = false), true);
-  window.addEventListener("blur", () => (pointerDown = false));
-}
 
 /**
  * After a change by hand: tables whose cell text was typed (or whose cells grew, were copied or
@@ -399,7 +391,7 @@ if (typeof window !== "undefined") {
  * while a text is being edited, something is drawn or the pointer is down.
  */
 export function syncTables(api: ExcalidrawImperativeAPI, elements: readonly El[], appState: AppState): void {
-  if (appState.editingTextElement || appState.newElement || (appState.cursorButton === "down" && pointerDown) || appState.multiElement) return;
+  if (appState.editingTextElement || appState.newElement || isPressing(appState) || appState.multiElement) return;
   if (!elements.some((e) => !e.isDeleted && isTableContainer(e))) return;
   if (pending.get(api)) return;
   if (!tablesIn(elements).some(needsSync)) return;
@@ -409,7 +401,7 @@ export function syncTables(api: ExcalidrawImperativeAPI, elements: readonly El[]
   window.setTimeout(() => {
     pending.set(api, false);
     const st = api.getAppState();
-    if (st.editingTextElement || (st.cursorButton === "down" && pointerDown)) return;
+    if (st.editingTextElement || isPressing(st)) return;
     const all = api.getSceneElements() as El[];
     const changed: El[] = [];
     const added: El[] = [];

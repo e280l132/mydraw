@@ -5599,7 +5599,6 @@ assert.equal(lyMenuNew.elements, 1, "...with the shape in it");
 assert.ok(!lyMenuNew.active, "...without changing the active layer");
 await call("set_layer", { layer: "Layer 1", ids: ["ly_b"] });
 await call("set_layer", { layer: lyMenuNew.id, delete: true });
-await page.mouse.click(...(await lyClient(900, 700))); // a right-click leaves Excalidraw's cursorButton "down" until the next click
 // The panel: rows, eye, + New layer makes it active and new shapes land in it.
 await t((x) => x.command({ type: "toggleLayers" }));
 await page.waitForSelector(".md-layers .md-layer-row");
