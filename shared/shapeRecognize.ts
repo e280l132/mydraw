@@ -130,17 +130,6 @@ export function simplify(pts: Pt[], eps: number): Pt[] {
   return [...left.slice(0, -1), ...simplify(pts.slice(at), eps)];
 }
 
-/** Mean distance of points to a closed polygon, relative to the box diagonal. */
-function polygonError(pts: Pt[], poly: Pt[], diag: number): number {
-  let sum = 0;
-  for (const p of pts) {
-    let d = Infinity;
-    for (let i = 0; i < poly.length; i++) d = Math.min(d, segDist(p, poly[i], poly[(i + 1) % poly.length]));
-    sum += d;
-  }
-  return sum / pts.length / Math.max(diag, 1);
-}
-
 /** How much of the way round the box centre the path goes (1 = a full turn). */
 function turnCoverage(pts: Pt[], cx: number, cy: number): number {
   let total = 0;
@@ -188,53 +177,68 @@ export function recognizePath(raw: Pt[], strokeIds: string[] = []): Recognized |
   if (!closed) return arrow;
   if (box.width < 8 || box.height < 8) return null;
 
+  // Real hands draw lopsided ovals and boxes with slanted sides, so the kind comes from the sharp
+  // corners (count) and how much of its box the outline fills, not from how well an ideal shape fits.
+  const loop = closedLoop(raw);
+  const cornersAt = sharpCorners(loop);
+  const k = cornersAt.length;
+  const fill = polygonArea(loop) / Math.max(1, box.width * box.height);
+  let kind: ShapeKind | null = null;
+  let confidence = 0;
+  let tri: Pt[] | null = null;
+  const half = fill < 0.66 && k <= 6 ? halfBoxShape(loop, box, diag, fill) : null;
+  if (half && half.confidence >= 0.3) {
+    kind = half.kind;
+    confidence = half.confidence;
+    tri = half.tri;
+  } else if (k <= 2) {
+    // Round: no (or one or two soft) corners and the fill of an ellipse (π/4 ≈ 0.79).
+    kind = "ellipse";
+    confidence = (k === 0 ? 0.9 : k === 1 ? 0.8 : 0.65) * band(fill, 0.58, 0.95);
+  } else if (k <= 8) {
+    // Corners and a fuller box: a rectangle (three = one corner drawn round; five or more = a shaky
+    // or slanted one).
+    kind = "rectangle";
+    confidence = (k === 4 ? 0.9 : k <= 6 ? 0.7 : 0.55) * band(fill, 0.55, 1.05);
+  }
+  if (!kind || confidence <= 0) return null;
+  return { kind, strokeIds, confidence: clamp01(confidence), ...box, ...(tri ? { points: tri } : {}) };
+}
+
+/** Diamond or triangle (outlines that fill about half their box), by which polygon fits better. */
+function halfBoxShape(loop: Pt[], box: { x: number; y: number; width: number; height: number }, diag: number, fill: number): { kind: ShapeKind; confidence: number; tri: Pt[] | null } {
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
-  const rect: Pt[] = [
-    [box.x, box.y],
-    [box.x + box.width, box.y],
-    [box.x + box.width, box.y + box.height],
-    [box.x, box.y + box.height],
-  ];
-  const diamond: Pt[] = [
+  const rhombus: Pt[] = [
     [cx, box.y],
     [box.x + box.width, cy],
     [cx, box.y + box.height],
     [box.x, cy],
   ];
-  const rectErr = polygonError(pts, rect, diag);
-  const diamondErr = polygonError(pts, diamond, diag);
-  // Ellipse: radial error of the points against the box's inscribed ellipse.
-  let ellErr = 0;
-  for (const [x, y] of pts) ellErr += Math.abs(Math.hypot((x - cx) / (box.width / 2), (y - cy) / (box.height / 2)) - 1);
-  ellErr /= pts.length;
-  // Triangle: 3 corners after simplification.
-  const corners = simplify([...pts.slice(0, -1), pts[0]], 0.08 * diag).slice(0, -1);
-  let tri: Pt[] | null = null;
-  let triErr = Infinity;
-  if (corners.length >= 3) {
-    tri = triangleOf(corners);
-    triErr = polygonError(pts, tri, diag);
-  }
-  const fits: { kind: ShapeKind; err: number; scale: number }[] = [
-    { kind: "rectangle", err: rectErr, scale: 0.06 },
-    { kind: "diamond", err: diamondErr, scale: 0.06 },
-    { kind: "ellipse", err: ellErr * 0.5, scale: 0.08 },
-    { kind: "triangle", err: triErr, scale: 0.06 },
-  ];
-  fits.sort((a, b) => a.err / a.scale - b.err / b.scale);
-  const best = fits[0];
-  const next = fits[1];
-  // Confidence: a good fit, clearly better than the runner-up.
-  const fit = clamp01(1 - best.err / best.scale);
-  const margin = clamp01((next.err / next.scale - best.err / best.scale) / 0.6);
-  const confidence = clamp01(0.55 * fit + 0.45 * margin);
-  if (fit <= 0) return null;
-  return { kind: best.kind, strokeIds, confidence, ...box, ...(best.kind === "triangle" && tri ? { points: tri } : {}) };
+  const dErr = polygonError(loop, rhombus, diag);
+  const t = triangleOf(simplify([...loop, loop[0]], 0.06 * diag).slice(0, -1));
+  const tErr = t ? polygonError(loop, t, diag) : Infinity;
+  const best = Math.min(dErr, tErr);
+  const fit = clamp01(1 - best / 0.07);
+  const margin = clamp01((Math.max(dErr, tErr) - best) / Math.max(best, 0.01) / 0.5);
+  const confidence = (0.5 + 0.4 * margin) * fit * band(fill, 0.3, 0.66);
+  return tErr < dErr && t ? { kind: "triangle", confidence, tri: t } : { kind: "diamond", confidence, tri: null };
 }
 
-/** The three corners spanning the biggest triangle among `corners`. */
-function triangleOf(corners: Pt[]): Pt[] {
+/** Mean distance of points to a closed polygon, relative to the box diagonal. */
+function polygonError(pts: Pt[], poly: Pt[], diag: number): number {
+  let sum = 0;
+  for (const p of pts) {
+    let d = Infinity;
+    for (let i = 0; i < poly.length; i++) d = Math.min(d, segDist(p, poly[i], poly[(i + 1) % poly.length]));
+    sum += d;
+  }
+  return sum / pts.length / Math.max(diag, 1);
+}
+
+/** The three corners spanning the biggest triangle among `corners`, or null with fewer than 3. */
+function triangleOf(corners: Pt[]): Pt[] | null {
+  if (corners.length < 3) return null;
   let best: Pt[] = corners.slice(0, 3);
   let area = -1;
   for (let i = 0; i < corners.length; i++)
@@ -248,6 +252,66 @@ function triangleOf(corners: Pt[]): Pt[] {
         }
       }
   return best;
+}
+
+/** 1 inside [lo, hi], falling to 0 over 0.1 outside it. */
+function band(v: number, lo: number, hi: number): number {
+  return clamp01(1 - Math.max(lo - v, v - hi, 0) / 0.1);
+}
+
+/** Area of a closed polygon (shoelace). */
+function polygonArea(pts: Pt[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(a) / 2;
+}
+
+/**
+ * A closed stroke as a loop of 64 points without the overshoot: cut where the end comes back
+ * nearest to the start (or the start nearest to the end), so the seam has no fake corner.
+ */
+export function closedLoop(raw: Pt[]): Pt[] {
+  const pts = resample(raw, 96);
+  const q = Math.floor(pts.length / 4);
+  let best = Infinity;
+  let cut: [number, number] = [0, pts.length - 1];
+  for (let i = 0; i < q; i++)
+    for (let j = pts.length - q; j < pts.length; j++) {
+      const d = dist(pts[i], pts[j]);
+      if (d < best) {
+        best = d;
+        cut = [i, j];
+      }
+    }
+  return resample(pts.slice(cut[0], cut[1] + 1), 65).slice(0, -1);
+}
+
+/**
+ * Indexes of the sharp corners of a loop: the turn over ±3 points (about 1/10 of the way round)
+ * is over 50° and the largest nearby; corners closer than 5 points count once.
+ */
+export function sharpCorners(loop: Pt[], minDeg = 50): number[] {
+  const n = loop.length;
+  const W = 3;
+  const turn = loop.map((c, i) => {
+    const p = loop[(i - W + n) % n];
+    const q = loop[(i + W) % n];
+    let d = Math.abs(Math.atan2(q[1] - c[1], q[0] - c[0]) - Math.atan2(c[1] - p[1], c[0] - p[0]));
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    return (d * 180) / Math.PI;
+  });
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (turn[i] < minDeg) continue;
+    let peak = true;
+    for (let k = -4; k <= 4 && peak; k++) if (k && (turn[(i + k + n) % n] > turn[i] || (turn[(i + k + n) % n] === turn[i] && k < 0))) peak = false;
+    if (peak) out.push(i);
+  }
+  return out;
 }
 
 /**
