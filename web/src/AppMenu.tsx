@@ -355,6 +355,8 @@ export function AppMenu({ settings, panels, onCommand, onSettings }: Props) {
         <MainMenu.Item onSelect={run({ type: "drawZone", kind: "vpc" })}>Draw zone (VPC; other kinds in the toolbar)</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "zoneAround", kind: "group" })}>Put selection in a zone</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "zoneOp", op: "fit" })}>Fit zone to contents</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "zoneOp", op: "fold" })}>Fold / unfold zone</MainMenu.Item>
+        <MainMenu.Item onSelect={run({ type: "unfoldZones" })}>Unfold all zones</MainMenu.Item>
         <MainMenu.Item onSelect={run({ type: "zoneOp", op: "remove" })}>Remove zone (keep contents)</MainMenu.Item>
         <GroupLabel>Measure</GroupLabel>
         <MainMenu.Item onSelect={run({ type: "drawingScale" })}>Drawing scale…</MainMenu.Item>

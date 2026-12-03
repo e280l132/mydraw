@@ -1,4 +1,5 @@
 import { CTX_MARK, ctxItem, ctxSeparator, ctxSubmenu, tidySeparators } from "./ctxMenu";
+import { forgetFolds, foldZone, isOverChevron, syncFolds, unfoldEverything, zoneFoldDown } from "./zoneFoldOps";
 import {
   CaptureUpdateAction,
   Excalidraw,
@@ -693,6 +694,7 @@ export function App() {
       if (zoneApi) relockZones(zoneApi, elements, appState);
       // Zones by hand: shapes dropped into / dragged out of a zone join / leave it.
       if (zoneApi) syncZoneMembership(zoneApi, elements as never, appState);
+      if (zoneApi) syncFolds(zoneApi, elements);
       if (zoneApi) {
         let tr = shadowTrackers.current.get(id);
         if (!tr) shadowTrackers.current.set(id, (tr = newTracker()));
@@ -854,7 +856,7 @@ export function App() {
       // Tables (item 20): a press on a column / row border drags it.
       // A press on a cell of an entered table highlights cells (drag / ⇧-click).
       // The Zone tool (armed from the toolbar / menus) draws a zone instead.
-      if (!api || !(zoneDrawDown(api, e, showToast) || zoneTitleClick(api, e) || tableBorderDown(api, e, root) || tableCellDown(api, e))) return;
+      if (!api || !(zoneDrawDown(api, e, showToast) || zoneFoldDown(api, e) || zoneTitleClick(api, e) || tableBorderDown(api, e, root) || tableCellDown(api, e))) return;
       e.preventDefault();
       e.stopPropagation();
     };
@@ -863,7 +865,7 @@ export function App() {
       const api = apis.current.get(activeRef.current);
       const canvas = e.target instanceof HTMLCanvasElement;
       if (canvas) lastCanvasPointer.current = { x: e.clientX, y: e.clientY };
-      const over = !!api && canvas && e.buttons === 0 && isOverZoneTitle(api, e);
+      const over = !!api && canvas && e.buttons === 0 && (isOverZoneTitle(api, e) || isOverChevron(api, e));
       root.classList.toggle("md-zone-title-hover", over);
       const border = api && canvas && !over ? tableBorderCursor(api, e) : "";
       root.classList.toggle("md-table-col-hover", border === "col");
@@ -1285,6 +1287,7 @@ export function App() {
                 make("md-ctx-zone-rename", "Rename", "", zoneCmd({ type: "zoneOp", op: "rename" })),
                 make("md-ctx-zone-fit", "Fit to contents", "", zoneCmd({ type: "zoneOp", op: "fit" })),
                 make("md-ctx-zone-select", "Select contents", "", zoneCmd({ type: "zoneOp", op: "selectContents" })),
+                make("md-ctx-zone-fold", "Fold / unfold", "", zoneCmd({ type: "zoneOp", op: "fold" })),
                 "sep",
                 make("md-ctx-zone-remove", "Remove zone (keep contents)", "", zoneCmd({ type: "zoneOp", op: "remove" })),
               ]),
@@ -1543,6 +1546,7 @@ export function App() {
       dataLinks.current.delete(id);
       const closing = apis.current.get(id);
       if (closing) forgetLayers(closing);
+      if (closing) forgetFolds(closing);
       forgetTab(id);
       dropEdit(id);
       apis.current.delete(id);
@@ -1858,7 +1862,17 @@ export function App() {
           } else if (cmd.op === "remove") {
             removeZone(api, z.id);
             showToast("Zone removed; its contents stay");
+          } else if (cmd.op === "fold") {
+            const folded = foldZone(api, z.id);
+            showToast(folded ? "Zone folded: its contents are hidden (click ▸ or Fold / unfold again to open it)" : "Zone unfolded");
           }
+          return;
+        }
+        case "unfoldZones": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const n = unfoldEverything(api);
+          showToast(n ? `${n} zone${n === 1 ? "" : "s"} unfolded` : "No folded zones", !n);
           return;
         }
         case "insertTable": {

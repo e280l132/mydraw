@@ -38,7 +38,8 @@ A general / cloud-network gap pass (2026-11-28) added pin elements (now part of 
 | 20 Table element | ✅ done 2026-12-02 | shared/table.ts (model, layout, ops, TSV/CSV in, Markdown/CSV out); container + cell rectangles + bound texts grouped, model in `customData.mydrawTable`; syncTables reads typed cells back (EVENTUALLY); double-click types, Tab / Enter / arrows between cells, border drag, TSV/CSV paste, right-click Table submenu, quick connect picker, Inventory "Insert as table"; MCP add_table / update_table, build_diagram `tables`, get_scene `type: "table"`; Markdown / CSV exports, draw.io both ways; lint / quality one node; docs/notes/tables.md; smoke "Tables (item 20)" |
 | 21 Master page | ✅ done 2026-12-02 | shared/master.ts (spec on the component: anchor corner + offset, enabled, fields title/author), copies `mydrawMasterOf` = frame, `mydrawNoMaster` opt-out; masterSync in App onChange; fields via renderFields ({title} {page} {pages} {date} {file} {version} {author}); Master page dialog with 3 starter blocks; Edit master rebuilds every copy in one step; exports `master: false`, frameless drawings at export time; MCP set_master / remove_master; docs/notes/master.md; smoke "Master page (item 21)". Left out: revision table in the starter blocks |
 | 22 Layers and tags | ✅ done 2026-12-02 | shared/layers.ts (meta `layers`, `mydrawLayer`, `mydrawTags`, hiddenIds / lockedIds / exportHidden); layerOps stage "layers" (skip + noHit), active layer stamps new shapes; LayersPanel (⇧⌥⌘L); tag chips in Properties + tag filter; select where layer / tag; exports `layers` (dialog, MCP, CLI `--layers`); draw.io layers both ways; master copies in a Master layer; MCP list_layers / set_layer + layer / tags on add / update / build_diagram; docs/notes/layers.md; smoke "Layers and tags (item 22)". Not undoable (documented) |
-| 23-24, 30-32 | not started | |
+| 23 Collapsible zones | ✅ done 2026-12-02 | shared/zoneFold.ts (mydrawFolded {w, h, title}, mydrawFoldBinding per zone, foldPlan / unfoldPlan / foldHidden / unfoldAll / refoldAll); zoneFoldOps stage "zoneFold" (skip + chevron), chevron click in App capture pointerdown; Zone section / context menu / menus / palette Fold / unfold + Unfold all; membership sync skips hidden + folded; lint skips hidden; auto_layout / tidy via withFoldsOpen; MCP fold_zone, build_diagram zone folded, get_scene folded / hidden; docs/notes/zones.md; smoke "Collapsible zones (item 23)" |
+| 24, 30-32 | not started | |
 
 Sections A and B shipped in 0.3. Section C items go under the next `##` section of CHANGELOG.md.
 
@@ -311,7 +312,7 @@ Shadows keep working through the same entry point (one delegation, stages in ord
 **draw.io**: layers both ways (children of cell 0; `visible="0"`).
 **Smoke**: two layers, hide one: not drawn, not selectable, absent from SVG; lock blocks selection.
 
-## 23. Collapsible zones  (draw.io #8)
+## 23. Collapsible zones  (draw.io #8) ✅
 **What**: a chevron on a zone title folds it to its title bar: contents hidden, zone shrinks; arrows to hidden contents attach to the folded zone. Unfold restores sizes, positions and bindings exactly.
 **Model** (`shared/zoneFold.ts`, pure, tests): `foldPlan(zone, members, arrows)` → folded box, hidden ids, arrow changes; `unfoldPlan`.
 **Store**: `customData.mydrawFolded = {w, h}` on the zone rect; members hidden through the pipeline (8). Arrows: real geometry change (bound to the zone while folded, old binding in `customData.mydrawFoldBinding`) so exports and other apps see it; unfold restores and `reroute`s.

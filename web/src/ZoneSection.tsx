@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
 import { isZoneKind } from "../../shared/zoneKinds";
+import { foldZone } from "./zoneFoldOps";
 import { fitZone, selectedZone, selectZoneContents, selectZoneTitle, setZoneKind, setZoneTitleSize, ZONE_TITLE_SIZES, zoneTitle } from "./zoneOps";
 
 interface Props {
@@ -96,6 +97,9 @@ export function ZoneSection({ api, tick, onToast }: Props) {
           }
         >
           Select contents
+        </button>
+        <button type="button" className="md-zone-btn" data-zone-action="fold" title="Fold the zone to its title bar (contents hidden) or open it again" onClick={() => run(() => void foldZone(api, z.id))}>
+          {z.customData?.mydrawFolded ? "Unfold" : "Fold"}
         </button>
       </div>
     </fieldset>

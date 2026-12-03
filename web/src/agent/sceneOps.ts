@@ -271,6 +271,7 @@ export function describe(el: El, map: ElMap): Loose {
     const title = zoneTitleOf(el, map) as (El & { text: string }) | undefined;
     if (title) o.label = title.text;
     if (typeof el.customData?.mydrawZoneKind === "string") o.kind = el.customData.mydrawZoneKind;
+    if (el.customData?.mydrawFolded) o.folded = true;
   }
   const zone = zoneOf(el);
   if (zone) o.zone = zone;

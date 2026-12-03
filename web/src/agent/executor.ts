@@ -4,6 +4,9 @@
 // by id).
 import { addLayer, deleteLayer, layersSummary, layerView, moveToLayer, patchLayer, reorderLayer, resolveLayer, resolveLayerRefs, setActiveLayer, setTagFilter, stampDiagramLayers } from "../layerOps";
 import { allTags, DEFAULT_LAYER_ID, findLayer, isPlainLayers, layerCounts, normalizeTags } from "../../../shared/layers";
+import { foldZone, isFoldHidden, unfoldEverything, withFoldsOpen } from "../zoneFoldOps";
+import { foldPlan, applyPatches as applyFoldPatches, type FoldEl } from "../../../shared/zoneFold";
+import { fitTexts } from "../componentOps";
 import { masterSummary, removeMaster, setFrameMaster, setMaster } from "../masterSync";
 import { CORNERS, MASTER_OF_KEY, MASTER_TEMPLATES } from "../../../shared/master";
 import { JUMP_SIZE_DEFAULT, normalizeJump } from "../../../shared/lineJumps";
@@ -736,7 +739,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           ...(getLayers(api).length > 1 || !isPlainLayers(getLayers(api)) ? { layers: layersSummary(api).map((l) => ({ id: l.id, name: l.name, ...(l.visible ? {} : { visible: false }), ...(l.locked ? { locked: true } : {}) })) } : {}),
           selected: Object.keys(st.selectedElementIds).filter((id) => st.selectedElementIds[id] && map.has(id)),
           bounds: all.length ? boundsOf(all) : null,
-          elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => withInstanceOf(api, e, describe(e, map))),
+          elements: p.full === true ? JSON.parse(JSON.stringify(els)) : els.map((e) => withInstanceOf(api, e, isFoldHidden(api, e.id) ? { ...describe(e, map), hidden: "folded zone" } : describe(e, map))),
         };
       }
 
@@ -1919,7 +1922,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         }
         if (p.algorithm !== undefined && !(ALGORITHMS as readonly unknown[]).includes(p.algorithm)) throw new Error(`algorithm must be one of ${ALGORITHMS.join(", ")}`);
         if (p.direction !== undefined && !["right", "down", "left", "up"].includes(String(p.direction))) throw new Error("direction must be right, down, left or up");
-        const r = await autoLayout(api.getSceneElements(), api.getAppState(), {
+        // Folded zones (item 23) are laid out open, then folded again.
+        const r = await withFoldsOpen(api, (scene) => autoLayout(scene as never, api.getAppState(), {
           ids: Array.isArray(p.ids) ? strArray(p.ids, "ids") : undefined,
           direction: p.direction as never,
           algorithm: p.algorithm as never,
@@ -1927,14 +1931,28 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           routing: p.routing === undefined ? undefined : parseRouting(p.routing, "elbow"),
           onlyIfBetter: p.onlyIfBetter === true,
           makeRoom: p.makeRoom !== false,
-        });
+        }));
         if (r.changed.length || r.added.length) commit(api, r.changed, r.added);
         return r.result;
       }
 
+      // ---------- collapsible zones (item 23) ----------
+      case "fold_zone": {
+        const { api } = await target(p);
+        if (p.all === true && p.folded === false) return { unfolded: unfoldEverything(api) };
+        if (typeof p.id !== "string") throw new Error("id (a zone id) is required");
+        const map = liveMap(api);
+        const el = map.get(p.id);
+        const zoneId = el && typeof el.customData?.mydrawZoneTitle === "string" ? (el.customData.mydrawZoneTitle as string) : p.id;
+        if (!isZone(map.get(zoneId))) throw new Error(`"${p.id}" is not a zone`);
+        const folded = foldZone(api, zoneId, typeof p.folded === "boolean" ? p.folded : undefined);
+        const z = liveMap(api).get(zoneId)!;
+        return { id: zoneId, folded, width: z.width, height: z.height, hidden: api.getSceneElements().filter((e) => isFoldHidden(api, e.id)).length };
+      }
+
       case "tidy": {
         const { api } = await target(p);
-        const r = tidyDrawing(api.getSceneElements(), api.getAppState(), { ids: Array.isArray(p.ids) ? strArray(p.ids, "ids") : undefined });
+        const r = await withFoldsOpen(api, (scene) => tidyDrawing(scene as never, api.getAppState(), { ids: Array.isArray(p.ids) ? strArray(p.ids, "ids") : undefined }));
         if (r.changed.length || r.added.length) commit(api, r.changed, r.added);
         return r.result;
       }
@@ -1942,6 +1960,14 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       default:
         throw new Error(`unknown method "${method}"`);
     }
+  }
+
+  /** How deep a spec zone is nested (0 = top level). */
+  function depthIn(spec: DiagramSpec, id: string): number {
+    let d = 0;
+    const byId = new Map((spec.zones ?? []).map((z) => [z.id, z]));
+    for (let z = byId.get(id); z?.parent && d < 50; z = byId.get(z.parent)) d++;
+    return d;
   }
 
   async function buildAndCommit(api: ExcalidrawImperativeAPI, spec: DiagramSpec, items: Record<string, LibraryItem | null>, zoom: boolean, replace: { id: string; elements: El[] } | null = null, keepPositions = false) {
@@ -1954,6 +1980,18 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     const b = await buildDiagram(scene, api.getAppState(), spec, items, replace ? { diagramId: replace.id } : {});
     b.added = swapComponentNodes(api, b.added, spec);
     b.added = swapTableNodes(b.added, spec, font);
+    // Collapsible zones (item 23): zones built folded (innermost first, like a refold).
+    const foldIds = (spec.zones ?? []).filter((z) => z.folded).map((z) => z.id);
+    if (foldIds.length) {
+      const order = [...foldIds].sort((a, b) => depthIn(spec, b) - depthIn(spec, a));
+      let els = b.added as unknown as FoldEl[];
+      for (const id of order) {
+        const plan = foldPlan(els, id);
+        if (plan) els = applyFoldPatches(els, plan.patches);
+      }
+      const titles = new Set((b.added as El[]).filter((e) => typeof e.customData?.mydrawZoneTitle === "string" && foldIds.includes(e.customData.mydrawZoneTitle as string)).map((e) => e.id));
+      b.added = (els as unknown as El[]).map((e) => (titles.has(e.id) ? fitTexts([{ ...e, originalText: (e as El & { text: string }).text } as El])[0] : e));
+    }
     // Layers and tags (item 22) on nodes and zones.
     b.added = stampDiagramLayers(api, b.added, [...spec.nodes, ...(spec.zones ?? [])]);
     // Pins (shared/pin.ts): spec nodes/zones with pinned, and on a rebuild whatever was pinned before;

@@ -5618,6 +5618,61 @@ await call("export", { path: path.join(work, "layers.drawio"), layers: "all" });
 const lyDrawio = fs.readFileSync(path.join(work, "layers.drawio"), "utf8");
 assert.ok(/<mxCell id="mydraw-layer-[^"]+" value="Notes" parent="0" visible="0"\/>/.test(lyDrawio), "draw.io export writes the layer (hidden)");
 
+step("Collapsible zones (item 23): fold a zone with an incoming arrow (box shrinks to its title bar, title \"▸ VPC (2)\", members hidden and not selectable, arrow bound to the zone, get_scene marks it), undo / redo is one step, the chevron click unfolds and the box, title and binding come back; build_diagram folded zones; tidy keeps it folded; unfold all");
+await call("new_drawing", { title: "Fold" });
+await call("add_elements", {
+  elements: [
+    { type: "rectangle", id: "fz_out", x: 0, y: 420, width: 120, height: 60, label: "client" },
+    { type: "rectangle", id: "fz_a", x: 360, y: 400, width: 120, height: 60, label: "web" },
+    { type: "rectangle", id: "fz_b", x: 360, y: 520, width: 120, height: 60, label: "db" },
+  ],
+});
+await call("create_zone", { id: "fz_z", label: "VPC", ids: ["fz_a", "fz_b"] });
+await call("add_elements", { elements: [{ type: "arrow", id: "fz_in", from: "fz_out", to: "fz_a" }, { type: "arrow", id: "fz_ab", from: "fz_a", to: "fz_b" }] });
+const fzEl = (id) => t((x, id) => { const e = x.api().getSceneElements().find((e) => e.id === id); return e && { x: e.x, y: e.y, w: e.width, h: e.height, text: e.text, s: e.startBinding?.elementId, e: e.endBinding?.elementId, folded: e.customData?.mydrawFolded, fb: e.customData?.mydrawFoldBinding }; }, id);
+const fzTitleId = await t((x) => x.api().getSceneElements().find((e) => e.customData?.mydrawZoneTitle === "fz_z")?.id);
+const fzZone0 = await fzEl("fz_z");
+const fzTitle0 = await fzEl(fzTitleId);
+const fzIn0 = await fzEl("fz_in");
+assert.equal(fzIn0.e, "fz_a", "the arrow starts bound to the shape in the zone");
+const fzFold = await call("fold_zone", { id: "fz_z", folded: true });
+assert.equal(fzFold.folded, true, "fold_zone folds");
+const fzZone1 = await fzEl("fz_z");
+assert.ok(fzZone1.h < 60 && fzZone1.w === fzZone0.w, `the zone shrinks to its title bar (${fzZone1.w}x${fzZone1.h})`);
+assert.equal((await fzEl(fzTitleId)).text, "▸ VPC (2)", "the folded title counts what is inside");
+assert.equal((await fzEl("fz_in")).e, "fz_z", "the incoming arrow ends on the folded zone");
+const fzScene = await call("get_scene");
+assert.equal(fzScene.elements.find((e) => e.id === "fz_z").folded, true, "get_scene marks the folded zone");
+assert.equal(fzScene.elements.find((e) => e.id === "fz_a").hidden, "folded zone", "...and its hidden members");
+await call("select", { ids: ["fz_a", "fz_out"] });
+await waitFor(async () => { const s = await t((x) => Object.keys(x.api().getAppState().selectedElementIds).filter((id) => x.api().getAppState().selectedElementIds[id])); return s.includes("fz_out") && !s.includes("fz_a"); }, "a hidden member can't be selected");
+await call("select", { ids: [] });
+const fzLint = await call("lint_diagram");
+assert.ok(!JSON.stringify(fzLint.issues).includes("fz_ab"), "lint skips hidden arrows");
+// Undo / redo: one step each.
+await call("undo");
+await waitFor(async () => !(await fzEl("fz_z")).folded && (await fzEl("fz_z")).h === fzZone0.h, "undo unfolds in one step");
+await call("redo");
+await waitFor(async () => !!(await fzEl("fz_z")).folded, "redo folds again");
+// tidy keeps it folded.
+await call("tidy");
+assert.ok((await fzEl("fz_z")).folded && (await fzEl(fzTitleId)).text.startsWith("▸ VPC"), "tidy lays it out open and folds it again");
+// The chevron right of the title unfolds it.
+const fzT = await fzEl(fzTitleId);
+const fzClick = await t((x, p) => { const st = x.api().getAppState(); return [(p[0] + st.scrollX) * st.zoom.value + st.offsetLeft, (p[1] + st.scrollY) * st.zoom.value + st.offsetTop]; }, [fzT.x + fzT.w + 11.5, fzT.y + fzT.h / 2]);
+await page.mouse.click(fzClick[0], fzClick[1]);
+await waitFor(async () => !(await fzEl("fz_z")).folded, "a click on the chevron unfolds");
+const fzZone2 = await fzEl("fz_z");
+assert.ok(Math.abs(fzZone2.h - fzZone0.h) < 0.5 && Math.abs(fzZone2.w - fzZone0.w) < 0.5, "the box comes back");
+assert.equal((await fzEl(fzTitleId)).text, fzTitle0.text, "the title comes back");
+const fzIn2 = await fzEl("fz_in");
+assert.equal(fzIn2.e, "fz_a", "the binding comes back");
+assert.ok(!fzIn2.fb, "nothing is left of the fold on the arrow");
+// build_diagram zones can start folded; unfold all opens them.
+await call("build_diagram", { nodes: [{ id: "fz_n1", label: "api", zone: "fz_bz" }, { id: "fz_n2", label: "worker", zone: "fz_bz" }, { id: "fz_n3", label: "user" }], edges: [{ from: "fz_n3", to: "fz_n1" }], zones: [{ id: "fz_bz", label: "Cluster", folded: true }] });
+await waitFor(async () => !!(await fzEl("fz_bz"))?.folded, "build_diagram builds a folded zone");
+assert.equal((await call("fold_zone", { all: true, folded: false })).unfolded, 1, "fold_zone all unfolds every zone");
+
 step("Tables (item 20): toolbar Table picker, insert 3x3, type in a cell + Tab to the next, long text grows the row, add a column from the right-click menu, paste a 2x4 TSV -> new table, undo restores, SVG / Markdown export has the cell text, draw.io round trip keeps the cells; highlight a block of cells by dragging, insert as many rows as highlighted, Colors & styles Fill / Stroke / Text and Excalidraw's font size on cells, kept through a header toggle, whole-table fill + undo; update_table count + cellStyle; build_diagram tables");
 await call("new_drawing", { title: "Tables" });
 const tbTables = async () => (await call("get_scene")).elements.filter((e) => e.type === "table");

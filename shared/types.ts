@@ -164,7 +164,7 @@ export interface ClipboardRequest {
 
 /** Row / column ops on a table cell (context menu, palette). */
 /** Zone ops on the selected zone (context menu, palette). */
-export type ZoneOpId = "rename" | "kind" | "fit" | "selectContents" | "remove";
+export type ZoneOpId = "rename" | "kind" | "fit" | "selectContents" | "remove" | "fold";
 
 export type TableOpId = "rowAbove" | "rowBelow" | "colLeft" | "colRight" | "deleteRow" | "deleteCol" | "toggleHeader";
 
@@ -220,6 +220,8 @@ export type MenuCommand =
   | { type: "zoneAround"; kind?: string }
   /** Zones: on the selected zone. */
   | { type: "zoneOp"; op: ZoneOpId; kind?: string }
+  /** Collapsible zones (item 23): unfold every folded zone. */
+  | { type: "unfoldZones" }
   /** Tables: a row / column op on the selected cell (or the whole selected table). */
   | { type: "tableOp"; op: TableOpId }
   /** Tables: copy the selected table as CSV or Markdown. */

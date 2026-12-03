@@ -1,6 +1,7 @@
 // Zones by hand and by the agent: create (from a box, around shapes or a selection), change kind,
 // fit to contents, select contents, rename, remove keeping contents, and keep membership true after
 // changes by hand (shared/zoneMembership.ts). The agent's create_zone uses createZone too.
+import { foldHidden, type FoldEl } from "../../shared/zoneFold";
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { requireColor } from "../../shared/palettes";
@@ -192,6 +193,7 @@ export function zoneContents(scene: readonly El[], zoneId: string): El[] {
 
 /** Fit a zone around its contents (padding 24, room for the title). One undo step. */
 export function fitZone(api: ExcalidrawImperativeAPI, zoneId: string): boolean {
+  if (api.getSceneElements().find((e) => e.id === zoneId)?.customData?.mydrawFolded) return false; // folded (item 23): unfold first
   const scene = api.getSceneElements();
   const z = scene.find((e) => e.id === zoneId);
   if (!z || !isZone(z)) return false;
@@ -277,7 +279,11 @@ export function syncZoneMembership(api: ExcalidrawImperativeAPI, elements: reado
   pendingSync.set(api, true);
   window.setTimeout(() => {
     pendingSync.set(api, false);
-    const scene = api.getSceneElements();
+    // Collapsible zones (item 23): hidden members keep their zone, and a folded zone takes nobody in.
+    const all0 = api.getSceneElements();
+    const hiddenNow = foldHidden(all0 as unknown as FoldEl[]);
+    const foldedIds = new Set(all0.filter((e) => e.customData?.mydrawFolded).map((e) => e.id));
+    const scene = hiddenNow.size || foldedIds.size ? all0.filter((e) => !hiddenNow.has(e.id) && !foldedIds.has(e.id) && !foldedIds.has(e.customData?.mydrawZoneTitle as string)) : all0;
     const moves = membershipChanges(scene as unknown as MemberEl[], changed);
     if (!moves.length) return;
     const to = new Map<string, string | null>();

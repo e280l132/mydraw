@@ -2,6 +2,7 @@
 // safe fixes as ONE undo step, and reveals an issue's element. Used by LintPanel.tsx and the MCP
 // tool lint_diagram (web/src/agent/executor.ts). (Not "lint.ts" next to "LintPanel.tsx": keep logic
 // and component names apart on a case-insensitive disk.)
+import { visibleElements } from "./elementPipeline";
 import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { lintScene, type LintEl, type LintIssue, type LintOptions, type LintResult } from "../../shared/lint";
@@ -25,7 +26,8 @@ function extraColors(api: ExcalidrawImperativeAPI): string[] {
 
 /** Lint the drawing. */
 export function lintDrawing(api: ExcalidrawImperativeAPI, opts: Pick<LintOptions, "rules"> = {}): LintResult {
-  return lintScene(api.getSceneElements() as unknown as LintEl[], { rules: opts.rules, allowedColors: extraColors(api) });
+  // Hidden elements (folded zones, hidden layers) are not checked: they are not drawn.
+  return lintScene(visibleElements(api.getSceneElements() as never) as unknown as LintEl[], { rules: opts.rules, allowedColors: extraColors(api) });
 }
 
 /** Cheap key that changes whenever any element changes (to skip re-linting on selection/scroll). */

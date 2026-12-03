@@ -133,6 +133,8 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
   cmd("Diagram", "Rename zone", { type: "zoneOp", op: "rename" }, { keywords: "zone title label edit" });
   cmd("Diagram", "Fit zone to contents", { type: "zoneOp", op: "fit" }, { keywords: "zone resize shrink grow fit" });
   cmd("Diagram", "Select zone contents", { type: "zoneOp", op: "selectContents" }, { keywords: "zone members inside select" });
+  cmd("Diagram", "Fold / unfold zone", { type: "zoneOp", op: "fold" }, { keywords: "zone collapse expand fold unfold hide contents chevron" });
+  cmd("Diagram", "Unfold all zones", { type: "unfoldZones" }, { keywords: "zone expand open all collapsed folded" });
   cmd("Diagram", "Remove zone (keep contents)", { type: "zoneOp", op: "remove" }, { keywords: "zone delete ungroup unwrap" });
   cmd("Diagram", "Insert table (3 × 3)", { type: "insertTable" }, { keywords: "table grid rows columns cells spreadsheet ip plan port map vlan list revision matrix entity" });
   cmd("Diagram", "Table: insert row above", { type: "tableOp", op: "rowAbove" }, { keywords: "table row add insert above" });

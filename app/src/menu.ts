@@ -210,6 +210,8 @@ export function buildMenu(settings: Settings, h: MenuHandlers): void {
         { label: "Rename Zone", click: cmd({ type: "zoneOp", op: "rename" }) },
         { label: "Fit Zone to Contents", click: cmd({ type: "zoneOp", op: "fit" }) },
         { label: "Select Zone Contents", click: cmd({ type: "zoneOp", op: "selectContents" }) },
+        { label: "Fold / Unfold Zone", click: cmd({ type: "zoneOp", op: "fold" }) },
+        { label: "Unfold All Zones", click: cmd({ type: "unfoldZones" }) },
         { label: "Remove Zone (Keep Contents)", click: cmd({ type: "zoneOp", op: "remove" }) },
         { type: "separator" },
         { label: "Drawing Scale…", click: cmd({ type: "drawingScale" }) },

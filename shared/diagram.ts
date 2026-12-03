@@ -120,6 +120,8 @@ export interface DiagramZone {
   layer?: string;
   /** Free-form tags (shared/layers.ts). */
   tags?: string[];
+  /** Built folded to its title bar (shared/zoneFold.ts, item 23). */
+  folded?: boolean;
 }
 
 export interface DiagramEdge {
@@ -421,6 +423,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       locked: z.locked === undefined ? undefined : z.locked !== false,
       kind: oneOf(z.kind, ZONE_KINDS, `zone ${id} kind`),
       pinned: flag(z.pinned, `zone ${id} pinned`),
+      folded: flag(z.folded, `zone ${id} folded`),
       ...layerTags(z, `zone ${id}`),
     };
   });

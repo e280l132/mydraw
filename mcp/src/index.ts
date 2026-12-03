@@ -227,6 +227,7 @@ const server = new McpServer(
       "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
       "Title block / page numbers on every page: set_master {template: \"engineering\" | \"simple\" | \"network\", anchor: {corner, dx, dy}, fields: {title, author}} (or ids of elements you drew, with {page} / {pages} / {date} / {title} / {file} / {version} / {author} in their text) puts one locked copy on every frame; export {master: false} leaves it out; get_scene shows `master` and `masterOf` (the frame) on the copies.",
       "Layers: set_layer {layer: \"Physical\"} creates one; put things in it with layer on add_elements / update_elements / build_diagram nodes and zones; set_layer {layer, visible: false} hides it (left out of exports unless export layers: \"all\"); tags on elements + set_layer {tagFilter} show a subset. get_scene shows layer and tags per element.",
+      "Big diagrams: fold_zone {id, folded: true} collapses a zone to its title bar (contents hidden, arrows end on the zone); build_diagram zones take folded: true; get_scene marks folded zones and hidden members.",
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
       "Every tool takes an optional `drawing` (tab id, file path or title); default is the active drawing.",
     ].join("\n"),
@@ -878,6 +879,7 @@ const zone = z.object({
   pinned: z.boolean().optional().describe("Keep the zone and its contents in place for auto_layout, tidy and rebuilds"),
   layer: z.string().optional().describe("Layer name or id (a new name creates the layer)"),
   tags: z.array(z.string()).optional(),
+  folded: z.boolean().optional().describe("Build the zone folded to its title bar (contents hidden, arrows to them end on the zone); fold_zone opens it"),
   kind: z
     .enum(["cloud", "region", "az", "vpc", "subnet-public", "subnet-private", "security-group", "autoscaling", "cluster", "namespace", "network", "dmz", "onprem", "trust", "tier", "group"])
     .optional()
@@ -1197,6 +1199,13 @@ tool(
   "Remove the master page: every frame loses its title block (one undo step). The component stays in the drawing as a plain component.",
   { drawing },
   call("remove_master"),
+);
+// collapsible zones (item 23)
+tool(
+  "fold_zone",
+  "Fold a zone to its title bar (folded: true) or open it again (false; omitted = toggle). Folded: the zone keeps its width, its title reads \"▸ Title (n)\", everything inside is hidden (not drawn, not selectable, left out of exports and lint), arrows from outside to hidden shapes end on the zone; unfolding restores the size, the title and each arrow's old end (routed again). One undo step. id may be the zone or its title; {all: true, folded: false} unfolds every zone. auto_layout and tidy lay folded zones out open and fold them again.",
+  { drawing, id: z.string().optional(), folded: z.boolean().optional(), all: z.boolean().optional() },
+  call("fold_zone"),
 );
 // layers and tags (item 22)
 tool(
