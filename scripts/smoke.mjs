@@ -4788,7 +4788,7 @@ await waitFor(() => page.evaluate((n) => globalThis.__mydrawShadowDraws.screen >
 await t((x) => x.pipelineSkip(null));
 await sleep(200);
 assert.ok(ppRed((await shadowPx([[320, 420]]))[0]), "removing the stage draws the element again");
-assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["shadow", "jumps", "flow", "badges"], "only the built-in stages are left");
+assert.deepEqual((await t((x) => x.pipelineStats())).stages, ["zoneFold", "shadow", "jumps", "flow", "badges"], "only the built-in stages are left");
 
 step("Path tracing (item 28): MCP trace down / up / path; show dims the rest on screen (pipeline opacity stage), exports only when asked; HUD direction / depth, click another node, Esc; right-click, ⇧⌥⌘T, path between, clear_trace");
 await call("new_drawing", { title: "Trace" });
