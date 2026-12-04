@@ -67,7 +67,7 @@ font size while typing (focusing the number box ends the editing without the tit
 - AltGr (= Ctrl+Alt) typing was taken as Ctrl+Alt shortcuts (`e.code`): `typesCharacter` lets characters like € and ł through; the Windows menu doesn't register Ctrl+Alt accelerators (`menuMayRegister`), the renderer handles Ctrl+Alt+S there.
 
 ## Decisions
-- x64 only, unsigned (SmartScreen: More info → Run anyway, in README and the release notes). Signing later: Azure Trusted Signing (~$10/month) or a certificate; ask before buying or setting it up.
+- x64 only, unsigned on purpose (decided 2026-12-04: no code signing). SmartScreen: More info → Run anyway, in README and the release notes.
 - Built and tested only on GitHub Actions; same versions and CHANGELOG as the Mac; one GitHub release carries both installers.
 - Someone tries it by hand on a real Windows PC before the first public Windows release (TESTING.md).
 

@@ -59,6 +59,6 @@ If something fails before the prompt, nothing was published: fix it and run agai
 
 - **Unsigned app.** Users open it once with right-click → Open. Updates are downloaded and checked by SHA-256, not by an Apple signature, so the trust is in this GitHub repository. Protect your GitHub account (2FA) accordingly.
 - **Only Apple Silicon** (arm64) is built for the Mac, **only x64** for Windows.
-- **Windows installer is unsigned** too (SmartScreen: More info → Run anyway). Code signing (e.g. Azure Trusted Signing) is a later decision, see docs/notes/windows.md. Before the first public Windows release, try the installer on a real Windows PC (TESTING.md).
+- **Windows installer is unsigned** too, on purpose (SmartScreen: More info → Run anyway). Before the first public Windows release, try the installer on a real Windows PC (TESTING.md).
 - **Once published, a release can't be quietly taken back.** Installed apps may already have downloaded it. To retract, publish a higher version with the fix.
 - **Skipped versions:** a user who chose "Skip this version" is not offered it again automatically, but a manual Check for Updates offers it.

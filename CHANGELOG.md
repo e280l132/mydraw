@@ -4,8 +4,10 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
-## 0.9
+## 0.8.1
 
+- mydraw for Windows (10/11, x64): a per-user installer (`mydraw-0.8.1-x64-setup.exe`, no administrator) that updates itself like the Mac app; the Set up window adds the `mydraw` command to your PATH and connects Claude Code. The installer isn't code-signed: SmartScreen asks once, click More info → Run anyway
+- On Windows, AltGr typing (€, @, ł…) is never taken as a Ctrl+Alt shortcut
 - Print (⌘P, File menu): one sheet per page, on Print layout's paper (A4 when it is off), through the print dialog
 - Your own templates: File → Save as template… keeps a drawing as a template, offered next to the built-in ones
 - Laser pointer in presentations: press L (or the red dot in the corner) and point at the slide
