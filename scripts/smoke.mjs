@@ -233,8 +233,8 @@ async function launch() {
   const page = await app.firstWindow();
   lastPage = page;
   // The test window stays hidden (MYDRAW_TEST); Windows paints no frames for a hidden window, so
-  // screenshots would wait forever: show it there without taking focus.
-  if (process.platform === "win32") await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.showInactive()));
+  // screenshots would wait forever: show it there (focused, as text editing ends on blur).
+  if (process.platform === "win32") await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => (w.show(), w.focus())));
   page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && appLog.push(`[renderer ${m.type()}] ${m.text()}`));
   page.on("pageerror", (e) => appLog.push(`[renderer exception] ${e.message}`));
   await page.setViewportSize({ width: 1400, height: 860 });
