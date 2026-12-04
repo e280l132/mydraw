@@ -6565,6 +6565,8 @@ await waitFor(async () => (await tbEditing()) === tbT.cellIds[0][0], "a double-c
 const tbNewText = await t(() => { const ta = document.querySelector('.md-drawing:not([style*="display: none"]) textarea.excalidraw-wysiwyg'); return ta ? { color: getComputedStyle(ta).color, font: ta.style.fontFamily } : null; });
 assert.ok(tbNewText && !/230, 73, 128/.test(tbNewText.color) && !/Excalifont/.test(tbNewText.font), `typing into an empty cell uses the table's style (${JSON.stringify(tbNewText)})`);
 await t((x, v) => x.api().updateScene({ appState: v }), tbPrevItem);
+// A slow runner (Windows CI) can leave the editor unfocused after the scene update: type into it.
+await page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) textarea.excalidraw-wysiwyg')?.focus());
 await page.keyboard.type("Host");
 await page.keyboard.press("Tab");
 await waitFor(async () => (await tbEditing()) === tbT.cellIds[0][1], "Tab moves the typing to the next cell");
