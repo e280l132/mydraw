@@ -776,7 +776,21 @@ assert.equal(await page.locator(".md-drop-line").count(), 0, "drop line removed"
 // Fine-tune: number box (stroke width), keyboard on the slider (sloppiness: one undo step), radius.
 const ftOpen = async (kind) => {
   const btn = page.locator(`${COL} .md-ft-btn[data-ft-kind="${kind}"]`);
-  await btn.scrollIntoViewIfNeeded();
+  if (process.env.SMOKE_DEBUG)
+    console.log(
+      "[ftOpen]",
+      kind,
+      await page.evaluate(() => ({
+        textarea: !!document.querySelector("textarea.excalidraw-wysiwyg"),
+        active: document.activeElement?.tagName,
+        focus: document.hasFocus(),
+        editing: window.__mydrawTest.api().getAppState().editingTextElement?.id ?? null,
+        selected: Object.keys(window.__mydrawTest.api().getAppState().selectedElementIds),
+        panel: !!document.querySelector(".App-menu__left .panelColumn"),
+        ft: [...document.querySelectorAll(".md-ft-btn")].map((b) => b.getAttribute("data-ft-kind")),
+      })),
+    );
+  await btn.scrollIntoViewIfNeeded({ timeout: process.env.SMOKE_DEBUG ? 5000 : undefined });
   await btn.click();
   await page.waitForSelector(`.md-ft-pop[data-ft-pop="${kind}"]`);
 };
