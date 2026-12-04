@@ -4,6 +4,12 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.8.1
+
+- File → New from template… now starts a new drawing instead of adding the template to the one you have open
+- A file that isn't a drawing (or is damaged) says so in plain words and no longer stays in Open Recent
+- Paste look has its own shortcut, ⇧⌥⌘V, the partner of Copy look (⌥⌘C)
+
 ## 0.8
 
 - Menus that make sense: every command now has one name, one description and one shortcut in the menu bar, the ☰ menu, the command palette, right-click and help. New Insert, Format and Help menus; the long Diagram menu is split into submenus (Zone, Lane, Table, Component, Data, Trace, Flows, Click action, Measure, Stencil). Menu items explain themselves when you hover, grey out when nothing fitting is selected, and panels and settings show check marks

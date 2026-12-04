@@ -1209,7 +1209,7 @@ export function App() {
     const l = loadedLook();
     if (!api) return;
     if (!l) {
-      showToast("Copy a look first (select a shape, ⌥⌘C).", true);
+      showToast(`Copy a look first (select a shape, ${sc("copyLook")}).`, true);
       return;
     }
     const ids = Object.keys(api.getAppState().selectedElementIds);
@@ -1323,7 +1323,7 @@ export function App() {
       const styles = at(menu, "copyStyles");
       if (styles) {
         const items = [make("md-ctx-copylook", "Copy look", sc("copyLook"), copyLook, command("format.copyLook").description)];
-        if (loadedLook()) items.push(make("md-ctx-pastelook", "Paste look", "", pasteLook, command("format.pasteLook").description));
+        if (loadedLook()) items.push(make("md-ctx-pastelook", "Paste look", sc("pasteLook"), pasteLook, command("format.pasteLook").description));
         if (typeof editStyleTarget(api) !== "string") {
           items.push(
             make("md-ctx-editstyle", "Edit style…", "", () => {
@@ -1759,7 +1759,8 @@ export function App() {
         try {
           scene = await parseDrawing(f.content);
         } catch (e) {
-          showToast(`Could not open ${f.path}: ${(e as Error).message}`, true);
+          showToast(`Could not open "${f.path.split(/[\\/]/).pop()}": it isn't an Excalidraw drawing, or it is damaged. (${(e as Error).message})`, true);
+          void bridge.forgetRecent(f.path);
           continue;
         }
         addTab({
@@ -2016,10 +2017,22 @@ export function App() {
           setExportFormat(undefined);
           if (apis.current.get(activeRef.current)) setExportOpen(true);
           return;
-        case "commandPalette":
+        case "commandPalette": {
+          if (cmd.newDrawing) {
+            // New from template: pick it in a new tab, not on top of the open drawing. An empty,
+            // unsaved tab is used as is. The palette shows once the new tab's Excalidraw is ready.
+            const tab = getTab(activeRef.current);
+            const api = apis.current.get(activeRef.current);
+            const blank = tab && !tab.filePath && !tab.dirty && !tab.draft && api && api.getSceneElements().length === 0;
+            if (!blank) newTab();
+            setPaletteQuery(cmd.query ?? "");
+            setPaletteOpen(true);
+            return;
+          }
           setPaletteQuery(cmd.query ?? "");
           if (apis.current.get(activeRef.current)) setPaletteOpen(true);
           return;
+        }
         case "togglePages":
           return togglePages();
         case "toggleGrid": {
@@ -2979,6 +2992,15 @@ export function App() {
         void onCommand({ type: "saveNamedVersion" });
         return;
       }
+      if (e.altKey && e.shiftKey && e.code === "KeyV") {
+        // ⇧⌥⌘V: Paste look (the loaded Copy look onto the selection), the partner of ⌥⌘C.
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pasteLook();
+        return;
+      }
       if (e.altKey && !e.shiftKey && e.code === "KeyV") {
         // ⌥⌘V: version history.
         e.preventDefault();
@@ -3028,7 +3050,7 @@ export function App() {
       offs.forEach((off) => off());
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [beforeClose, onCommand, openFiles, patchTab, reloadFromContent, scheduleBackground, showToast, copyLook]);
+  }, [beforeClose, onCommand, openFiles, patchTab, reloadFromContent, scheduleBackground, showToast, copyLook, pasteLook]);
 
   const active = tabs.find((t) => t.id === activeId);
   useEffect(() => {

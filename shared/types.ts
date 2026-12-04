@@ -318,8 +318,11 @@ export type MenuCommand =
   /** Item 18: the selected freehand strokes (or all of them) -> shapes and bound arrows. */
   | { type: "cleanUpSketch" }
   // ----- commands added with the command registry (shared/commands.ts) -----
-  /** Open the palette, optionally with a query typed in ("Template: "). */
-  | { type: "commandPalette"; query?: string }
+  /**
+   * Open the palette, optionally with a query typed in ("Template: "). `newDrawing`: in a new tab
+   * first, unless the current one is an empty, unsaved drawing (File → New from template).
+   */
+  | { type: "commandPalette"; query?: string; newDrawing?: boolean }
   /** Import dialog, optionally on its Infrastructure tab. */
   | { type: "importText"; tab?: "infra" }
   | { type: "toggleSetting"; key: SettingToggle }
@@ -434,6 +437,8 @@ export interface MydrawBridge {
   listRecovery(): Promise<RecoveryEntry[]>;
   watchFile(path: string): Promise<void>;
   unwatchFile(path: string): Promise<void>;
+  /** A file that was read but could not be opened as a drawing: drop it from Open Recent. */
+  forgetRecent(path: string): Promise<void>;
   askUnsaved(titles: string[]): Promise<UnsavedChoice>;
   setWindowState(state: { title: string; edited: boolean }): void;
   readyToClose(): void;

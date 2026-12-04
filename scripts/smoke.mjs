@@ -1358,6 +1358,14 @@ await waitFor(async () => (await call("get_scene")).elements.find((e) => e.id ==
 await page.click('.md-brush-chip[data-brush-part="effects"]'); // back to fill only for later runs
 await page.click(".md-brush-done");
 await waitFor(async () => !(await page.$(".md-brush-hud")), "Done puts the brush down");
+// ⇧⌥⌘V: Paste look puts the loaded look on the selection (one undo step); ⌥⌘V stays Version history.
+await call("select", { ids: ["br4"] });
+await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
+await page.keyboard.press("Shift+Alt+Meta+V");
+await waitFor(async () => JSON.stringify(await brGrad("br4")) === JSON.stringify(br1Grad), "⇧⌥⌘V pastes the look");
+assert.ok(!(await page.$(".md-hist")), "⇧⌥⌘V does not open version history");
+await page.keyboard.press("Meta+Z");
+await waitFor(async () => (await brGrad("br4")) === undefined, "one undo takes the pasted look off");
 // Agent: copy_look.
 const cl = await call("copy_look", { from: "br1", to: ["br3", "br4"], parts: ["stroke"] });
 assert.deepEqual(cl.painted.sort(), ["br3", "br4"], "copy_look paints both");
@@ -4211,6 +4219,27 @@ const importedSave = path.join(work, "from-drawio.excalidraw");
 await call("save", { path: importedSave });
 assert.equal(JSON.parse(fs.readFileSync(importedSave, "utf8")).type, "excalidraw");
 assert.ok(fs.readFileSync(drawioFile, "utf8").startsWith("<"), "the .drawio file itself is untouched");
+
+step("A file that is not a drawing: plain-words error, not kept in Open Recent");
+const notDrawing = path.join(work, "not-a-drawing.excalidraw");
+fs.writeFileSync(notDrawing, "this is not json");
+const tabsBeforeBad = (await t((x) => x.state())).tabs.length;
+await assert.rejects(call("open_drawing", { path: notDrawing }), "open_drawing reports the failure");
+await waitFor(async () => !(await page.evaluate(() => window.mydraw.getSettings())).recentFiles.includes(notDrawing), "a file that failed to open leaves Open Recent");
+assert.equal((await t((x) => x.state())).tabs.length, tabsBeforeBad, "no tab for a file that failed to open");
+
+step("File → New from template opens a new tab; the current drawing keeps its shapes");
+const tplFrom = (await t((x) => x.state())).activeId;
+const tplCount = (await call("get_scene")).elements.length;
+assert.ok(tplCount > 0, "the current drawing has shapes");
+await t((x) => x.command({ type: "commandPalette", query: "Template: ", newDrawing: true }));
+await waitFor(async () => (await t((x) => x.state())).activeId !== tplFrom, "a new tab opens");
+await page.waitForSelector(".md-pal-input");
+assert.equal(await page.inputValue(".md-pal-input"), "Template: ", "the palette shows the templates");
+await page.keyboard.press("Enter");
+await waitFor(async () => (await call("get_scene")).elements.length > 0, "the template fills the new tab");
+await call("activate_drawing", { drawing: tplFrom });
+assert.equal((await call("get_scene")).elements.length, tplCount, "the drawing that was open is untouched");
 
 step("Layout grid: painted inside Excalidraw's canvas behind shapes, Excalidraw's own grid hidden, live snapping, ⌘', clean files, fallback");
 // If this step fails after an Excalidraw upgrade, read EXCALIDRAW-UPGRADE.md.

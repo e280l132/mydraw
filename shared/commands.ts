@@ -167,7 +167,7 @@ const def = (d: CommandDef) => {
 
 // ---------------------------------------------------------------- File
 def({ id: "file.new", title: "New drawing", description: "Open a new, empty drawing in a tab.", command: { type: "new" }, category: "File", shortcut: "newDrawing", registerKey: true, help: "drawings" });
-def({ id: "file.newFromTemplate", title: "New from template…", description: "Start from a ready-made diagram: three-tier app, Kubernetes, network, flowchart and more.", command: { type: "commandPalette", query: "Template: " }, category: "File", keywords: "starter example sample", help: "templates" });
+def({ id: "file.newFromTemplate", title: "New from template…", description: "Start from a ready-made diagram: three-tier app, Kubernetes, network, flowchart and more.", command: { type: "commandPalette", query: "Template: ", newDrawing: true }, category: "File", keywords: "starter example sample", help: "templates" });
 def({ id: "file.open", title: "Open…", description: "Open an .excalidraw drawing, a draw.io file or a picture.", command: { type: "open" }, category: "File", shortcut: "openFile", registerKey: true, keywords: "drawio vsdx file", help: "drawings" });
 def({ id: "file.save", title: "Save", description: "Save the drawing to its file.", command: { type: "save" }, category: "File", shortcut: "save", registerKey: true, help: "drawings" });
 def({ id: "file.saveAs", title: "Save as…", description: "Save the drawing to a new file.", command: { type: "saveAs" }, category: "File", shortcut: "saveAs", registerKey: true, help: "drawings" });
@@ -228,7 +228,7 @@ def({ id: "insert.template", title: "Template…", description: "Insert a ready-
 
 // ---------------------------------------------------------------- Format
 def({ id: "format.copyLook", title: "Copy look", description: "Copy the selected element's look (fill, gradient, pattern) to paste onto others: a style brush.", command: { type: "copyLook" }, category: "Format", shortcut: "copyLook", needs: "selection", keywords: "format painter style brush", help: "styles" });
-def({ id: "format.pasteLook", title: "Paste look", description: "Give the selection the look you copied with Copy look.", command: { type: "pasteLook" }, category: "Format", needs: "selection", keywords: "format painter style brush", help: "styles" });
+def({ id: "format.pasteLook", title: "Paste look", description: "Give the selection the look you copied with Copy look.", command: { type: "pasteLook" }, category: "Format", shortcut: "pasteLook", needs: "selection", keywords: "format painter style brush", help: "styles" });
 def({ id: "format.editStyle", title: "Edit style…", description: "Edit every style field of the selected element as JSON, for what the panel doesn't show.", command: { type: "editStyle" }, category: "Format", needs: "selection", keywords: "raw json fields advanced", help: "styles" });
 def({ id: "format.bold", title: "Bold", description: "Make the selected text and labels bold (again: normal).", command: { type: "toggleBold" }, category: "Format", shortcut: "bold", needs: "text", keywords: "font weight strong", help: "styles" });
 def({ id: "format.italic", title: "Italic", description: "Make the selected text and labels italic (again: normal).", command: { type: "toggleItalic" }, category: "Format", shortcut: "italic", needs: "text", keywords: "font slant", help: "styles" });

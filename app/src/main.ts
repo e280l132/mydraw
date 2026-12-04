@@ -413,6 +413,15 @@ function registerIpc(): void {
     return entries;
   });
 
+  // The renderer could not parse a file main read for it: it is not a drawing (or is damaged), so it
+  // leaves Open Recent and may no longer be saved over.
+  ipcMain.handle("file:forget-recent", (_e, filePath: unknown) => {
+    assertString(filePath, "path");
+    if (!allowedPaths.has(filePath)) return;
+    allowedPaths.delete(filePath);
+    const recent = getSettings().recentFiles;
+    if (recent.includes(filePath)) updateSettings({ recentFiles: recent.filter((r) => r !== filePath) });
+  });
   ipcMain.handle("file:watch", (_e, filePath: unknown) => {
     assertString(filePath, "path");
     if (!allowedPaths.has(filePath)) return;

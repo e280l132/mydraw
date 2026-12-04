@@ -137,7 +137,7 @@ export function helpTopics(mac?: boolean): HelpTopic[] {
       steps: [
         "Select something; the panel on the left shows its style. Keep it open with View → Panels → Keep style panel open.",
         "The … buttons after Fill and Stroke style add patterns, gradients and more dash styles.",
-        `Copy look (${k("copyLook")}) is a style brush: click other shapes to paint the same look on them.`,
+        `Copy look (${k("copyLook")}) is a style brush: click other shapes to paint the same look on them. Paste look (${k("pasteLook")}) puts it on the selection.`,
         "Format → Apply drawing theme… restyles the whole drawing; Apply style preset… the selection.",
         "Format → Edit style… shows every style field as JSON, for what the panel doesn't have.",
         `Bold ${k("bold")} and italic ${k("italic")} work on labels too.`,

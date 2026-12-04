@@ -32,6 +32,7 @@ export const SHORTCUTS = {
   stencils: "⇧⌘Y",
   quickSaveStencil: "⌥⌘S",
   copyLook: "⌥⌘C",
+  pasteLook: "⇧⌥⌘V",
   pin: "⇧⌥⌘P",
   trace: "⇧⌥⌘T",
   swimlanes: "⇧⌥⌘W",

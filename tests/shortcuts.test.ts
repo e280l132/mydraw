@@ -28,14 +28,30 @@ describe("formatShortcut", () => {
 });
 
 describe("README shortcut table", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const table = readme.split("## Keyboard shortcuts")[1]?.split("\n## ")[0] ?? "";
+  // The keys in the first column of each row ("⇧⌘P, or ⌘K with nothing selected" -> ⇧⌘P, ⌘K).
+  const keyColumn = table
+    .split("\n")
+    .filter((l) => l.startsWith("| ") && !l.startsWith("| Keys") && !l.startsWith("|---"))
+    .flatMap((l) => l.split("|")[1].match(/[⌃⌥⇧⌘]+(?:,|[^\s,()]+)|F\d+|⇥/g) ?? []);
+  // Not in SHORTCUTS: Excalidraw's own keys (find), and the reverse of Tab.
+  const notOurs = new Set(["⌘F", "⇧Tab"]);
+
   it("lists the same keys as SHORTCUTS", () => {
-    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-    const table = readme.split("## Keyboard shortcuts")[1]?.split("\n## ")[0] ?? "";
     // Not in the README table: shown by the menu or Excalidraw, listed elsewhere in the README.
     const skip = new Set(["newDrawing", "openFile", "save", "saveAs", "closeTab", "switchTab", "palette", "quickSaveStencil", "align"]);
     for (const [id, keys] of Object.entries(SHORTCUTS)) {
       if (skip.has(id)) continue;
-      expect(table, `README table is missing ${id} (${keys})`).toContain(keys);
+      expect(keyColumn, `README table is missing ${id} (${keys}) in its Keys column`).toContain(keys);
+    }
+  });
+
+  it("has no keys that SHORTCUTS no longer has", () => {
+    const ours = new Set<string>([...Object.values(SHORTCUTS), "⌘K"]);
+    for (const k of keyColumn) {
+      if (notOurs.has(k)) continue;
+      expect(ours.has(k), `README table lists ${k}, which is not in shared/shortcuts.ts`).toBe(true);
     }
   });
 });

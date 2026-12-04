@@ -47,6 +47,7 @@ const bridge: MydrawBridge = {
   listRecovery: () => ipcRenderer.invoke("recovery:list"),
   watchFile: (path) => ipcRenderer.invoke("file:watch", path),
   unwatchFile: (path) => ipcRenderer.invoke("file:unwatch", path),
+  forgetRecent: (path) => ipcRenderer.invoke("file:forget-recent", path),
   askUnsaved: (titles) => ipcRenderer.invoke("dialog:unsaved", titles),
   setWindowState: (state) => ipcRenderer.send("window:state", state),
   readyToClose: () => ipcRenderer.send("app:ready-to-close"),
