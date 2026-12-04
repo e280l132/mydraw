@@ -55,3 +55,26 @@ describe("README shortcut table", () => {
     }
   });
 });
+
+describe("AltGr off the Mac", () => {
+  const ev = (key: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({ ctrlKey: true, altKey: true, metaKey: false, key, ...mods });
+  it("treats AltGr characters as typing, Ctrl+Alt letters as shortcuts", async () => {
+    const { typesCharacter } = await import("../shared/shortcuts");
+    expect(typesCharacter(ev("€"), false)).toBe(true); // German AltGr+E
+    expect(typesCharacter(ev("ł"), false)).toBe(true); // Polish AltGr+L
+    expect(typesCharacter(ev("@"), false)).toBe(true); // German AltGr+Q
+    expect(typesCharacter(ev("{"), false)).toBe(true);
+    expect(typesCharacter(ev("e"), false)).toBe(false); // US Ctrl+Alt+E
+    expect(typesCharacter(ev("P"), false)).toBe(false);
+    expect(typesCharacter(ev("Enter"), false)).toBe(false);
+    expect(typesCharacter(ev("€", { altKey: false }), false)).toBe(false);
+    expect(typesCharacter(ev("€"), true)).toBe(false); // the Mac has no AltGr
+  });
+  it("keeps Ctrl+Alt accelerators out of the Windows menu", async () => {
+    const { menuMayRegister } = await import("../shared/shortcuts");
+    expect(menuMayRegister("Alt+CmdOrCtrl+S", false)).toBe(false);
+    expect(menuMayRegister("CmdOrCtrl+S", false)).toBe(true);
+    expect(menuMayRegister("Shift+CmdOrCtrl+Y", false)).toBe(true);
+    expect(menuMayRegister("Alt+CmdOrCtrl+S", true)).toBe(true);
+  });
+});

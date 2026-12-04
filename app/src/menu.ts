@@ -6,7 +6,7 @@ import { Menu, app, type MenuItemConstructorOptions } from "electron";
 import path from "node:path";
 import { command, isChecked, needMet, titleCase, toAccelerator, type UiState } from "../../shared/commands";
 import { MENU_BAR, type MenuNode } from "../../shared/menuTree";
-import { SHORTCUTS } from "../../shared/shortcuts";
+import { SHORTCUTS, menuMayRegister } from "../../shared/shortcuts";
 import type { MenuCommand, Settings } from "../../shared/types";
 
 export interface MenuHandlers {
@@ -48,7 +48,7 @@ export function menuTemplate(settings: Settings, ui: UiState, h: MenuHandlers): 
       toolTip: c.description,
       enabled: needMet(c.needs, ui.selection),
       ...(c.check ? { type: "checkbox" as const, checked: isChecked(c.check, settings, ui) } : {}),
-      ...(accel ? { accelerator: accel, registerAccelerator: !!c.registerKey } : {}),
+      ...(accel ? { accelerator: accel, registerAccelerator: !!c.registerKey && menuMayRegister(accel) } : {}),
       click: send(c.command),
     };
   };

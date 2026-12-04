@@ -90,7 +90,7 @@ import { diagramsIn } from "./agent/diagram";
 import { idSetStage } from "../../shared/pipeline";
 import { setGuides } from "./drawingMeta";
 import { LayoutSection } from "./LayoutSection";
-import { sc } from "../../shared/shortcuts";
+import { sc, typesCharacter } from "../../shared/shortcuts";
 import { DEFAULT_GRID, type GridSettings } from "../../shared/grid";
 import { InventoryDialog } from "./InventoryDialog";
 import { HelpCenter } from "./HelpCenter";
@@ -2918,6 +2918,8 @@ export function App() {
     // Excalidraw's own ⇧⌘E opens its export dialog; route it to ours.
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
+      // Windows: AltGr (= Ctrl+Alt) typing a character such as € is not a shortcut.
+      if (typesCharacter(e)) return;
       const key = e.key.toLowerCase();
       if (!e.altKey && !e.shiftKey && (e.code === "KeyB" || e.code === "KeyI")) {
         // ⌘B / ⌘I: bold / italic for the selected text and labels (not while typing in a field;
@@ -3028,6 +3030,16 @@ export function App() {
         e.preventDefault();
         e.stopPropagation();
         copyLook();
+        return;
+      }
+      if (!IS_MAC_PLATFORM && e.altKey && !e.shiftKey && e.code === "KeyS") {
+        // Ctrl+Alt+S: quick save as stencil. On the Mac the menu's accelerator does it; elsewhere the
+        // menu doesn't register Ctrl+Alt keys (they would swallow AltGr typing, shared/shortcuts.ts).
+        const t = e.target as HTMLElement | null;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void onCommand({ type: "quickSaveStencil" });
         return;
       }
       if (e.altKey && e.shiftKey && e.code === "KeyS") {

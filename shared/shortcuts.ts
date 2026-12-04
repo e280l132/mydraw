@@ -74,3 +74,17 @@ export const sc = (id: ShortcutId, mac: boolean = IS_MAC_PLATFORM): string => fo
 
 /** Names of the keys the quick connect text uses ("⌘-click" on a Mac, "Ctrl-click" elsewhere). */
 export const keyNames = (mac: boolean = IS_MAC_PLATFORM) => ({ cmd: mac ? "⌘" : "Ctrl", option: mac ? "Option" : "Alt" });
+
+/**
+ * Off the Mac, AltGr is Ctrl+Alt: on many layouts AltGr+key types a character (German AltGr+E = €,
+ * Polish AltGr+L = ł, AltGr+Q = @). Such a key event is typing, never a Ctrl+Alt shortcut. A real
+ * Ctrl+Alt shortcut still reports the plain letter or digit (`e.key` "e"), so it keeps working on
+ * layouts where that key types nothing with AltGr.
+ */
+export function typesCharacter(e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; key: string }, mac: boolean = IS_MAC_PLATFORM): boolean {
+  if (mac || !e.ctrlKey || !e.altKey || e.metaKey) return false;
+  return [...e.key].length === 1 && !/^[a-z0-9]$/i.test(e.key);
+}
+
+/** May the menu register this accelerator? Off the Mac a Ctrl+Alt one would swallow AltGr typing: the renderer handles those keys. */
+export const menuMayRegister = (accelerator: string, mac: boolean = IS_MAC_PLATFORM): boolean => mac || !(/\b(CmdOrCtrl|Ctrl)\b/.test(accelerator) && /\bAlt\b/.test(accelerator));
