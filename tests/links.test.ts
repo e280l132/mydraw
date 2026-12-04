@@ -90,3 +90,22 @@ describe("fileLink", () => {
     }
   });
 });
+
+describe("links on Windows", () => {
+  const base = "C:\\Users\\b\\diagrams\\site.excalidraw";
+  it("resolves relative and absolute Windows paths", () => {
+    expect(resolveLink("rack.excalidraw", base)).toEqual({ kind: "file", path: "C:\\Users\\b\\diagrams\\rack.excalidraw" });
+    expect(resolveLink("../other/net.excalidraw", base)).toEqual({ kind: "file", path: "C:\\Users\\b\\other\\net.excalidraw" });
+    expect(resolveLink("..\\other\\net.excalidraw", base)).toEqual({ kind: "file", path: "C:\\Users\\b\\other\\net.excalidraw" });
+    expect(resolveLink("D:\\x\\..\\y.excalidraw", base)).toEqual({ kind: "file", path: "D:\\y.excalidraw" });
+    expect(resolveLink("file:///C:/x/a.excalidraw", base)).toEqual({ kind: "file", path: "C:\\x\\a.excalidraw" });
+  });
+  it("writes portable relative links on the same drive", () => {
+    expect(fileLink(base, "C:\\Users\\b\\diagrams\\rack.excalidraw")).toBe("rack.excalidraw");
+    expect(fileLink(base, "c:\\users\\b\\other\\net.excalidraw")).toBe("../other/net.excalidraw");
+    expect(fileLink(base, "D:\\x\\a.excalidraw")).toBe("D:\\x\\a.excalidraw");
+    for (const target of ["C:\\Users\\b\\diagrams\\rack.excalidraw", "C:\\Users\\b\\other\\net.excalidraw", "C:\\Users\\b\\diagrams\\a\\b\\c.excalidraw"]) {
+      expect(resolveLink(fileLink(base, target), base)).toEqual({ kind: "file", path: target });
+    }
+  });
+});

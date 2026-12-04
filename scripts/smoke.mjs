@@ -162,6 +162,7 @@ if (process.platform === "win32") fs.writeFileSync(fakeClaudeCmd, '@ECHO off\r\n
 // Test copies of the app never outlive the test. A watchdog shell per launch kills the app as soon as
 // this process is gone, even when it was killed outright (SIGKILL skips every exit handler), and a run
 // first kills copies an earlier run left behind (pid file, checked against the command line first).
+const appLog = [];
 const PID_FILE = path.join(os.tmpdir(), "mydraw-smoke.pids");
 const isTestApp = (pid) => {
   try {
@@ -211,9 +212,13 @@ async function launch() {
   });
   const pid = app.process().pid;
   launched.add(pid);
+  // The app's own output and the renderer's errors, shown when the run fails.
+  for (const stream of [app.process().stdout, app.process().stderr]) stream?.on("data", (d) => appLog.push(...String(d).split(/\r?\n/).filter(Boolean)));
   fs.appendFileSync(PID_FILE, `${pid}\n`);
   spawn(process.execPath, ["-e", WATCHDOG, String(process.pid), String(pid)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   const page = await app.firstWindow();
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && appLog.push(`[renderer ${m.type()}] ${m.text()}`));
+  page.on("pageerror", (e) => appLog.push(`[renderer exception] ${e.message}`));
   await page.setViewportSize({ width: 1400, height: 860 });
   await page.waitForSelector(".excalidraw .excalidraw__canvas", { timeout: 20000 });
   await page.waitForFunction(() => !!window.__mydrawTest);
@@ -235,6 +240,7 @@ const step = (name) => {
 };
 const runStart = performance.now();
 process.on("exit", (code) => {
+  if (code && appLog.length) console.log(`\nLast app output:\n${appLog.slice(-60).map((l) => `  | ${l.slice(0, 300)}`).join("\n")}`);
   if (code && current) console.log(`\nFailed during "${current.name}" after ${((performance.now() - current.at) / 1000).toFixed(1)} s`);
   endStep();
   const slow = [...timings].sort((a, b) => b.ms - a.ms).slice(0, 12);

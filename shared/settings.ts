@@ -1,3 +1,4 @@
+import { isAbsolutePath } from "./platform";
 import { DEFAULT_PAGE_VIEW, normalizePageView } from "./canvasGuides";
 import { DEFAULT_GRID, normalizeGrid } from "./grid";
 import { normalizePanelOrder } from "./panelOrder";
@@ -48,13 +49,13 @@ export function mergeSettings(base: Settings, raw: unknown): Settings {
   if (Array.isArray(r.recentFiles)) {
     out.recentFiles = r.recentFiles.filter((p): p is string => typeof p === "string").slice(0, MAX_RECENT);
   }
-  if (r.libraryPath === null || (typeof r.libraryPath === "string" && r.libraryPath.startsWith("/"))) {
+  if (r.libraryPath === null || (typeof r.libraryPath === "string" && isAbsolutePath(r.libraryPath))) {
     out.libraryPath = r.libraryPath as string | null;
   }
   if (r.autoExport && typeof r.autoExport === "object" && !Array.isArray(r.autoExport)) {
     out.autoExport = {};
     for (const [p, v] of Object.entries(r.autoExport as Record<string, unknown>)) {
-      if (p.startsWith("/") && (v === "png" || v === "svg")) out.autoExport[p] = v;
+      if (isAbsolutePath(p) && (v === "png" || v === "svg")) out.autoExport[p] = v;
     }
   }
   if (r.askClaude !== undefined) out.askClaude = normalizeAskSettings(r.askClaude, base.askClaude);

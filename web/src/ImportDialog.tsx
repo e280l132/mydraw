@@ -266,7 +266,7 @@ function InfraImport({ onClose, onDone }: Props) {
             if (f) setFile(f);
           }}
         >
-          {file ? file.split("/").pop() : "Choose file…"}
+          {file ? file.split(/[\\/]/).pop() : "Choose file…"}
         </button>
         {file && (
           <button type="button" onClick={() => setFile(null)} aria-label="Forget file">

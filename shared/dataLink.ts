@@ -186,5 +186,5 @@ export function infraRows(nodes: readonly { id: string; data?: Record<string, st
 
 export function baseName(ref: string): string {
   const clean = ref.split(/[?#]/)[0].replace(/\/+$/, "");
-  return clean.slice(clean.lastIndexOf("/") + 1) || ref;
+  return clean.split(/[\\/]/).pop() || ref;
 }

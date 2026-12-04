@@ -31,7 +31,13 @@ export function normalizePosix(p: string): string {
   return (absolute ? "/" : home ? "~/" : "") + out.join("/");
 }
 
-const dirname = (p: string) => p.slice(0, Math.max(p.lastIndexOf("/"), 0)) || "/";
+const dirname = (p: string) => p.slice(0, Math.max(p.lastIndexOf("/"), WIN_DRIVE.test(p) ? p.lastIndexOf("\\") : -1, 0)) || "/";
+
+/** A Windows path (`C:\…`, `C:/…`): resolved with "." / ".." like a POSIX path under its drive, written with backslashes. */
+function normalizeWin(p: string): string {
+  const drive = p.slice(0, 2).toUpperCase();
+  return drive + normalizePosix(p.slice(2).replace(/\\/g, "/")).replace(/\//g, "\\");
+}
 
 /** What a link points to. `baseFile` is the saved drawing that holds the link (for relative paths). */
 export function resolveLink(link: string, baseFile: string | null): LinkTarget {
@@ -54,6 +60,8 @@ export function resolveLink(link: string, baseFile: string | null): LinkTarget {
       const u = new URL(text);
       if (u.host && u.host !== "localhost") return { kind: "error", message: "Only local file links are supported" };
       path = decodeURIComponent(u.pathname);
+      // file:///C:/x/a.excalidraw -> C:/x/a.excalidraw
+      if (/^\/[a-z]:\//i.test(path)) path = path.slice(1);
     } catch {
       return { kind: "error", message: `Not a valid file link: ${text}` };
     }
@@ -70,8 +78,10 @@ export function resolveLink(link: string, baseFile: string | null): LinkTarget {
     if (home.split("/").includes("..")) return { kind: "error", message: "A link can't climb above the home folder with .." };
     return { kind: "file", path: home };
   }
-  if (WIN_DRIVE.test(path)) return { kind: "file", path };
+  if (WIN_DRIVE.test(path)) return { kind: "file", path: normalizeWin(path) };
   if (!baseFile) return { kind: "error", message: "Save this drawing first: a relative link is resolved from the drawing's folder" };
+  // Relative links may use / or \ (stored with /, so they work on both systems).
+  if (WIN_DRIVE.test(baseFile)) return { kind: "file", path: normalizeWin(`${dirname(baseFile)}\\${path}`) };
   return { kind: "file", path: normalizePosix(`${dirname(baseFile)}/${path}`) };
 }
 
@@ -83,11 +93,16 @@ export function linkProblem(link: string): string | null {
 
 /** The link text to store for a target drawing: relative to the drawing that holds it when possible. */
 export function fileLink(baseFile: string | null, target: string): string {
-  if (!baseFile || !baseFile.startsWith("/") || !target.startsWith("/")) return target;
-  const from = dirname(baseFile).split("/").filter(Boolean);
-  const to = target.split("/").filter(Boolean);
+  if (!baseFile) return target;
+  const win = WIN_DRIVE.test(baseFile) && WIN_DRIVE.test(target);
+  // Windows: same drive only; folders compared without case, the link written with / (portable).
+  if (win ? baseFile.slice(0, 1).toUpperCase() !== target.slice(0, 1).toUpperCase() : !baseFile.startsWith("/") || !target.startsWith("/")) return target;
+  const split = (p: string) => (win ? p.slice(2).split(/[\\/]/) : p.split("/")).filter(Boolean);
+  const from = split(dirname(baseFile));
+  const to = split(target);
+  const same = (a: string, b: string) => (win ? a.toLowerCase() === b.toLowerCase() : a === b);
   let i = 0;
-  while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+  while (i < from.length && i < to.length - 1 && same(from[i], to[i])) i++;
   const ups = from.length - i;
   // Far away (more than two levels up): the absolute path is clearer than ../../../.
   if (ups > 2) return target;

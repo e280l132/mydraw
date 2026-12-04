@@ -11,6 +11,9 @@
 
 export type PlatformId = "mac" | "win";
 
+/** An absolute file path on either system (`/…`, `C:\…`, `C:/…`, `\\server\share\…`). */
+export const isAbsolutePath = (p: string) => /^(\/|[a-z]:[\\/]|\\\\)/i.test(p);
+
 /** Node's process.platform -> ours (everything that isn't Windows is treated as the Mac). */
 export const platformOf = (nodePlatform: string): PlatformId => (nodePlatform === "win32" ? "win" : "mac");
 
