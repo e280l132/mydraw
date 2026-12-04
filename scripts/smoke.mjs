@@ -41,8 +41,9 @@ const fontServer = http.createServer((req, res) => {
   };
   // Also a stand-in for GitHub's "latest release" (in-app updates, MYDRAW_UPDATE_API).
   if (req.url === "/repos/e280l132/mydraw/releases/latest") {
-    const dmg = "mydraw-99.0.0-arm64.dmg";
-    return send(200, JSON.stringify({ tag_name: "v99.0.0", draft: false, prerelease: false, body: "## 99.0\n- smoke", html_url: "https://github.com/e280l132/mydraw/releases", assets: [{ name: dmg, browser_download_url: `https://github.com/e280l132/mydraw/releases/download/v99.0.0/${dmg}`, size: 1 }, { name: `${dmg}.sha256`, browser_download_url: `https://github.com/e280l132/mydraw/releases/download/v99.0.0/${dmg}.sha256`, size: 1 }] }));
+    // Both installers, like a real release (the app picks its own platform's).
+    const assets = ["mydraw-99.0.0-arm64.dmg", "mydraw-99.0.0-x64-setup.exe"].flatMap((f) => [f, `${f}.sha256`]).map((name) => ({ name, browser_download_url: `https://github.com/e280l132/mydraw/releases/download/v99.0.0/${name}`, size: 1 }));
+    return send(200, JSON.stringify({ tag_name: "v99.0.0", draft: false, prerelease: false, body: "## 99.0\n- smoke", html_url: "https://github.com/e280l132/mydraw/releases", assets }));
   }
   // Also a stand-in for raw.githubusercontent.com/jgraph/drawio (draw.io packs, MYDRAW_DRAWIO_ORIGIN):
   // a two-set stencil bundle and a one-palette PID sidebar; other sidebars are missing.
