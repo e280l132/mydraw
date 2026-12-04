@@ -23,10 +23,21 @@ async function waitFor(fn, what, timeout = 10000) {
   for (;;) {
     const v = await fn();
     if (v) return v;
-    if (Date.now() - start > timeout) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() - start > timeout) {
+      // What the window showed (CI keeps SMOKE_SCREENSHOTS as an artifact).
+      await lastPage?.screenshot({ path: path.join(shots, "failure.png"), timeout: 5000 }).catch(() => undefined);
+      throw new Error(`timed out waiting for ${what}`);
+    }
     await sleep(100);
   }
 }
+let lastPage = null;
+// A failed Playwright call ends the run here: keep a picture of the window first.
+process.on("uncaughtException", async (e) => {
+  console.error(e);
+  await lastPage?.screenshot({ path: path.join(shots, "failure.png"), timeout: 5000 }).catch(() => undefined);
+  process.exit(1);
+});
 
 // A stand-in for the Fontsource API and CDN (font catalog downloads), so the smoke test runs offline.
 const http = await import("node:http");
@@ -220,6 +231,7 @@ async function launch() {
   fs.appendFileSync(PID_FILE, `${pid}\n`);
   spawn(process.execPath, ["-e", WATCHDOG, String(process.pid), String(pid)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   const page = await app.firstWindow();
+  lastPage = page;
   // The test window stays hidden (MYDRAW_TEST); Windows paints no frames for a hidden window, so
   // screenshots would wait forever: show it there without taking focus.
   if (process.platform === "win32") await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.showInactive()));

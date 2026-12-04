@@ -74,3 +74,12 @@ jobs:
 
       - name: Smoke test
         run: npm run smoke
+        env:
+          SMOKE_SCREENSHOTS: ${{ runner.temp }}/smoke-shots
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-screenshots
+          path: ${{ runner.temp }}/smoke-shots
+          retention-days: 7
