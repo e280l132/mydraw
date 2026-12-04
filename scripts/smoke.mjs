@@ -3012,6 +3012,12 @@ step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holdi
   await page.fill(".md-ft-pop .md-ft-num", "40");
   await sleep(300);
   if (!(await page.locator(".md-ft-pop .md-ft-num").count())) {
+    // (On Windows the committed title is not always selected yet: select it.)
+    await page.evaluate((zid) => {
+      const api = window.__mydrawTest.api();
+      const title = api.getSceneElements().find((e) => e.customData?.mydrawZoneTitle === zid);
+      if (title && !Object.keys(api.getAppState().selectedElementIds).length) api.updateScene({ appState: { selectedElementIds: { [title.id]: true } } });
+    }, z.id);
     await ftOpen("fontSize");
     await page.fill(".md-ft-pop .md-ft-num", "40");
   }
