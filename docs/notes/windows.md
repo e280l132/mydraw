@@ -1,52 +1,78 @@
-# Windows build (in progress)
+# Windows build
 
-Goal: a full Windows x64 build that installs, updates itself and sets up the `mydraw` command and
-Claude Code like the Mac app, and that stays working (CI on every push). Not Windows on ARM, not
-Intel Mac. Update this file into normal notes (files, keys, smoke steps) as the work lands.
+Windows x64 (10/11): an NSIS installer that installs per user, updates itself from GitHub releases
+and sets up the `mydraw` command and Claude Code like the Mac app. Built and tested only on GitHub
+Actions (no Windows machine in development). Not Windows on ARM, not Intel Mac.
 
-## What already works on Windows (checked 2026-12-04)
-- Renderer: no Mac-only code. Shortcuts accept Ctrl (`e.metaKey || e.ctrlKey`, `IS_MAC_PLATFORM`,
-  `formatShortcut` writes Ctrl+Alt+P), file paths split on `[\\/]`.
-- `app/src/menu.ts` already builds a non-Mac menu (File → Quit, Help → Check for Updates).
-- `app/src/spellcheck.ts` already has the non-Mac branch (languages).
-- Downloads go through `proxyFetch` (Electron net, system proxy on Windows too).
+## Files
+| What | Where |
+|---|---|
+| OS seam (main) | `app/src/platform/types.ts` (interface), `mac.ts`, `win.ts`, `index.ts` (`platform` for the running OS) |
+| Pure, both OSes | `shared/platform.ts` (paths, PATH lists, claude candidates, npm shim, MCP spec, installer names, `isAbsolutePath`), `shared/winRegistry.ts` (`parseRegValue`, `expandWinEnv`), `shared/update.ts` (`parseRelease(json, platform)`, `cannotUpdateHereWin`, `winInstallerArgs`), `shared/setup.ts` (`claudeStateOf(entry, spec)`, `mcpAddArgs(spec)`, `SetupStatus.platform`), `shared/shortcuts.ts` (`typesCharacter`, `menuMayRegister`) |
+| Tests | `tests/platform.test.ts`, Windows cases in `tests/setup.test.ts`, `tests/update.test.ts`, `tests/links.test.ts`, `tests/shortcuts.test.ts` |
+| Build | `electron-builder.yml` `win` + `nsis`, `npm run package:win`, `packaging/mydraw.cmd`, `.gitattributes` (LF; CRLF for `*.cmd`/`*.bat`) |
+| Checks | `scripts/verify-package-win.mjs` (`npm run verify-package:win`), smoke (`scripts/smoke.mjs`, Windows branches marked `win32`) |
+| CI | `.github/workflows/windows.yml` (every push to main), `.github/workflows/release-windows.yml` (tags `v*`) |
 
-## Mac-only today (about 1,600 lines) and what each needs
-| Area | Today (Mac) | Windows |
+## Layout of an install
+| | Mac | Windows |
 |---|---|---|
-| Packaging `electron-builder.yml` | dmg, arm64, ad-hoc signature, `packaging/mydraw` shell wrapper | `win: nsis` x64, per-user install (`oneClick: false`? or oneClick per-user, no admin), `artifactName: mydraw-${version}-x64-setup.${ext}`, icon `.ico` (scripts/make-icon.mjs), a `mydraw.cmd` wrapper next to `bin/mydraw.mjs` |
-| Build | `npm run package` on the Mac | electron-builder can't make a proper NSIS installer on macOS (rcedit/wine): build on GitHub Actions `windows-latest` |
-| Install | `install.sh` (curl, quarantine, /Applications, ~/.local/bin link) | the NSIS installer is the install; README section "Install on Windows" (SmartScreen: More info → Run anyway while unsigned) |
-| Set up window `app/src/setup.ts`, `shared/setup.ts` | location (Applications / translocation), command = symlink in ~/.local/bin, claude via login shell PATH (`$SHELL -ilc`) | location step: always ok on Windows (state "ok", hide the row). Command: `%LOCALAPPDATA%\mydraw\bin\mydraw.cmd` (copy, not symlink) + add that folder to the user PATH (HKCU\Environment via `reg` or PowerShell, broadcast WM_SETTINGCHANGE / tell the user to open a new terminal). findClaude: `where claude`, `%USERPROFILE%\.local\bin\claude.exe`, npm global (`%APPDATA%\npm\claude.cmd`). Claude Code registration: `claude mcp add --scope user -e ELECTRON_RUN_AS_NODE=1 mydraw -- "<install>\mydraw.exe" "<install>\resources\bin\mydraw.mjs" mcp` (check how claude runs .cmd vs .exe on Windows) |
-| Command `packaging/mydraw` | sh: readlink, `ELECTRON_RUN_AS_NODE=1 Contents/MacOS/mydraw bin/mydraw.mjs` | `mydraw.cmd`: `set ELECTRON_RUN_AS_NODE=1` then `"%~dp0..\..\mydraw.exe" "%~dp0mydraw.mjs" %*` (paths relative to resources\bin) |
-| Updater `app/src/updater.ts`, `shared/update.ts` | download DMG + .sha256, hdiutil attach, ditto, xattr, swap bundle on quit | download `-setup.exe` + .sha256, verify, run it silently (`/S`, per-user) on quit / Restart now, relaunch. Asset name per platform in `shared/update.ts` (unit tests) |
-| Release `scripts/release.mjs`, `RELEASING.md` | builds DMG locally, gh release create | Mac release as now; a GitHub Actions workflow on the `v*` tag builds the Windows installer + .sha256 and uploads them to the same release (`gh release upload`). The release script waits for / reports it. Update notes come from the same CHANGELOG section |
-| Tests | `scripts/smoke.mjs` (Playwright `_electron`), `scripts/verify-package.mjs` (hdiutil, codesign, plist) | smoke on `windows-latest` in CI (Playwright works; `ControlOrMeta` already used as MOD; replace POSIX-only bits: `/bin/sh` watchdog -> `taskkill` or a node child, `xmllint`, `ps`, fake claude shebang -> `node fake.mjs`). verify-package: a Windows variant (install silently into a temp dir, run `mydraw --version`, MCP handshake, update from a fake release) |
-| Shortcuts | ⌥ combos | Ctrl+Alt+<key> = AltGr on many European layouts (types characters, e.g. AltGr+E = €): review every Ctrl+Alt shortcut in `shared/shortcuts.ts` and the capture keydown in App.tsx; lone Alt opens the menu bar |
-| Fonts, paths | `~/Documents/mydraw/Library`, `~/Library/Application Support/mydraw` | `app.getPath("documents")` / `userData` already; check every hard-coded `~/` and `/` in main and the CLI |
+| app root | `/Applications/mydraw.app` | `%LOCALAPPDATA%\Programs\mydraw` (NSIS `oneClick`, `perMachine: false`, no admin) |
+| exe | `<root>/Contents/MacOS/mydraw` | `<root>\mydraw.exe` |
+| resources | `<root>/Contents/Resources` | `<root>\resources` |
+| command | `bin/mydraw` (sh) | `bin\mydraw.cmd`: `setlocal`, `ELECTRON_RUN_AS_NODE=1`, `"%~dp0..\..\mydraw.exe" "%~dp0mydraw.mjs" %*` |
+| userData | `~/Library/Application Support/mydraw` | `%APPDATA%\mydraw` (`defaultUserData`, also used by the MCP server) |
+| installer | `mydraw-<v>-arm64.dmg` | `mydraw-<v>-x64-setup.exe` (+ `.sha256` for both) |
 
-## Platform seam (landed)
-- `app/src/platform/types.ts` = what main needs from the OS; `mac.ts` (code moved from setup.ts / updater.ts unchanged), `win.ts`; `index.ts` exports `platform` for the running OS. Used by `setup.ts` (location, command, claude), `updater.ts` (cannotUpdate, stageUpdate, applyUpdate on will-quit, cleanUpUpdate at start), `askClaude.ts` (claudeLaunch, killTree), `infraSources.ts` (toolPath, withPath).
-- Pure, tested for both OSes: `shared/platform.ts` (`tests/platform.test.ts`): app root from exe, exe/resources/command paths, default userData (MCP server: `%APPDATA%\mydraw` on Windows), PATH lists (`onPath`, `addPathEntry`, `removePathEntry`; Windows = `;`, any case), `claudeCandidates`, `npmShimTarget` (npm `.cmd` shim -> the .js run with node or the .exe: Node can't spawn a .cmd without cmd.exe, whose quoting can't carry Ask Claude's multi-line args), `mcpServerSpec`, `installerName`. `shared/winRegistry.ts`: `parseRegValue` (`reg query` output), `expandWinEnv`. `shared/update.ts`: `parseRelease(json, platform)` (`assetUrl`), `cannotUpdateHereWin`, `winInstallerArgs`. `shared/setup.ts`: `claudeStateOf(entry, spec)` compares command, args and env; `mcpAddArgs(spec)` puts `-e K=V` after the name (variadic option) and before `--`. `SetupStatus.platform`.
-- Windows decisions: the command = `<app>\resources\bin` (holds `mydraw.cmd`) added to the user PATH in `HKCU\Environment` (read with `reg query`, written with `reg add` keeping REG_EXPAND_SZ, then a .NET SetEnvironmentVariable set/clear broadcasts WM_SETTINGCHANGE); no copy, survives updates (same folder). Claude Code registration = `mydraw.exe` + `ELECTRON_RUN_AS_NODE=1` on `resources\bin\mydraw.mjs mcp` (Claude Code can't start a .cmd directly). No location step (state ok). `findClaude` = process PATH + the registry user PATH (a claude installed after mydraw started is found), then candidates. Test overrides: `MYDRAW_SETUP_HOME`, `MYDRAW_CLAUDE`, `MYDRAW_USER_PATH_FILE` (file instead of the registry value).
-- MCP server on Windows: own install = `<root>\resources\mcp\index.js`, launches `<root>\mydraw.exe`.
+Icon: electron-builder makes the .ico from `assets/icon.png`. Shortcuts: desktop + Start menu. App data
+kept on uninstall. `.excalidraw` / `.drawio` associations come from `fileAssociations`.
 
-## Build + CI
-- `npm run package:win` = build + `electron-builder --win --x64` -> `release/mydraw-<version>-x64-setup.exe` (NSIS `oneClick`, `perMachine: false`: `%LOCALAPPDATA%\Programs\mydraw`, no admin, desktop + Start menu shortcut, app data kept on uninstall). Icon from `assets/icon.png` (electron-builder makes the .ico). Command wrappers are per platform in `electron-builder.yml` (`mac.extraResources` `packaging/mydraw`, `win.extraResources` `packaging/mydraw.cmd`: `setlocal`, `ELECTRON_RUN_AS_NODE=1`, `"%~dp0..\..\mydraw.exe" "%~dp0mydraw.mjs" %*`). `bin/mydraw.mjs` pipes the Electron child's stdout on Windows (a GUI exe doesn't write to an inherited console).
-- `.gitattributes`: LF everywhere, CRLF for `*.cmd` / `*.bat` (Windows checkouts get the same bytes).
-- `.github/workflows/windows.yml` (push to main, manual): windows-latest, Node 26, `npm ci`, typecheck, unit tests, `package:win`, `.sha256`, uploads the installer as artifact `mydraw-windows-x64` (14 days). Follow: `gh run watch`, `gh run view --log-failed`.
+## Set up window (`win.ts`)
+- No Applications step: `location` is ok (installed) or dev; `SetupDialog` hides the row when `platform === "win"`.
+- **Command**: `<root>\resources\bin` added to the user PATH in `HKCU\Environment` (read with `reg query`, written with `reg add` keeping REG_EXPAND_SZ, then a .NET SetEnvironmentVariable set/clear on a dummy variable broadcasts WM_SETTINGCHANGE). No copy: updates install into the same folder. `installed` = on the registry user PATH; `onPath` false = this process's PATH is older ("open a new terminal"). Remove takes every spelling of the entry out.
+- **Claude Code**: `claude mcp add --scope user mydraw -e ELECTRON_RUN_AS_NODE=1 -- <root>\mydraw.exe <root>\resources\bin\mydraw.mjs mcp` (Claude Code can't start a .cmd directly; `-e` goes after the name because it takes several values). `claudeStateOf` compares command, args and env.
+- **Finding claude**: this process's PATH + the registry user PATH (so a claude installed after mydraw started is found), `claude.exe` then `claude.cmd` per folder, then `%USERPROFILE%\.local\bin\claude.exe`, `%APPDATA%\npm\claude.cmd`, `~\.bun\bin\claude.exe`.
+- **Running claude** (`claudeLaunch`): an npm `.cmd` shim is resolved (`npmShimTarget`) to the `.js` it runs (with the shim's `node.exe` or `node` on PATH) or the `.exe`; cmd.exe can't carry Ask Claude's multi-line arguments. `windowsHide`, `killTree` = `taskkill /T /F`. `withPath` replaces `Path` in any case.
+- Test overrides: `MYDRAW_SETUP_HOME`, `MYDRAW_CLAUDE`, `MYDRAW_USER_PATH_FILE` (a file instead of the registry value).
 
-## Order of work (each step ends green: typecheck, unit tests, Mac smoke)
-1. ✅ Platform seam: move Mac-only code behind `app/src/platform/{mac,win}.ts` (setup paths, command install, claude lookup, update apply) with pure parts in `shared/` + unit tests for both platforms. No behaviour change on the Mac.
-2. ✅ electron-builder `win` config, icon, `mydraw.cmd`; GitHub Actions workflow `windows.yml`: on push build + `npm test` + typecheck on windows-latest, upload the installer as an artifact.
-3. Smoke portable (watchdog, fake claude, xmllint, paths) and run it in that workflow.
-4. Set up window on Windows (command + PATH, Claude Code).
-5. Updater on Windows + release workflow on tags + RELEASING.md / README "Install on Windows".
-6. Shortcut review for AltGr.
-7. A Windows verify-package in CI.
-Someone tries it by hand on a real Windows PC before the first public Windows release (TESTING.md item).
+## Updates (`win.ts` + `updater.ts`)
+`parseRelease(json, "win")` wants `mydraw-<v>-x64-setup.exe` + `.sha256` on the latest release (a
+release without them is not offered on Windows). Only an NSIS install updates itself (`Uninstall
+mydraw.exe` next to the exe). The verified installer is kept in `<userData>\update\` until quit,
+then started detached with `/S` (and `--force-run` after **Restart now**): it closes what is left of
+the app, installs over the same folder and starts the new version. `cleanUpUpdate` removes the
+folder at the next start.
 
-## Decisions taken
-- x64 only, unsigned at first (SmartScreen warning documented; signing later: Azure Trusted Signing ~$10/month or a certificate).
-- Windows is built and tested only on GitHub Actions (no Windows machine here).
-- Same version numbers and CHANGELOG for both platforms; one GitHub release carries both installers.
+## CI
+- `windows.yml` job **build**: `npm ci`, typecheck, unit tests, `package:win`, `.sha256`, a second installer of the same build as the next patch version (`-c.extraMetadata.version`, `release-next/`), `verify-package:win` with `MYDRAW_NEXT_INSTALLER`, artifact `mydraw-windows-x64` (14 days). Job **smoke**: `npm run smoke`; on failure artifact `smoke-screenshots` (`failure.png` = the window when it failed).
+- `verify-package:win` installs for the runner's user: unpacked contents (no Mac wrapper, CRLF wrapper), silent install, exe version, the bundled MCP server started like Claude Code starts it, Set up (command via `MYDRAW_USER_PATH_FILE`, Claude Code via a fake npm-style `claude.cmd`), a real in-app update to the next version (exe version changes), `mydraw --version` / export / convert through `mydraw.cmd` with the app closed.
+- `release-windows.yml`: on a pushed `v*` tag (or by hand with `-f tag=vX.Y.Z`), checks package.json matches the tag, builds, verifies, waits for the release to exist, `gh release upload --clobber`. `npm run release` follows it and only warns on failure (RELEASING.md).
+- Follow runs: `gh run watch <id>`, `gh run view <id> --log-failed`, screenshots: `gh run download <id> -n smoke-screenshots`.
+
+## Smoke on Windows
+Same script; Windows-specific bits: `ControlOrMeta` for ⌘ keys, the watchdog is a Node process,
+test-app check through CIM, no xmllint, no POSIX mode checks, the fake claude reached through an
+npm-style `fake-claude.cmd`, Chromium switches `--disable-features=CalculateNativeWinOcclusion
+--disable-backgrounding-occluded-windows`, the hidden test window is shown and focused (Windows paints
+no frames for a hidden window: screenshots would hang), `OPTION` = "Alt". Skipped on Windows: the
+quick connect key rebinding checks (Mac keys; Windows defaults are unit-tested), and the zone title
+font size while typing (focusing the number box ends the editing without the title selected there).
+`SMOKE_DEBUG=1` prints the fine-tune popover state.
+
+## Windows bugs found and fixed on the way
+- `vite.config.ts` built the Excalidraw patch paths with `path.join` (backslashes), which never matched Vite's ids: the whole element pipeline was silently missing on Windows. Paths use `/` now and a production build fails if the patch did not run.
+- Settings kept only POSIX absolute paths (`autoExport`, `libraryPath`): `isAbsolutePath`.
+- Drill-down links resolve `C:\` paths and write relative links with `/` (`shared/links.ts`).
+- `bin/mydraw.mjs` waited for the Electron child's pipes to close; on Windows a helper keeps them open, so it ends 1.5 s after `exit`. It also pipes the child's stdout (a GUI exe doesn't write to an inherited console).
+- AltGr (= Ctrl+Alt) typing was taken as Ctrl+Alt shortcuts (`e.code`): `typesCharacter` lets characters like € and ł through; the Windows menu doesn't register Ctrl+Alt accelerators (`menuMayRegister`), the renderer handles Ctrl+Alt+S there.
+
+## Decisions
+- x64 only, unsigned (SmartScreen: More info → Run anyway, in README and the release notes). Signing later: Azure Trusted Signing (~$10/month) or a certificate; ask before buying or setting it up.
+- Built and tested only on GitHub Actions; same versions and CHANGELOG as the Mac; one GitHub release carries both installers.
+- Someone tries it by hand on a real Windows PC before the first public Windows release (TESTING.md).
+
+## Not checked by CI (by hand on a real PC)
+SmartScreen flow, Start menu / desktop shortcuts and file associations, the PATH broadcast reaching a
+new terminal, a real Claude Code (`claude.exe`) registration and `/mcp` in Claude Code, Alt-click quick
+connect vs. the menu bar's Alt key, AltGr typing on a German / Polish layout, high-DPI scaling, the
+system proxy, printing.

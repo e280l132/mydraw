@@ -7677,44 +7677,67 @@ app.process().kill("SIGKILL");
 
 // ---------- mydraw CLI (headless; the app is closed now) ----------
 step("CLI: export and convert with the app closed");
-const cli = (...args) => {
-  const r = spawnSync(process.execPath, [path.join(root, "bin", "mydraw.mjs"), ...args], { cwd: work, encoding: "utf8", timeout: 120000 });
-  return { code: r.status, out: r.stdout, err: r.stderr };
-};
-const help = cli("help");
+// Async with a hard timeout that kills the whole process tree (Electron included) and shows what
+// the command printed: a hung export fails the step instead of the whole CI job.
+const cli = (...args) =>
+  new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const child = spawn(process.execPath, [path.join(root, "bin", "mydraw.mjs"), ...args], {
+      cwd: work,
+      env: { ...process.env, ...(process.env.SMOKE_DEBUG ? { MYDRAW_CLI_DEBUG: "1" } : {}) },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    const timer = setTimeout(() => {
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+      else child.kill("SIGKILL");
+      reject(new Error(`mydraw ${args.join(" ")} did not finish in 120 s\nstdout: ${out}\nstderr: ${err}`));
+    }, 120000);
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      if (process.env.SMOKE_DEBUG) console.log(`  cli ${args[0]} ${args.slice(-1)} -> ${code} in ${Date.now() - t0} ms`);
+      // Don't wait for pipes a helper process may keep open.
+      setTimeout(() => resolve({ code, out, err }), 200);
+    });
+  });
+const help = await cli("help");
 assert.equal(help.code, 0);
 assert.ok(help.out.includes("mydraw export"), "CLI help");
-assert.equal(cli("export").code, 2, "usage error exit code");
+assert.equal((await cli("export")).code, 2, "usage error exit code");
 
 const cliJpg = path.join(work, "cli-prod.jpg");
-let r = cli("export", exportsFrozen, "--format", "jpg", "--scale", "2", "--frame", "Prod", "-o", cliJpg);
+let r = await cli("export", exportsFrozen, "--format", "jpg", "--scale", "2", "--frame", "Prod", "-o", cliJpg);
 assert.equal(r.code, 0, r.err);
 assert.deepEqual([...fs.readFileSync(cliJpg).subarray(0, 3)], [0xff, 0xd8, 0xff], "CLI JPG magic");
-r = cli("export", exportsFrozen, "--frame", "Nope", "-o", path.join(work, "nope.png"));
+r = await cli("export", exportsFrozen, "--frame", "Nope", "-o", path.join(work, "nope.png"));
 assert.equal(r.code, 1);
 assert.ok(/no frame "Nope"/.test(r.err), r.err);
 
-r = cli("export", exportsFrozen, "--scope", "frames", "--format", "pdf", "--page", "a4", "-o", path.join(work, "cli.pdf"));
+r = await cli("export", exportsFrozen, "--scope", "frames", "--format", "pdf", "--page", "a4", "-o", path.join(work, "cli.pdf"));
 assert.equal(r.code, 0, r.err);
 assert.ok(r.out.includes("2 pages"));
 assert.equal(pdfPages(path.join(work, "cli.pdf")), 2, "CLI PDF, one page per frame");
-r = cli("export", exportsFrozen, "--scope", "frames", "-f", "pptx", "-o", path.join(work, "cli.pptx"), "--slides", "4:3", "--dark");
+r = await cli("export", exportsFrozen, "--scope", "frames", "-f", "pptx", "-o", path.join(work, "cli.pptx"), "--slides", "4:3", "--dark");
 assert.equal(r.code, 0, r.err);
 assert.equal(zipSlides(path.join(work, "cli.pptx")), 2, "CLI PPTX slides");
-r = cli("export", exportsFrozen, "--scope", "frames", "-o", path.join(work, "cli-frames"), "--format", "webp", "--no-background");
+r = await cli("export", exportsFrozen, "--scope", "frames", "-o", path.join(work, "cli-frames"), "--format", "webp", "--no-background");
 assert.equal(r.code, 0, r.err);
 assert.deepEqual(fs.readdirSync(path.join(work, "cli-frames")).sort(), ["Prod.webp", "Staging.webp"]);
-r = cli("export", exportsFrozen, "-f", "csv");
+r = await cli("export", exportsFrozen, "-f", "csv");
 assert.equal(r.code, 0, r.err);
 assert.ok(fs.readFileSync(path.join(frozenDir, "exports-test.csv"), "utf8").startsWith("name,kind,type,zone"), "CLI default output next to the input");
 
 // Document (item 16): <name>.md + the <name>.svg it links.
-r = cli("export", exportsFrozen, "--format", "doc", "-o", path.join(work, "cli-doc.md"));
+r = await cli("export", exportsFrozen, "--format", "doc", "-o", path.join(work, "cli-doc.md"));
 assert.equal(r.code, 0, r.err);
 const cliDoc = fs.readFileSync(path.join(work, "cli-doc.md"), "utf8");
 assert.ok(cliDoc.startsWith("# exports-test\n") && cliDoc.includes("](cli-doc.svg)") && cliDoc.includes("## Nodes"), "CLI document");
 assert.ok(fs.readFileSync(path.join(work, "cli-doc.svg"), "utf8").includes("<svg"), "CLI document picture");
-assert.equal(cli("export", exportsFrozen, "--format", "doc", "--scope", "frames").code, 2, "doc is one document");
+assert.equal((await cli("export", exportsFrozen, "--format", "doc", "--scope", "frames")).code, 2, "doc is one document");
 
 // draw.io -> excalidraw keeps the node labels (and the properties).
 const labelsOf = (file) => {
@@ -7726,7 +7749,7 @@ const labelsOf = (file) => {
     .sort();
 };
 const converted = path.join(work, "converted.excalidraw");
-r = cli("convert", drawioFile, "--to", "excalidraw", "-o", converted);
+r = await cli("convert", drawioFile, "--to", "excalidraw", "-o", converted);
 assert.equal(r.code, 0, r.err);
 assert.deepEqual(labelsOf(converted), labelsOf(exportsFrozen), "draw.io round trip keeps the node labels");
 assert.ok(labelsOf(converted).includes("Web | 1"));
@@ -7734,12 +7757,12 @@ const convEls = JSON.parse(fs.readFileSync(converted, "utf8")).elements;
 assert.ok(convEls.some((e) => e.customData?.ip === "10.0.0.5"), "properties survive the round trip");
 assert.ok(convEls.filter((e) => e.customData?.mydrawZone).length === 2, "zones survive the round trip");
 assert.ok(convEls.filter((e) => e.type === "arrow" && e.startBinding && e.endBinding).length >= 2, "bound edges survive");
-r = cli("convert", drawioFile, "--to", "drawio");
+r = await cli("convert", drawioFile, "--to", "drawio");
 assert.equal(r.code, 1);
 assert.ok(/refusing to overwrite/.test(r.err), "never overwrites the input");
 
 const fontPdf = path.join(work, "foreign-font.pdf");
-r = cli("export", path.join(work, "foreign-font-frozen.excalidraw"), "-o", fontPdf);
+r = await cli("export", path.join(work, "foreign-font-frozen.excalidraw"), "-o", fontPdf);
 assert.equal(r.code, 0, r.err);
 assert.ok(fs.readFileSync(fontPdf).toString("latin1").includes("Caveat-Regular"), "CLI PDF embeds the drawing's own font");
 
