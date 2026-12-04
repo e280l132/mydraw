@@ -21,3 +21,6 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 - **Opacity is per selection**: Excalidraw's Opacity slider used to also set `currentItemOpacity`, so every shape drawn afterwards kept the dimmed value. `patchOpacityDefault` (`scripts/excalidrawPatch.mjs`, index.js) keeps the default while something is selected or text is being edited; with nothing selected (drawing tool active, pinned panel) the slider still sets the default for new shapes. Smoke: "selected shape at 40% opacity".
 - MCP: `list_palettes`, `list_themes` (themes + presets), `apply_theme`, `apply_style_preset`, `save_style_preset`, `delete_style_preset`, `save_theme`, `delete_theme`.
 - **Tables in Colors & styles**: with table cells (or a table) selected, Fill / Stroke go to the cells as their own look (fill / borders) and a **Text** target sets the cell text colour (`styleCells`, `docs/notes/tables.md`).
+
+## Drawing style (Clean / Sketch)
+Sets `currentItem*` app state only; never edits existing elements. Shown and switched by the tab bar's `.md-style-switch [data-drawing-style]` (`TabBar` props `drawingStyle` / `onDrawingStyle`), besides the menus and palette.

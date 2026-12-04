@@ -13,6 +13,8 @@ npm run typecheck && npm test && npm run smoke
 - `npm test`: vitest unit tests in `tests/`.
 - `npm run smoke`: runs the built app with `MYDRAW_TEST=1` and drives it end to end (editor, MCP, exports, CLI, Ask Claude with a fake `claude`).
 - Packaging changes also need `npm run package && npm run verify-package`.
+- Smoke details: temp `MYDRAW_USER_DATA` and `MYDRAW_LIBRARY`, test-only `window.__mydrawTest` hook (`web/src/App.tsx`); extend it with each feature. A run takes about 3 minutes and ends with its slowest steps (and, on failure, the step that was running). The test app never outlives the run: a watchdog per launch kills it when the test process dies, even by SIGKILL, and a run first kills copies listed in `$TMPDIR/mydraw-smoke.pids`.
+- Smoke writing rules: compare text or booleans, never Playwright handles (a failed `assert.equal` on a handle makes Node format its whole object graph, gigabytes). Toolbars cover the top ~250 px: put shapes at y >= 300. Autosave rewrites open tabs' files: copy a file first if a test needs it as it was. The first `.excalidraw` may be a hidden tab: use `.md-drawing:not([style*="display: none"]) .excalidraw`; click the canvas before keys.
 
 ## Manual checks still open
 

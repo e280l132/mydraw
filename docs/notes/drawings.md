@@ -13,3 +13,6 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 - **Properties on hover**: `web/src/PropertyTip.tsx` (overlay on the active tab like QuickConnect): 800 ms dwell, mouse over the bare canvas only, plain pointer tool and nothing being dragged/edited, hit test `elementAt` (image -> icon node), skipped for the selected shape (the Properties section shows it), hidden on any move/press/wheel/key. Smoke: `.md-proptip`.
 - **React key gotcha**: sibling overlays must not share `key={activeId}` (QuickConnect and PropertyTip did: React duplicated the QuickConnect DOM and stale handles covered the canvas). Use distinct keys (`tip-${activeId}`).
 - **Opacity**: nothing to build. Excalidraw's own Opacity row is in the panel (and draggable in the section order); presets and themes already carry `opacity` (editor field, `stylePatch`).
+
+## Dirty tracking
+`sceneHash` (element versions + count + background) compared with a per-tab baseline set on first `onChange` after load, after save, and after reload.
