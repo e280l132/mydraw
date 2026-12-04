@@ -38,7 +38,10 @@ const fail = (msg) => {
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" }).trim();
 const run = (cmd, ...a) => {
   console.log(`\n$ ${cmd} ${a.join(" ")}`);
-  const r = spawnSync(cmd, a, { cwd: root, stdio: "inherit" });
+  // No terminal input for children: a child with the terminal as stdin (the app, Electron, a shell)
+  // can make itself the terminal's foreground process group, and the release's own output after it
+  // then stops this process with SIGTTOU ("zsh: suspended (tty output)").
+  const r = spawnSync(cmd, a, { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
   if (r.status !== 0) throw new Error(`${cmd} ${a.join(" ")} failed`);
 };
 
