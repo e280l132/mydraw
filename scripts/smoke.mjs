@@ -219,6 +219,9 @@ async function launch() {
   fs.appendFileSync(PID_FILE, `${pid}\n`);
   spawn(process.execPath, ["-e", WATCHDOG, String(process.pid), String(pid)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   const page = await app.firstWindow();
+  // The test window stays hidden (MYDRAW_TEST); Windows paints no frames for a hidden window, so
+  // screenshots would wait forever: show it there without taking focus.
+  if (process.platform === "win32") await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.showInactive()));
   page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && appLog.push(`[renderer ${m.type()}] ${m.text()}`));
   page.on("pageerror", (e) => appLog.push(`[renderer exception] ${e.message}`));
   await page.setViewportSize({ width: 1400, height: 860 });
