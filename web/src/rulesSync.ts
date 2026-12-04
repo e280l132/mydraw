@@ -3,11 +3,12 @@
 // (kept in customData.mydrawBaseStyle, `ruleUpdate`), and every node (shapes and icon nodes) the
 // rules' badges in customData.mydrawRuleBadges, which the badge stage draws (web/src/badgeRender.ts).
 // Changes merge into the step that caused them (EVENTUALLY); customData is not in Excalidraw's undo.
-import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
+import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { BASE_KEY, evaluate, RULE_STYLE_FIELDS, RULED_KEY, ruleUpdate, type Rule } from "../../shared/rules";
 import { getRules } from "./drawingMeta";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type El = ExcalidrawElement;
 type Loose = Record<string, unknown>;
@@ -63,7 +64,7 @@ export function syncRules(api: ExcalidrawImperativeAPI, elements: readonly El[],
   if (!changes.length) return false;
   queueMicrotask(() => {
     const byId = new Map(changes.map((c) => [c.id, c]));
-    api.updateScene({ elements: api.getSceneElementsIncludingDeleted().map((e) => byId.get(e.id) ?? e), captureUpdate: CaptureUpdateAction.EVENTUALLY });
+    api.updateScene({ elements: api.getSceneElementsIncludingDeleted().map((e) => byId.get(e.id) ?? e), captureUpdate: AFTER_COMMIT });
   });
   return true;
 }

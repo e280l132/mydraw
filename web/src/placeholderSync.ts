@@ -4,12 +4,13 @@
 // The owner: a bound label's container (icon node captions too), else the main element of the text's
 // group, else the text itself. Changes merge into the step that caused them (EVENTUALLY).
 // While a templated text is being edited, the editor shows the template (`showTemplateWhileEditing`).
-import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
+import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { placeholderAction, RENDERED_KEY, TEMPLATE_KEY, valueOf } from "../../shared/placeholders";
 import { commitElements } from "./uiActions";
 import { relabel, remeasureText, type El, type ElMap } from "./agent/sceneOps";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type TextEl = El & { text: string; originalText?: string; containerId?: string | null };
 type Loose = Record<string, unknown>;
@@ -89,7 +90,7 @@ export function syncPlaceholders(api: ExcalidrawImperativeAPI, elements: readonl
     const byId = new Map(changes.map((c) => [c.id, c]));
     api.updateScene({
       elements: (api.getSceneElementsIncludingDeleted() as El[]).map((e) => byId.get(e.id) ?? e) as ExcalidrawElement[],
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      captureUpdate: AFTER_COMMIT,
     });
   });
   return true;

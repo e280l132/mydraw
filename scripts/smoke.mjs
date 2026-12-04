@@ -384,6 +384,20 @@ await waitFor(() => {
   const d = JSON.parse(fs.readFileSync(file, "utf8"));
   return d.elements.some((e) => e.type === "image") && Object.keys(d.files ?? {}).length >= 1;
 }, "autosaved file contains image + embedded file");
+// A tile's menu works from the keyboard: first item focused, ↓ moves, Esc closes and gives the tile focus back.
+{
+  const tile = page.locator(".md-panel .md-tile", { hasText: "TestRouter" }).first();
+  await tile.focus();
+  await page.keyboard.press("Shift+F10");
+  await page.waitForSelector('.md-panel .md-context[role="menu"]');
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+  await waitFor(async () => (await focused()) === "Insert", "tile menu focuses its first item");
+  await page.keyboard.press("ArrowDown");
+  await waitFor(async () => /favorites/.test((await focused()) ?? ""), "↓ moves to the next item");
+  await page.keyboard.press("Escape");
+  await waitFor(async () => (await page.locator(".md-panel .md-context").count()) === 0, "Esc closes the tile menu");
+  await waitFor(() => page.evaluate(() => !!document.activeElement?.closest(".md-tile")), "focus goes back to the tile");
+}
 await page.fill(".md-panel-search input", "");
 
 step("recolor icons from the Colors tab (Icon target): swatch, any-color picker (live), Original, undo");
@@ -2904,6 +2918,13 @@ step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holdi
   await page.mouse.move(cTo.x, cTo.y, { steps: 10 });
   await page.mouse.up();
   await waitFor(async () => (await of("zt_c")).zone === z.id, "a shape dragged into a zone joins it");
+  // The join (a sync after the drag) must not take the shape out of undo for later agent changes
+  // (web/src/afterCommit.ts): an update_elements on it is undone.
+  const cIn = await of("zt_c");
+  await call("update_elements", { updates: [{ id: "zt_c", dx: 15 }] });
+  await waitFor(async () => (await of("zt_c")).x === cIn.x + 15, "agent moves the shape that just joined");
+  await call("undo");
+  await waitFor(async () => (await of("zt_c")).x === cIn.x, "undo moves it back (the join sync kept the undo snapshot in step)");
   const c2 = await of("zt_c");
   const outFrom = await view(c2.x + 20, c2.y + 15);
   await page.mouse.move(outFrom.x, outFrom.y);
@@ -3061,10 +3082,15 @@ await waitFor(async () => (await page.$$eval(".md-help-topic-link", (els) => els
 await page.click('.md-help-topic-link[data-topic="swimlanes"]');
 await page.waitForSelector('.md-help-section[data-help="swimlanes"] .md-help-try-btn');
 await page.click('.md-help-topic-link[data-topic="swimlanes"]');
-await page.waitForSelector('.md-help-section[data-help="swimlanes"] .md-help-try-btn[data-cmd="insert.swimlanesRows"]');
+const laneCount = await t((x) => x.elementCount());
+await page.click('.md-help-section[data-help="swimlanes"] .md-help-try-btn[data-cmd="insert.swimlanesRows"]');
+await waitFor(async () => (await page.locator(".md-help").count()) === 0, "Try it closes the Help Center");
+await waitFor(async () => (await t((x) => x.elementCount())) > laneCount, "Try it inserts swimlanes");
+await page.keyboard.press(`${MOD}+z`);
+await waitFor(async () => (await t((x) => x.elementCount())) === laneCount, "undo removes the swimlanes in one step");
+await t((x) => x.command({ type: "help", topic: "pages" }));
+await page.waitForSelector('.md-help-section[data-help="pages"]');
 // Try it runs the command (here: open the Pages panel, which leaves the drawing as it is).
-await page.fill(".md-help-search", "pages");
-await page.click('.md-help-topic-link[data-topic="pages"]');
 await page.click('.md-help-section[data-help="pages"] .md-help-try-btn[data-cmd="view.pages"]');
 await waitFor(async () => (await page.locator(".md-help").count()) === 0, "Try it closes the Help Center");
 await page.waitForSelector(".md-pages");

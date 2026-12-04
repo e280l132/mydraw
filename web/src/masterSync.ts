@@ -42,6 +42,7 @@ import { componentFromElements, elementBounds, findComponent, instanceRef, insta
 import { addComponentFilesFor, filesOf, fitTexts, getEdit, instanceElements, setMasterRebuild, startEdit } from "./componentOps";
 import { getComponents, setComponents } from "./drawingMeta";
 import { withGroupsAndLabels, type El } from "./agent/sceneOps";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 type Capture = (typeof CaptureUpdateAction)[keyof typeof CaptureUpdateAction];
@@ -150,7 +151,7 @@ export function syncMaster(api: ExcalidrawImperativeAPI, elements: readonly Exca
     pending.delete(api);
     const s = api.getAppState();
     if (s.cursorButton === "down" || s.editingTextElement || s.newElement) return;
-    applyMaster(api, CaptureUpdateAction.EVENTUALLY);
+    applyMaster(api, AFTER_COMMIT);
   }, 0);
 }
 

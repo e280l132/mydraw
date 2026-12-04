@@ -6,6 +6,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { canGradient, gradientOf, gradientPatch, sameGradient, storedGradient, type Gradient } from "../../shared/gradient";
 import type { El } from "./agent/sceneOps";
 import { commitElements } from "./uiActions";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Data = Record<string, unknown> | undefined;
 
@@ -68,5 +69,5 @@ export function clearGradientAfterNative(api: ExcalidrawImperativeAPI): void {
   const els = gradientTargets(api).filter((e) => storedGradient(e as never));
   if (!els.length) return;
   const byId = new Map(els.map((e) => [e.id, newElementWith(e as unknown as ExcalidrawElement, gradientPatch(e.customData as Data, null) as never)]));
-  api.updateScene({ elements: api.getSceneElementsIncludingDeleted().map((e) => byId.get(e.id) ?? e), captureUpdate: CaptureUpdateAction.EVENTUALLY });
+  api.updateScene({ elements: api.getSceneElementsIncludingDeleted().map((e) => byId.get(e.id) ?? e), captureUpdate: AFTER_COMMIT });
 }

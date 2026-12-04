@@ -2,7 +2,7 @@
 // resize / orientation), and the sync that keeps a pool tiled after changes by hand (App onChange).
 // Rules in shared/swimlanes.ts; a pool and its lanes are zones (web/src/zoneOps.ts), so membership,
 // moving, folding (item 23) and the zone commands work on them unchanged.
-import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
+import { newElementWith } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
   defaultSizes,
@@ -28,6 +28,7 @@ import { unitsOf, type MemberEl } from "../../shared/zoneMembership";
 import { foldHidden, type FoldEl } from "../../shared/zoneFold";
 import { makeZone, ZONE_FONT_SIZE } from "./agent/diagram";
 import { isZone, measureText, randomId, reroute, withGroupsAndLabels, type El, type ElMap } from "./agent/sceneOps";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 type Commit = (api: ExcalidrawImperativeAPI, changed: readonly El[], added?: readonly El[], beforeId?: string) => void;
@@ -440,7 +441,7 @@ export function syncSwimlanes(api: ExcalidrawImperativeAPI, elements: readonly E
     const changes = planPools(scene, lastBoxes.get(api));
     if (changes.size) {
       const all = api.getSceneElementsIncludingDeleted().map((e) => changes.get(e.id) ?? e);
-      api.updateScene({ elements: all, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+      api.updateScene({ elements: all, captureUpdate: AFTER_COMMIT });
     }
     lastBoxes.set(api, snapshotOf(api.getSceneElements()));
   }, 0);

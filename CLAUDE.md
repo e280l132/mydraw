@@ -53,6 +53,7 @@ When you add or change a feature, update its notes file (or add a new one and a 
 - Excalidraw handles keyboard shortcuts only while its canvas has focus (tests click the canvas first; after closing the palette we focus `[data-md-tab=<id>] .excalidraw`). The first `.excalidraw` in the DOM may belong to a hidden tab: tests use `.md-drawing:not([style*="display: none"]) .excalidraw`.
 - Excalidraw's undo does not track `customData`. Excalidraw 0.18 records selection changes in undo history.
 - `CaptureUpdateAction.EVENTUALLY` merges into the *previous* committed change. Live previews use `NEVER`, then restore and commit once with `IMMEDIATELY` (one undo step).
+- Syncs that run after a commit (onChange / timer: zone membership, swimlanes, rules, layers, master, stamps) use `AFTER_COMMIT` (`web/src/afterCommit.ts`, = `NEVER`), not `EVENTUALLY`: an `EVENTUALLY` change leaves elements ahead of Excalidraw's undo snapshot and later `IMMEDIATELY` commits silently drop them from undo. `EVENTUALLY` only for changes made during a gesture (zone follow).
 - When swapping an image's `fileId`, call `updateScene` first and `addFiles` after; Excalidraw only starts loading images for files added while an element references them.
 - `newElementWith` ignores `customData: undefined`: helpers that remove a key always return an object.
 - SVG files must have numeric width/height (`ensureSvgSize`). Detect SVGs by data URL, not mimeType (icons use `image/svg+xml;mydraw=truecolor`).

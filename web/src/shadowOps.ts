@@ -1,6 +1,6 @@
 // Shadow panel logic (web/src/ShadowSection.tsx): which elements a shadow change reaches, the
 // one-undo-step change, slider previews, the default shadow for new shapes. Drawn by shadowRender.ts.
-import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
+import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { canShadow, normalizeShadow, sameShadow, shadowOf, withShadow, type Shadow } from "../../shared/shadow";
@@ -10,6 +10,7 @@ import { DASH_KEY, DASH_STYLES } from "../../shared/dash";
 import { dashable, newShapeDash } from "./dashOps";
 import { JUMP_KEY } from "../../shared/lineJumps";
 import { newArrowJump } from "./jumpOps";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 /** Maps an element's current shadow to its next one (null = remove). */
@@ -185,7 +186,7 @@ export function stampNewShadows(api: ExcalidrawImperativeAPI, t: NewShadowTracke
         const c = m.get(e.id);
         return c && e.version <= c.version - 1 ? c : e;
       }),
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      captureUpdate: AFTER_COMMIT,
     }),
   );
 }

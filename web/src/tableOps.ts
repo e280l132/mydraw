@@ -49,6 +49,7 @@ import {
 import type { El } from "./agent/sceneOps";
 import type { DiagramTable } from "../../shared/diagram";
 import { randomId } from "./library/stencilContent";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 export type TEl = El & TableEl;
@@ -315,7 +316,7 @@ export function commitTable(api: ExcalidrawImperativeAPI, r: BuildResult, captur
   api.updateScene({
     elements: [...els, ...r.added],
     ...(appState ? { appState: appState as AppState } : {}),
-    captureUpdate: capture === "now" ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.EVENTUALLY,
+    captureUpdate: capture === "now" ? CaptureUpdateAction.IMMEDIATELY : AFTER_COMMIT,
   });
 }
 

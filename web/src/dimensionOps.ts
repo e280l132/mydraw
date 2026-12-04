@@ -3,13 +3,14 @@
 // next arrow drawn becomes one. Labels follow the length and the scale: App's onChange runs
 // `syncDimensions`, which relabels (EVENTUALLY, so it joins the drag or the edit that changed them)
 // once the pointer is up. "Measure selected lines" sums lengths (cable runs).
-import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
+import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { DIMENSION_KEY, elementLength, formatLength, type DrawingScale } from "../../shared/scale";
 import { applyUpdates, boundTextOf, type El, type ElMap } from "./agent/sceneOps";
 import { getScale } from "./drawingMeta";
 import { selectedIds } from "./uiActions";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 
@@ -74,7 +75,7 @@ export function syncDimensions(api: ExcalidrawImperativeAPI, elements: readonly 
     const changed = new Map([...stamped, ...r.changed].map((e) => [e.id, e]));
     api.updateScene({
       elements: [...(api.getSceneElementsIncludingDeleted() as El[]).map((e) => changed.get(e.id) ?? e), ...r.added] as ExcalidrawElement[],
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      captureUpdate: AFTER_COMMIT,
     });
   });
 }

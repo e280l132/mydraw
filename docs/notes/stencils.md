@@ -22,3 +22,4 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 - When swapping an image's `fileId`, call `updateScene` first and `addFiles` after; Excalidraw only starts loading images for files added while an element references them (otherwise a grey placeholder shows until some later update).
 - Excalidraw handles keyboard shortcuts only when its canvas has focus (tests click the canvas first).
 - Console "font-src" CSP errors for `esm.sh` are expected: Excalidraw lists a CDN fallback after our local fonts; CSP blocks it so the app stays offline.
+- **Tile menus from the keyboard** (stencil + component tiles, `web/src/library/StencilPanel.tsx`): Menu key or ⇧F10 on a focused tile opens its menu under the tile (`menuPoint`, `isMenuKey`); `useMenuKeys` (`web/src/menuKeys.ts`) focuses the first item, ↑ ↓ Home End move, Esc / Tab close and give focus back to the tile. Smoke: "tile menu focuses its first item".

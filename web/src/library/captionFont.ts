@@ -8,6 +8,7 @@ import { captionFontName, DEFAULT_HAND_FONT, storedIconSketch, type CaptionFontM
 import { customFonts, fontIdByName, fontNameById } from "../fontRegistry";
 import { styleElements } from "../agent/styles";
 import { boundTextOf, iconNodeOf, type El } from "../agent/sceneOps";
+import { AFTER_COMMIT } from "../afterCommit";
 
 export interface CaptionPrefs {
   captionFont?: CaptionFontMode;
@@ -95,7 +96,7 @@ export function restyleCaptions(
   api: ExcalidrawImperativeAPI,
   imageIds: Iterable<string>,
   prefs: CaptionPrefs,
-  capture: (typeof CaptureUpdateAction)[keyof typeof CaptureUpdateAction] = CaptureUpdateAction.EVENTUALLY,
+  capture: (typeof CaptureUpdateAction)[keyof typeof CaptureUpdateAction] = AFTER_COMMIT,
 ): number {
   const scene = api.getSceneElements() as readonly El[];
   const st = api.getAppState();

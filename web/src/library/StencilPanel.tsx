@@ -29,6 +29,7 @@ import {
 import { loadStencil } from "./stencilContent";
 import { componentSummary, type CompEl, type ComponentDef } from "../../../shared/components";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { useMenuKeys } from "../menuKeys";
 
 export const STENCIL_DRAG_TYPE = "application/x-mydraw-stencil";
 /** A component of the active drawing dragged from the "This drawing" tab (item 19). */
@@ -207,7 +208,14 @@ function ComponentTile({ def, instances, onInsert, onContext }: { def: Component
       onClick={onInsert}
       onContextMenu={(e) => {
         e.preventDefault();
-        onContext(e.clientX, e.clientY);
+        const at = menuPoint(e);
+        onContext(at.x, at.y);
+      }}
+      onKeyDown={(e) => {
+        if (!isMenuKey(e)) return;
+        e.preventDefault();
+        const at = menuPoint(e);
+        onContext(at.x, at.y);
       }}
     >
       <div className="md-tile-preview">{src ? <img src={src} alt="" draggable={false} /> : null}</div>
@@ -218,6 +226,16 @@ function ComponentTile({ def, instances, onInsert, onContext }: { def: Component
     </button>
   );
 }
+
+/** Where a tile's menu opens: at the pointer, or under the tile when opened from the keyboard (⇧F10). */
+function menuPoint(e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>): { x: number; y: number } {
+  if ("clientX" in e && (e.clientX || e.clientY)) return { x: e.clientX, y: e.clientY };
+  const r = e.currentTarget.getBoundingClientRect();
+  return { x: r.left + 8, y: r.bottom - 4 };
+}
+
+/** The keyboard's context-menu keys: the Menu key, or Shift+F10. */
+const isMenuKey = (e: React.KeyboardEvent) => e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
 
 // ---------- insert options ----------
 
@@ -431,7 +449,14 @@ const Tile = memo(function Tile({ item, favorite, onInsert, onContext, showColle
       onClick={() => onInsert(item)}
       onContextMenu={(e) => {
         e.preventDefault();
-        onContext(item, e.clientX, e.clientY);
+        const at = menuPoint(e);
+        onContext(item, at.x, at.y);
+      }}
+      onKeyDown={(e) => {
+        if (!isMenuKey(e)) return;
+        e.preventDefault();
+        const at = menuPoint(e);
+        onContext(item, at.x, at.y);
       }}
     >
       <Preview item={item} />
@@ -510,6 +535,10 @@ export function StencilPanel(props: Props) {
   const [openSections, toggleSection] = useStoredSet("mydraw.stencilSections", [MY_STENCILS]);
   const [menu, setMenu] = useState<{ item: LibraryItem; x: number; y: number } | null>(null);
   const [compMenu, setCompMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const compMenuBox = useRef<HTMLDivElement>(null);
+  const menuKeys = useMenuKeys(!!menu, menuBox, () => setMenu(null));
+  const compMenuKeys = useMenuKeys(!!compMenu, compMenuBox, () => setCompMenu(null));
   const [compRename, setCompRename] = useState<{ id: string; name: string } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [dropActive, setDropActive] = useState(false);
@@ -752,9 +781,13 @@ export function StencilPanel(props: Props) {
 
       {menu && (
         <div
+          ref={menuBox}
           className="md-popup md-context"
+          role="menu"
+          aria-label={menu.item.name}
           style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 220) }}
           onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={menuKeys}
         >
           <div className="md-context-title">{menu.item.name}</div>
           <button onClick={() => (setMenu(null), onInsert(menu.item))}>Insert</button>
@@ -787,9 +820,13 @@ export function StencilPanel(props: Props) {
         if (!def) return null;
         return (
           <div
+            ref={compMenuBox}
             className="md-popup md-context md-comp-menu"
+            role="menu"
+            aria-label={def.name}
             style={{ left: Math.min(compMenu.x, window.innerWidth - 220), top: Math.min(compMenu.y, window.innerHeight - 220) }}
             onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={compMenuKeys}
           >
             <div className="md-context-title">{def.name}</div>
             <button onClick={() => (setCompMenu(null), props.onInsertComponent(def.id))}>Insert linked copy</button>

@@ -12,6 +12,7 @@ import { DASH_KEY, isDashId } from "../../shared/dash";
 import { makeZone, zoneTitleSize } from "./agent/diagram";
 import { setLocked } from "./zoneEdit";
 import { bindTarget, boundsOf, isZone, measureText, randomId, withGroupsAndLabels, zoneOf, type El, type ElMap } from "./agent/sceneOps";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 type Commit = (api: ExcalidrawImperativeAPI, changed: readonly El[], added?: readonly El[], beforeId?: string) => void;
@@ -296,7 +297,7 @@ export function syncZoneMembership(api: ExcalidrawImperativeAPI, elements: reado
       else delete data.mydrawZoneId;
       return newElementWith(e, { customData: data } as never);
     });
-    api.updateScene({ elements: all, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+    api.updateScene({ elements: all, captureUpdate: AFTER_COMMIT });
   }, 0);
 }
 

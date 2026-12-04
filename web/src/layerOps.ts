@@ -27,6 +27,7 @@ import {
 import { changed, registerStage, unregisterStage, type RenderStage } from "./elementPipeline";
 import { getLayers, setLayers } from "./drawingMeta";
 import { withGroupsAndLabels, type El } from "./agent/sceneOps";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 
@@ -122,7 +123,7 @@ export function syncLayers(api: ExcalidrawImperativeAPI, elements: readonly Exca
         setTimeout(() => {
           const byId = new Map(fresh.map((e) => [e.id, e]));
           const els = api.getSceneElementsIncludingDeleted().map((e) => (byId.has(e.id) && e.customData?.[LAYER_KEY] === undefined ? newElementWith(e, { customData: withLayer(e.customData as Loose, active) } as never) : e));
-          api.updateScene({ elements: els, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+          api.updateScene({ elements: els, captureUpdate: AFTER_COMMIT });
         }, 0);
       }
     }

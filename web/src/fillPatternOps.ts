@@ -9,6 +9,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { patternOf, patternPins, storedPattern, takesPattern, withPattern, type FillPattern } from "../../shared/fillPattern";
 import type { El } from "./agent/sceneOps";
 import { commitElements } from "./uiActions";
+import { AFTER_COMMIT } from "./afterCommit";
 
 type Loose = Record<string, unknown>;
 
@@ -35,7 +36,7 @@ export function pinPatterns(api: ExcalidrawImperativeAPI, t: PatternTracker, ele
         const c = changed.get(e.id);
         return c && e.version <= c.version - 1 && !storedPattern(e as never) ? c : e;
       }),
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      captureUpdate: AFTER_COMMIT,
     }),
   );
 }

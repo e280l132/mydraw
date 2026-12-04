@@ -8,6 +8,7 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import { dashOf, dashPatch, DASH_STYLES, isDashId, type DashId } from "../../shared/dash";
 import type { El } from "./agent/sceneOps";
 import { commitElements } from "./uiActions";
+import { AFTER_COMMIT } from "./afterCommit";
 
 const NEW_KEY = "mydraw.newDash";
 const DASHABLE = new Set(["rectangle", "diamond", "ellipse", "arrow", "line"]);
@@ -84,6 +85,6 @@ export function clearDashAfterNative(api: ExcalidrawImperativeAPI, style: "solid
   );
   api.updateScene({
     elements: api.getSceneElementsIncludingDeleted().map((e) => byId.get(e.id) ?? e),
-    captureUpdate: CaptureUpdateAction.EVENTUALLY,
+    captureUpdate: AFTER_COMMIT,
   });
 }
