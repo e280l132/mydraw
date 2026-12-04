@@ -2246,8 +2246,11 @@ assert.equal((await getSettings()).updates.skipped, "99.0.0", "skipped version r
 step("Set up mydraw window: opens from the menu command; a dev build explains it can't install");
 await t((x) => x.command({ type: "setup" }));
 await page.waitForSelector(".md-setup .md-setup-dev", { timeout: 5000 });
-for (const stepName of ["location", "command", "claude"]) assert.ok(await page.$(`.md-setup-row[data-step="${stepName}"]`), `setup row ${stepName}`);
-assert.equal(await page.getAttribute('.md-setup-row[data-step="location"]', "data-state"), "dev");
+// Windows has no Applications step (the installer places the app).
+const setupSteps = process.platform === "win32" ? ["command", "claude"] : ["location", "command", "claude"];
+for (const stepName of setupSteps) assert.ok(await page.$(`.md-setup-row[data-step="${stepName}"]`), `setup row ${stepName}`);
+if (process.platform === "win32") assert.equal(await page.$('.md-setup-row[data-step="location"]'), null, "no Applications step on Windows");
+else assert.equal(await page.getAttribute('.md-setup-row[data-step="location"]', "data-state"), "dev");
 assert.equal(await page.$(".md-setup-btn[data-action]"), null, "no install buttons in a dev build");
 await page.click(".md-setup-done");
 await waitFor(async () => !(await page.$(".md-setup")), "setup window closes");
