@@ -154,6 +154,10 @@ mcp.kill();
 `,
   { mode: 0o755 },
 );
+// Windows can't run a script by its #! line: an npm-style .cmd shim stands in for claude.cmd (the
+// app resolves it to `node fake-claude.mjs`, as it does for an npm-installed Claude Code).
+const fakeClaudeCmd = process.platform === "win32" ? path.join(work, "fake-claude.cmd") : fakeClaude;
+if (process.platform === "win32") fs.writeFileSync(fakeClaudeCmd, '@ECHO off\r\n"%_prog%" "%dp0%\\fake-claude.mjs" %*\r\n');
 
 // Test copies of the app never outlive the test. A watchdog shell per launch kills the app as soon as
 // this process is gone, even when it was killed outright (SIGKILL skips every exit handler), and a run
@@ -161,7 +165,11 @@ mcp.kill();
 const PID_FILE = path.join(os.tmpdir(), "mydraw-smoke.pids");
 const isTestApp = (pid) => {
   try {
-    return execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }).includes(electronBinary());
+    const cmdline =
+      process.platform === "win32"
+        ? execFileSync("powershell.exe", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CommandLine`], { encoding: "utf8", windowsHide: true })
+        : execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
+    return cmdline.toLowerCase().includes(electronBinary().toLowerCase());
   } catch {
     return false;
   }
@@ -187,17 +195,24 @@ process.on("exit", () => {
   }
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => process.exit(130));
+// The watchdog (a plain Node process, so it works on Windows too): kills the app once this test is gone.
+const WATCHDOG = `const [test, app] = process.argv.slice(1).map(Number);
+const alive = (p) => { try { process.kill(p, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+setInterval(() => {
+  if (!alive(app)) process.exit(0);
+  if (!alive(test)) { try { process.kill(app, "SIGKILL"); } catch {} process.exit(0); }
+}, 1000);`;
 
 async function launch() {
   const app = await electron.launch({
     executablePath: electronBinary(),
     args: [root],
-    env: { ...process.env, MYDRAW_TEST: "1", MYDRAW_USER_DATA: userData, MYDRAW_LIBRARY: libraryDir, MYDRAW_FONT_API: fontOrigin, MYDRAW_FONT_CDN: fontOrigin, MYDRAW_UPDATE_API: fontOrigin, MYDRAW_DRAWIO_ORIGIN: fontOrigin, MYDRAW_CLAUDE: fakeClaude },
+    env: { ...process.env, MYDRAW_TEST: "1", MYDRAW_USER_DATA: userData, MYDRAW_LIBRARY: libraryDir, MYDRAW_FONT_API: fontOrigin, MYDRAW_FONT_CDN: fontOrigin, MYDRAW_UPDATE_API: fontOrigin, MYDRAW_DRAWIO_ORIGIN: fontOrigin, MYDRAW_CLAUDE: fakeClaudeCmd },
   });
   const pid = app.process().pid;
   launched.add(pid);
   fs.appendFileSync(PID_FILE, `${pid}\n`);
-  spawn("/bin/sh", ["-c", `while kill -0 ${process.pid} 2>/dev/null && kill -0 ${pid} 2>/dev/null; do sleep 1; done; kill -9 ${pid} 2>/dev/null`], { detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, ["-e", WATCHDOG, String(process.pid), String(pid)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1400, height: 860 });
   await page.waitForSelector(".excalidraw .excalidraw__canvas", { timeout: 20000 });
@@ -490,7 +505,7 @@ await page.screenshot({ path: path.join(shots, "icons-recolored.png") });
 
 // The whole drag is one undo step: undo goes straight back to blue.
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await t((x) => x.imageColors())).every((c) => c === "#1971c2"), "one undo step for the whole drag");
 
 await page.click(`${SECTION} >> text=Original`);
@@ -538,7 +553,7 @@ step("icon style: hand-drawn / original per icon (style panel), recolor keeps th
   await waitFor(async () => (await t((x) => x.imageSketches())).every((v) => v.startsWith("rough/solid/") && !v.startsWith("rough/solid/1|")), "redrawn with new seeds");
   await page.keyboard.press("Escape");
   await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-  await page.keyboard.press("Meta+Z");
+  await page.keyboard.press("ControlOrMeta+Z");
   await waitFor(async () => (await t((x) => x.imageSketches())).every((v) => v.startsWith("rough/solid/1|")), "redraw undone in one step");
   // The window: every look as a tile (previews of the selected icon), adjustments, one undo step per slider drag.
   await page.click(`${ICONSTYLE} .md-iconstyle-open`);
@@ -560,7 +575,7 @@ step("icon style: hand-drawn / original per icon (style panel), recolor keeps th
   await page.screenshot({ path: path.join(shots, "icon-style-window.png") });
   await page.keyboard.press("Escape");
   await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-  await page.keyboard.press("Meta+Z");
+  await page.keyboard.press("ControlOrMeta+Z");
   await waitFor(async () => (await t((x) => x.imageWeights())).every((w) => w === 1.7), "the whole drag is one undo step");
   // Names row: plain names under hand-drawn icons, then back to matching.
   await page.click(`${ICONSTYLE} .md-iconstyle-open`);
@@ -587,7 +602,7 @@ step("icon style: hand-drawn / original per icon (style panel), recolor keeps th
   assert.ok((await t((x) => x.imageSketches())).at(-1).startsWith("rough/solid/1|"), "inserted icon is hand-drawn");
   assert.equal((await t((x) => x.captionFonts())).at(-1), "Excalifont", "its name is handwritten");
   await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-  await page.keyboard.press("Meta+Z");
+  await page.keyboard.press("ControlOrMeta+Z");
   await waitFor(async () => (await t((x) => x.imageSketches())).length === n0, "insert undone");
   // Looks with previews, the preview note follows the pick.
   await page.click(".md-ins-btn");
@@ -672,7 +687,7 @@ await waitFor(async () => (await t((x) => x.viewBackground())) === "#0b3a75", "t
 await page.screenshot({ path: path.join(shots, "style-panel.png") });
 await page.keyboard.press("Escape");
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await t((x) => x.viewBackground())) === "#ffffff", "theme is one undo step");
 
 step("panel sections: drag one by its title, order saved; fine-tune sliders for stroke width, sloppiness, radius");
@@ -758,7 +773,7 @@ await page.keyboard.press("End");
 await waitFor(async () => (await rectProps()).roughness === 10, "sloppiness 10 from the slider");
 await page.keyboard.press("Escape");
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await rectProps()).roughness === roughBefore, "slider change is one undo step");
 
 await ftOpen("radius");
@@ -791,7 +806,7 @@ await page.screenshot({ path: path.join(shots, "more-fills.png") });
 await page.keyboard.press("Escape");
 await waitFor(async () => (await page.locator(".md-more-pop").count()) === 0, "Esc closes the fills popover");
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await rectProps()).fillStyle === fillBefore, "fill pick is one undo step");
 
 // Sub-windows float: drag the title bar, it stays open on canvas clicks, reopens where it was put, docks back.
@@ -909,7 +924,7 @@ await t((x) => x.api().setActiveTool({ type: "selection" }));
 step("save selection as stencil; it appears in the library");
 // Excalidraw handles keys only when its canvas has focus: click an empty spot first.
 await page.click(".md-drawing:not([style*='none']) canvas.interactive", { position: { x: 900, y: 700 } });
-await page.keyboard.press("Meta+A");
+await page.keyboard.press("ControlOrMeta+A");
 await waitFor(async () => (await t((x) => x.selectedCount())) > 1, "shapes selected");
 const savedRel = await t((x) => x.saveSelectionAsStencil("Core pair", "My Stencils"));
 assert.ok(fs.existsSync(path.join(libraryDir, savedRel)), "stencil file written");
@@ -1097,7 +1112,7 @@ await waitFor(async () => !(await colExists()), "button unpins again");
 step("MCP: control file is private; requests without the key are refused");
 const controlFile = path.join(userData, "control.json");
 const control = await waitFor(() => fs.existsSync(controlFile) && JSON.parse(fs.readFileSync(controlFile, "utf8")), "control.json");
-assert.equal(fs.statSync(controlFile).mode & 0o777, 0o600, "control.json is chmod 600");
+if (process.platform !== "win32") assert.equal(fs.statSync(controlFile).mode & 0o777, 0o600, "control.json is chmod 600"); // Windows has no POSIX modes
 const noKey = await fetch(`http://127.0.0.1:${control.port}/rpc`, { method: "POST", body: '{"method":"list_drawings"}' });
 assert.equal(noKey.status, 401);
 
@@ -1365,7 +1380,7 @@ await call("add_elements", {
 });
 await call("select", { ids: ["br1"] });
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-await page.keyboard.press("Alt+Meta+C");
+await page.keyboard.press("Alt+ControlOrMeta+C");
 await page.waitForSelector(".md-brush-hud");
 assert.equal(await page.getAttribute('.md-brush-chip[data-brush-part="fill"]', "aria-pressed"), "true", "fill is copied by default");
 const br1Grad = (await call("get_scene")).elements.find((e) => e.id === "br1").gradient;
@@ -1387,7 +1402,7 @@ let brScene = (await call("get_scene")).elements;
 assert.equal(brScene.find((e) => e.id === "br2").shadow, undefined, "fill only: no shadow copied");
 assert.notEqual(brScene.find((e) => e.id === "br2").strokeColor, "#c2255c", "fill only: no stroke copied");
 assert.ok(await page.$(".md-brush-hud"), "the brush stays loaded after painting");
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await brGrad("br2")) === undefined, "one undo takes the paint off");
 // Marquee over br3 + br4: both painted, one undo step.
 const mqA = await toPage(2580, 2380);
@@ -1398,7 +1413,7 @@ await page.mouse.move((mqA.x + mqB.x) / 2, (mqA.y + mqB.y) / 2, { steps: 4 });
 await page.mouse.move(mqB.x, mqB.y, { steps: 4 });
 await page.mouse.up();
 await waitFor(async () => (await brGrad("br3")) && (await brGrad("br4")), "drag paints every shape inside");
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => !(await brGrad("br3")) && !(await brGrad("br4")), "the drag was one undo step");
 await page.keyboard.press("Escape");
 await waitFor(async () => !(await page.$(".md-brush-hud")), "Esc puts the brush down");
@@ -1418,10 +1433,10 @@ await waitFor(async () => !(await page.$(".md-brush-hud")), "Done puts the brush
 // ⇧⌥⌘V: Paste look puts the loaded look on the selection (one undo step); ⌥⌘V stays Version history.
 await call("select", { ids: ["br4"] });
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-await page.keyboard.press("Shift+Alt+Meta+V");
+await page.keyboard.press("Shift+Alt+ControlOrMeta+V");
 await waitFor(async () => JSON.stringify(await brGrad("br4")) === JSON.stringify(br1Grad), "⇧⌥⌘V pastes the look");
 assert.equal(!!(await page.$(".md-hist")), false, "⇧⌥⌘V does not open version history");
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await brGrad("br4")) === undefined, "one undo takes the pasted look off");
 // Agent: copy_look.
 const cl = await call("copy_look", { from: "br1", to: ["br3", "br4"], parts: ["stroke"] });
@@ -1440,7 +1455,7 @@ await call("add_elements", {
 });
 await call("select", { ids: ["brArr"] });
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
-await page.keyboard.press("Alt+Meta+C");
+await page.keyboard.press("Alt+ControlOrMeta+C");
 await page.waitForSelector(".md-brush-hud");
 await page.click('.md-brush-chip[data-brush-part="stroke"]');
 const brLnAt = await toPage(2700, 2401);
@@ -2076,7 +2091,8 @@ assert.equal(zipSlides(pptxFrames), 2, "one slide per frame");
 const drawioFile = path.join(outDir, "diagram.drawio");
 const dr = await call("export", { path: drawioFile });
 const drawioXml = fs.readFileSync(drawioFile, "utf8");
-execFileSync("xmllint", ["--noout", drawioFile]); // well-formed XML (throws otherwise)
+// Well-formed XML (throws otherwise); xmllint ships with macOS, not with Windows.
+if (process.platform !== "win32") execFileSync("xmllint", ["--noout", drawioFile]);
 assert.ok(drawioXml.includes("<mxfile") && drawioXml.includes("<mxGraphModel"), "draw.io mxfile");
 assert.ok(/<object label="Web \| 1"[^>]* ip="10\.0\.0\.5"/.test(drawioXml), "node properties as <object> attributes");
 assert.ok(drawioXml.includes("container=1") && drawioXml.includes("edge=\"1\""), "zones as containers, edges");
@@ -3454,7 +3470,7 @@ await waitFor(async () => (await qcHandles()).length === 0, "old handles gone");
 await call("select", { ids: ["qin"] });
 await waitFor(async () => (await qcHandles()).length === 4, "handles for linking");
 const lkCount = await t((x) => x.elementCount());
-await page.click('.md-qc-handle[data-side="bottom"]', { modifiers: ["Meta"] });
+await page.click('.md-qc-handle[data-side="bottom"]', { modifiers: ["ControlOrMeta"] });
 await page.waitForSelector(".md-qc-linkmode");
 assert.equal((await qcHandles()).length, 0, "handles hide while picking the target");
 const lkCenter = await t((x) => x.toScreen(370, 735));
@@ -3472,12 +3488,12 @@ await waitFor(async () => (await t((x) => x.elementCount())) === lkCount, "one u
 // Esc cancels; a click on empty canvas adds a bend point (Backspace takes it back); right-click cancels.
 await call("select", { ids: ["qin"] });
 await waitFor(async () => (await qcHandles()).length === 4, "handles again");
-await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["Meta"] });
+await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["ControlOrMeta"] });
 await page.waitForSelector(".md-qc-linkmode");
 await page.keyboard.press("Escape");
 await waitFor(async () => !(await page.$(".md-qc-linkmode")), "Esc cancels linking");
 await waitFor(async () => (await qcHandles()).length === 4, "handles back after cancelling");
-await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["Meta"] });
+await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["ControlOrMeta"] });
 await page.waitForSelector(".md-qc-linkmode");
 const emptySpot = await t((x) => x.toScreen(1000, 480)); // empty inside of the big box
 await page.mouse.move(emptySpot.x, emptySpot.y);
@@ -3584,7 +3600,7 @@ await call("add_elements", {
 
   // The link bar sets the style by mouse.
   await selectOnly("mA");
-  await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["Meta"] });
+  await page.click('.md-qc-handle[data-side="right"]', { modifiers: ["ControlOrMeta"] });
   await page.waitForSelector(".md-qc-link-bar");
   await page.click('.md-qc-link-opt[data-routing="curved"]');
   await page.click('.md-qc-link-opt[data-heads="end"]');
@@ -3676,9 +3692,9 @@ await call("add_elements", {
 
   // Keyboard: ⌥⌘→ twice builds a chain; Tab walks along it.
   await selectOnly("mA");
-  await page.keyboard.press("Alt+Meta+ArrowRight");
+  await page.keyboard.press("Alt+ControlOrMeta+ArrowRight");
   await waitFor(async () => (await count()) === n0 + 3, "first keyboard copy");
-  await page.keyboard.press("Alt+Meta+ArrowRight");
+  await page.keyboard.press("Alt+ControlOrMeta+ArrowRight");
   await waitFor(async () => (await count()) === n0 + 6, "second keyboard copy, from the first");
   scene = await call("get_scene");
   const labels = scene.elements.filter((e) => e.type === "rectangle").map((e) => e.label);
@@ -3758,7 +3774,7 @@ const startLinkFrom = async (id, side) => {
   await waitFor(async () => (await qcHandles()).length === 0, "no handles before selecting");
   await call("select", { ids: [id] });
   await waitFor(async () => (await qcHandles()).length === 4, `handles on ${id}`);
-  await page.click(`.md-qc-handle[data-side="${side}"]`, { modifiers: ["Meta"] });
+  await page.click(`.md-qc-handle[data-side="${side}"]`, { modifiers: ["ControlOrMeta"] });
   await page.waitForSelector(".md-qc-linkmode");
 };
 const pointAt = async (x, y) => {
@@ -3865,12 +3881,12 @@ await call("select", { ids: ["rWall"] });
 await waitFor(async () => (await qcHandles()).length === 4, "handles on the wall");
 const wallRight = await page.$eval('.md-qc-handle[data-side="right"]', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
 const bDrop = await screenOf(rbBox.x + 60, rbBox.y + 30);
-await page.keyboard.down("Meta");
+await page.keyboard.down("ControlOrMeta");
 await page.mouse.move(wallRight.x, wallRight.y);
 await page.mouse.down();
 await page.mouse.move(bDrop.x, bDrop.y, { steps: 8 });
 await page.mouse.up();
-await page.keyboard.up("Meta");
+await page.keyboard.up("ControlOrMeta");
 await waitFor(async () => (await arrowsNow()).some((a) => a.from === "rWall" && a.to === "rB"), "⌘-drag from a handle onto B connects");
 const before5 = (await arrowsNow()).length;
 await startLinkFrom("rWall", "bottom");
@@ -7352,7 +7368,7 @@ const box1 = await page.evaluate(() => window.__mydrawTest.api().getSceneElement
 assert.ok(box1.height > box0.height && box1.width >= box0.width, `the shape grew to fit its label ${JSON.stringify([box0.width, box0.height, box1.width, box1.height])}`);
 await page.keyboard.press("Escape");
 await refocusCanvas();
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await textEl("fz2")).fontSize === label0.fontSize, "one undo restores the label size");
 assert.equal((await page.evaluate(() => window.__mydrawTest.api().getSceneElements().find((x) => x.id === "fz2"))).width, box0.width, "and the shape size");
 // Keyboard on the slider: a drag is a single undo step; Esc during it would revert.
@@ -7363,7 +7379,7 @@ await page.keyboard.press("End");
 await waitFor(async () => (await textEl("fz1")).fontSize === 300, "slider reaches 300 px");
 await page.keyboard.press("Escape");
 await refocusCanvas();
-await page.keyboard.press("Meta+Z");
+await page.keyboard.press("ControlOrMeta+Z");
 await waitFor(async () => (await textEl("fz1")).fontSize === 48, "slider change is one undo step");
 // Nothing selected, text tool: sets the size of the next text, existing text untouched.
 await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
