@@ -24,6 +24,10 @@ interface Props {
   askOpen: boolean;
   askBusy: boolean;
   onAsk(): void;
+  /** Help Center (the ? button). */
+  onHelp?(): void;
+  /** Right-click on a tab: its menu at the pointer. */
+  onTabMenu?(id: string, x: number, y: number): void;
   /** Live data (item 12): tab id -> the error of a data source that could not be read. */
   dataErrors?: Record<string, string>;
   /** Tabs Claude changed while they were not shown (item 15). */
@@ -46,7 +50,7 @@ const STYLE_ICONS: Record<DrawingStyle, JSX.Element> = {
   ),
 };
 
-export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, onTogglePanel, drawingStyle, onDrawingStyle, askOpen, askBusy, onAsk, dataErrors = {}, agentTabs = [], onDataWarning }: Props) {
+export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, onTogglePanel, drawingStyle, onDrawingStyle, askOpen, askBusy, onAsk, onHelp, onTabMenu, dataErrors = {}, agentTabs = [], onDataWarning }: Props) {
   return (
     <div className="md-tabbar">
       {/* Tabs scroll on their own, so the buttons on the right always stay visible. */}
@@ -65,6 +69,12 @@ export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, on
                 e.preventDefault();
                 onClose(t.id);
               } else if (e.button === 0) onSelect(t.id);
+            }}
+            onContextMenu={(e) => {
+              if (!onTabMenu) return;
+              e.preventDefault();
+              onSelect(t.id);
+              onTabMenu(t.id, e.clientX, e.clientY);
             }}
           >
             <span className="md-tab-title">{t.title}</span>
@@ -132,7 +142,7 @@ export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, on
         ))}
       </div>
       <button
-        className={`md-tabbar-btn${panelOpen ? " on" : ""}`}
+        className={`md-tabbar-btn md-stencils-btn${panelOpen ? " on" : ""}`}
         title={panelOpen ? "Hide stencils (⇧⌘Y)" : "Show stencils (⇧⌘Y)"}
         aria-pressed={panelOpen}
         onClick={onTogglePanel}
@@ -145,6 +155,11 @@ export function TabBar({ tabs, activeId, onSelect, onClose, onNew, panelOpen, on
         </svg>
         Stencils
       </button>
+      {onHelp && (
+        <button className="md-tabbar-btn md-help-btn" title="Help Center: how to use every feature (F1)" aria-label="Help" onClick={onHelp}>
+          ?
+        </button>
+      )}
     </div>
   );
 }

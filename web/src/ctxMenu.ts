@@ -12,6 +12,8 @@ export interface CtxItem {
   cls: string;
   label: string;
   hint?: string;
+  /** Tooltip: what it does. */
+  title?: string;
   run(): void;
 }
 
@@ -34,8 +36,9 @@ function row(cls: string, label: string, hint: string): HTMLLIElement {
 }
 
 /** A row of ours. Clicking closes the menu, then runs. */
-export function ctxItem({ cls, label, hint = "", run }: CtxItem): HTMLLIElement {
+export function ctxItem({ cls, label, hint = "", title, run }: CtxItem): HTMLLIElement {
   const li = row(cls, label, hint);
+  if (title) li.title = title;
   li.addEventListener("click", (e) => {
     e.stopPropagation();
     // Excalidraw closes its menu on a pointerdown outside it, so send it one, then act.
@@ -110,7 +113,8 @@ export function ctxSubmenu(menu: Element, cls: string, label: string, entries: S
   li.append(btn, sub);
 
   const open = () => {
-    for (const other of menu.querySelectorAll(":scope > .md-ctx-sub.open")) if (other !== li) other.classList.remove("open");
+    // Siblings at the same level close (submenus can hold submenus).
+    for (const other of (li.parentElement ?? menu).querySelectorAll(":scope > .md-ctx-sub.open")) if (other !== li) other.classList.remove("open");
     li.classList.add("open");
     placeSubmenu(li, sub);
   };

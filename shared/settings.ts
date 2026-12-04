@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pageView: { ...DEFAULT_PAGE_VIEW },
   rulers: false,
   recognizeShapes: false,
+  help: { tips: true, tourDone: false, seenTips: [], lastVersion: null },
 };
 
 const THEMES: ThemeSetting[] = ["system", "light", "dark"];
@@ -37,7 +38,7 @@ const STYLES: DrawingStyle[] = ["clean", "sketch"];
 
 /** Merge untrusted JSON (settings file or a renderer patch) onto a base, keeping only valid values. */
 export function mergeSettings(base: Settings, raw: unknown): Settings {
-  const out: Settings = { ...base, recentFiles: [...base.recentFiles], autoExport: { ...base.autoExport }, quickConnect: cloneQuickConnect(base.quickConnect), grid: { ...base.grid }, panelOrder: [...base.panelOrder], iconSketch: { ...base.iconSketch }, updates: { ...base.updates }, askClaude: { ...base.askClaude }, spellcheck: { ...base.spellcheck, languages: [...base.spellcheck.languages] }, pageView: { ...base.pageView } };
+  const out: Settings = { ...base, recentFiles: [...base.recentFiles], autoExport: { ...base.autoExport }, quickConnect: cloneQuickConnect(base.quickConnect), grid: { ...base.grid }, panelOrder: [...base.panelOrder], iconSketch: { ...base.iconSketch }, updates: { ...base.updates }, askClaude: { ...base.askClaude }, spellcheck: { ...base.spellcheck, languages: [...base.spellcheck.languages] }, pageView: { ...base.pageView }, help: { ...base.help, seenTips: [...base.help.seenTips] } };
   if (!raw || typeof raw !== "object") return out;
   const r = raw as Record<string, unknown>;
   if (THEMES.includes(r.theme as ThemeSetting)) out.theme = r.theme as ThemeSetting;
@@ -64,6 +65,13 @@ export function mergeSettings(base: Settings, raw: unknown): Settings {
     const sp = r.spellcheck as Record<string, unknown>;
     if (typeof sp.enabled === "boolean") out.spellcheck.enabled = sp.enabled;
     if (Array.isArray(sp.languages)) out.spellcheck.languages = sp.languages.filter((l): l is string => typeof l === "string" && /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(l)).slice(0, 8);
+  }
+  if (r.help && typeof r.help === "object" && !Array.isArray(r.help)) {
+    const h = r.help as Record<string, unknown>;
+    if (typeof h.tips === "boolean") out.help.tips = h.tips;
+    if (typeof h.tourDone === "boolean") out.help.tourDone = h.tourDone;
+    if (Array.isArray(h.seenTips)) out.help.seenTips = [...new Set(h.seenTips.filter((t): t is string => typeof t === "string" && /^[a-z0-9-]{1,40}$/.test(t)))].slice(0, 200);
+    if (h.lastVersion === null || (typeof h.lastVersion === "string" && h.lastVersion.length <= 40)) out.help.lastVersion = h.lastVersion as string | null;
   }
   if (r.quickConnect !== undefined) out.quickConnect = normalizeQuickConnect(r.quickConnect);
   if (r.grid !== undefined) out.grid = normalizeGrid(r.grid, base.grid);

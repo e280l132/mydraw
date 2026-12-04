@@ -34,14 +34,16 @@ const EXAMPLES: Record<Format, { label: string; hint: string; sample: string }> 
 };
 
 interface Props {
+  /** Open on the Infrastructure tab. */
+  initialTab?: "infra";
   onClose(): void;
   onDone(message: string, error?: boolean): void;
   /** From image (item 17): pick a picture, put it in the drawing and have Claude rebuild it; `focus` = what matters. */
   onImage?(focus: string): void;
 }
 
-export function ImportDialog({ onClose, onDone, onImage }: Props) {
-  const [format, setFormat] = useState<Format | "infra" | "image">("csv");
+export function ImportDialog({ initialTab, onClose, onDone, onImage }: Props) {
+  const [format, setFormat] = useState<Format | "infra" | "image">(initialTab ?? "csv");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

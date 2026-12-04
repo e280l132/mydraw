@@ -27,7 +27,7 @@ From this checkout: `npm install`, `npm run package` (builds `release/mydraw-<ve
 
 By hand, without the window: `ln -sf /Applications/mydraw.app/Contents/Resources/bin/mydraw ~/.local/bin/mydraw` and `claude mcp add --scope user mydraw -- /Applications/mydraw.app/Contents/Resources/bin/mydraw mcp`.
 
-The version is shown at the bottom of the main menu (☰), in Help → mydraw features and shortcuts, in About mydraw, and by `mydraw --version`. Settings, the stencil library and drawings live outside the app, so replacing it never touches them.
+The version is shown at the bottom of the main menu (☰), in the Help Center (F1), in About mydraw, and by `mydraw --version`. Settings, the stencil library and drawings live outside the app, so replacing it never touches them.
 
 ## Updates
 
@@ -204,11 +204,13 @@ npm run smoke      # builds, then drives the real app with Playwright and the MC
 | ⇧⌘E | Export |
 | ⇧⌘Y | Stencils panel |
 | ⌘B, ⌘I | Bold, italic for the selected text and labels (fonts with a bold / italic face) |
+| F1 | Help Center: search every feature, with a Try it button for each |
+| ⌘, | Settings |
 | ⌥⌘←/→/↑/↓ | Quick connect: add a connected copy of the selection on that side (⇧⌥⌘←/→/↑/↓: a plain copy) |
 | ⇥ (Tab), ⇧Tab | Select the next / previous shape connected to the selected one |
 | ⌘F, Alt+S, ? | Excalidraw's own find, object snapping, help |
 
-The main menu groups everything into File, View, Diagram and Preferences (collapsible; the menu bar follows the same grouping). Two helps are there: **mydraw features and shortcuts…** (also in the command palette) and Excalidraw's own Help (`?`, or the corner button: drawing-tool and editing keys). Each dialog has a button that opens the other.
+The menu bar has File, Edit, Insert, Format, Arrange, Diagram, View, Claude and Help; the main menu (☰) has the same sections, plus Preferences. Hover a menu item to see what it does; items that need a selection are greyed out until there is one. Right-click the canvas, a tab, a page or a layer for what fits it. **Help Center** (F1, Help menu, the **?** in the tab bar and in panels): every feature explained with a **Try it** button; search it like the command palette. Excalidraw's own help (`?`: drawing-tool and editing keys) and the Help Center link to each other. A new install starts with a short **Getting started tour** (Help menu to take it again), an empty drawing shows ways to start, **What's new** appears once after an update, and now and then a one-line tip fits what you selected (Settings → Help → Show tips). Ask Claude also answers "how do I…" questions about mydraw.
 
 On a quick-connect handle: click, Option-click, ⌘-click, Shift-click, right-click, drag (see above). On Windows and Linux, Ctrl replaces ⌘.
 

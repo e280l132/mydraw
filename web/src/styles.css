@@ -2239,6 +2239,30 @@ body.md-panel-dragging * {
   font-size: 11px;
   color: var(--md-muted);
   border-top: 1px solid var(--md-border);
+  min-height: 16px;
+}
+
+.md-pal-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--md-fg);
+  opacity: 0.8;
+}
+
+.md-pal-group {
+  padding: 8px 10px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--md-muted);
+}
+
+.md-menu-group-hint {
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.75;
 }
 
 /* ---------- find & replace ---------- */
@@ -3708,11 +3732,13 @@ body.md-panel-dragging * {
 /* ---------- quick connect shortcuts dialog ---------- */
 
 .md-help {
-  width: min(720px, 94vw);
+  width: min(880px, 95vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .md-help .md-help-link {
-  margin: 4px 0 6px;
   padding: 6px 12px;
   border-radius: 6px;
   border: 1px solid var(--button-gray-2, #ccc);
@@ -3721,46 +3747,178 @@ body.md-panel-dragging * {
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
+  margin-right: auto;
 }
 
-.md-help-hint {
-  margin: 10px 0 4px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  opacity: 0.75;
+.md-help-search {
+  margin: 10px 0 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 14px;
+  border-radius: 6px;
+  border: 1px solid var(--md-border);
+  background: transparent;
+  color: inherit;
 }
 
-.md-help-section h3 {
-  margin: 16px 0 4px;
-  font-size: 13px;
-}
-
-.md-help-section ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.md-help-section li {
+.md-help-cols {
   display: flex;
-  gap: 10px;
-  align-items: baseline;
-  padding: 3px 0;
-  font-size: 12.5px;
-  line-height: 1.45;
+  gap: 18px;
+  min-height: 0;
+  flex: 1;
 }
 
-.md-help-section kbd {
-  flex: 0 0 auto;
-  min-width: 96px;
+.md-help-nav {
+  flex: 0 0 210px;
+  overflow-y: auto;
+  max-height: 62vh;
+  padding-right: 4px;
+  border-right: 1px solid var(--md-border);
+}
+
+.md-help-group {
+  margin-bottom: 8px;
+}
+
+.md-help-group-title {
+  padding: 6px 8px 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--md-muted);
+}
+
+.md-help-topic-link {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.md-help-topic-link:hover {
+  background: var(--button-gray-1, #f1f1f4);
+}
+
+.md-help-topic-link.on {
+  background: var(--md-accent);
+  color: #fff;
+}
+
+.md-help-none {
+  font-size: 12.5px;
+  color: var(--md-muted);
+  padding: 6px 8px;
+}
+
+.md-help-body {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 62vh;
+  padding-right: 6px;
+}
+
+.md-help-body h3 {
+  margin: 4px 0 6px;
+  font-size: 17px;
+}
+
+.md-help-summary {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.md-help-steps {
+  margin: 0 0 12px;
+  padding-left: 18px;
+}
+
+.md-help-steps li {
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.md-help-keys {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-bottom: 12px;
+}
+
+.md-help-keys td {
+  padding: 3px 10px 3px 0;
+  vertical-align: baseline;
+}
+
+.md-help kbd {
   font: inherit;
   font-size: 11.5px;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--default-bg-color, #eee);
   border: 1px solid var(--button-gray-2, #ccc);
-  text-align: center;
   white-space: nowrap;
+}
+
+.md-help-try {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--md-border);
+}
+
+.md-help-try-title {
+  width: 100%;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--md-muted);
+}
+
+.md-help-try-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--md-accent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.md-help-try-btn:not(:disabled):hover {
+  background: var(--md-accent);
+  color: #fff;
+}
+
+.md-help-try-btn:disabled {
+  border-color: var(--md-border);
+  opacity: 0.7;
+  cursor: default;
+}
+
+.md-help-try-btn kbd {
+  font-size: 10.5px;
+}
+
+.md-help-try-need {
+  font-size: 11px;
+  color: var(--md-muted);
 }
 
 .md-qcs {
@@ -6844,4 +7002,212 @@ input.md-is-range {
 .md-props-action-none {
   opacity: 0.6;
   font-size: 11px;
+}
+
+/* ---------- settings ---------- */
+
+.md-settings {
+  width: min(640px, 94vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.md-settings-group {
+  border-top: 1px solid var(--md-border);
+  padding: 8px 0 6px;
+}
+
+.md-settings-group h3 {
+  margin: 4px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--md-muted);
+}
+
+.md-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+  font-size: 13px;
+}
+
+.md-settings-check {
+  justify-content: flex-start;
+  cursor: pointer;
+}
+
+.md-settings-label {
+  flex: 1;
+}
+
+.md-settings-hint {
+  display: block;
+  font-size: 11.5px;
+  color: var(--md-muted);
+}
+
+/* ---------- popup menus (tab, page, layer right-click) ---------- */
+
+.md-popup-menu {
+  position: fixed;
+  z-index: 300;
+  min-width: 200px;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--md-panel);
+  color: var(--md-fg);
+  border: 1px solid var(--md-border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+  outline: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.md-popup-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.md-popup-item.on:not(:disabled) {
+  background: var(--md-accent);
+  color: #fff;
+}
+
+.md-popup-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.md-popup-item.danger:not(.on) {
+  color: #d64545;
+}
+
+.md-popup-hint {
+  opacity: 0.6;
+  font-size: 12px;
+}
+
+.md-popup-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--md-border);
+}
+
+.md-help-btn {
+  width: 26px;
+  justify-content: center;
+  padding: 0;
+  font-weight: 700;
+}
+
+/* ---------- getting-started tour ---------- */
+
+.md-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+}
+
+.md-tour-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* A hole in the dimming around the thing a step is about. */
+.md-tour-spot {
+  position: absolute;
+  border-radius: 8px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+  outline: 2px solid var(--md-accent);
+  pointer-events: none;
+}
+
+.md-tour-card {
+  position: absolute;
+  width: 340px;
+  padding: 14px 16px 12px;
+  border-radius: 10px;
+  background: var(--md-panel);
+  color: var(--md-fg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.md-tour-card h3 {
+  margin: 2px 0 6px;
+  font-size: 15px;
+}
+
+.md-tour-card p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.md-tour-count {
+  font-size: 11px;
+  color: var(--md-muted);
+}
+
+.md-tour-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.md-tour-skip {
+  margin-right: auto;
+}
+
+.md-tour-next {
+  background: var(--md-accent) !important;
+  color: #fff !important;
+  border-color: var(--md-accent) !important;
+}
+
+/* ---------- what's new ---------- */
+
+.md-whatsnew {
+  width: min(640px, 94vw);
+  max-height: 84vh;
+  overflow-y: auto;
+}
+
+.md-whatsnew-list {
+  padding-left: 18px;
+}
+
+.md-whatsnew-list li {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---------- welcome screen (empty drawing) ---------- */
+
+.md-welcome-title {
+  display: block;
+  font-size: 1.3em;
+}
+
+.md-welcome-sub {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.7em;
+  opacity: 0.75;
 }

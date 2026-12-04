@@ -84,6 +84,7 @@ const bridge: MydrawBridge = {
   applyTemplate: (name) => ipcRenderer.invoke("ui:apply-template", name),
   openLink: (link, baseFile) => ipcRenderer.invoke("link:open", link, baseFile),
   setFullScreen: (on) => ipcRenderer.send("ui:set-fullscreen", on),
+  setUiState: (state) => ipcRenderer.send("ui:state", state),
   onPresentationEnded: (cb) => subscribe("ui:presentation-ended", () => cb()),
   pickDrawingForLink: () => ipcRenderer.invoke("link:pick-drawing"),
   importDiagram: (req) => ipcRenderer.invoke("ui:import-diagram", req),

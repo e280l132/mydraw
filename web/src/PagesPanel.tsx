@@ -3,7 +3,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { listFrames } from "./exportImage";
-import { addPage, movePage, renamePage, zoomToPage } from "./pages";
+import { addPage, deletePage, movePage, renamePage, selectPageContents, zoomToPage } from "./pages";
+import { PopupMenu, type PopupRow } from "./PopupMenu";
+import { openHelp } from "./helpEvent";
 import { usePageThumbs } from "./pageThumbs";
 
 interface Props {
@@ -15,6 +17,7 @@ export function PagesPanel({ api, onClose }: Props) {
   const [tick, refresh] = useReducer((n: number) => n + 1, 0);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const cancelled = useRef(false);
 
@@ -52,6 +55,9 @@ export function PagesPanel({ api, onClose }: Props) {
           <button className="md-icon-btn" title="Add page" aria-label="Add page" disabled={!api} onClick={() => api && addPage(api)}>
             +
           </button>
+          <button className="md-icon-btn md-panel-help" title="How pages work" aria-label="Help about pages" onClick={() => openHelp("pages")}>
+            ?
+          </button>
           <button className="md-icon-btn" title="Close" aria-label="Close pages" onClick={onClose}>
             ×
           </button>
@@ -59,7 +65,17 @@ export function PagesPanel({ api, onClose }: Props) {
       </div>
       <div className="md-pages-list">
         {frames.map((f, i) => (
-          <div key={f.id} className={`md-page${selected[f.id] ? " on" : ""}`} onClick={() => api && zoomToPage(api, f.id)}>
+          <div
+            key={f.id}
+            className={`md-page${selected[f.id] ? " on" : ""}`}
+            data-page={f.id}
+            title="Click to go to this page, double-click its name to rename, right-click for more"
+            onClick={() => api && zoomToPage(api, f.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ id: f.id, x: e.clientX, y: e.clientY });
+            }}
+          >
             <span className="md-page-num">{i + 1}</span>
             {editing === f.id ? (
               <input
@@ -125,6 +141,23 @@ export function PagesPanel({ api, onClose }: Props) {
           </div>
         )}
       </div>
+      {menu && api && (() => {
+        const i = frames.findIndex((f) => f.id === menu.id);
+        const f = frames[i];
+        if (!f) return null;
+        const rows: PopupRow[] = [
+          { label: "Go to page", run: () => zoomToPage(api, f.id) },
+          { label: "Rename…", run: () => (setEditing(f.id), setDraft(f.name)) },
+          { label: "Select page contents", run: () => void selectPageContents(api, f.id) },
+          "sep",
+          { label: "Move up", disabled: i === 0, run: () => movePage(api, f.id, -1) },
+          { label: "Move down", disabled: i === frames.length - 1, run: () => movePage(api, f.id, 1) },
+          { label: "Add page", run: () => void addPage(api) },
+          "sep",
+          { label: "Delete page and its contents", danger: true, run: () => deletePage(api, f.id) },
+        ];
+        return <PopupMenu kind="page" x={menu.x} y={menu.y} rows={rows} onClose={() => setMenu(null)} />;
+      })()}
     </aside>
   );
 }

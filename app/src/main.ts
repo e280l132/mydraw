@@ -29,6 +29,7 @@ import { LIBRARY_SCHEME, setupLibrary } from "./library-ipc";
 import { FONT_SCHEME, setupFonts } from "./fonts";
 import { buildId } from "../../shared/buildId";
 import { buildMenu } from "./menu";
+import { DEFAULT_UI_STATE, normalizeUiState, type UiState } from "../../shared/commands";
 import { getSettings, onSettingsChanged, rememberRecent, updateSettings } from "./settings-store";
 import { getStyleLibrary, saveStyleLibrary } from "./styles-store";
 import { quitCancelled, setupUpdater, updateAction, updateStatus } from "./updater";
@@ -130,8 +131,12 @@ function clearRecent(): void {
   app.clearRecentDocuments();
 }
 
+// What the page last told us (selection, open panels): greys out and checks menu items.
+let uiState: UiState = DEFAULT_UI_STATE;
+let uiStateKey = "";
+
 function rebuildMenu(settings: Settings): void {
-  buildMenu(settings, {
+  buildMenu(settings, uiState, {
     send: (cmd) => win?.webContents.send("app:menu", cmd),
     openRecent: (p) => {
       if (checkRecent(p)) requestOpen([p]);
@@ -193,6 +198,15 @@ function registerIpc(): void {
   // other way (green button, ⌃⌘F) the presentation overlay is told to end.
   let enteredFullScreen = false;
   const watched = new WeakSet<BrowserWindow>();
+  ipcMain.on("ui:state", (e, raw: unknown) => {
+    if (e.sender !== win?.webContents) return;
+    const next = normalizeUiState(raw);
+    const key = JSON.stringify(next);
+    if (key === uiStateKey) return;
+    uiStateKey = key;
+    uiState = next;
+    rebuildMenu(getSettings());
+  });
   ipcMain.on("ui:set-fullscreen", (e, on: unknown) => {
     if (e.sender !== win?.webContents || typeof on !== "boolean" || isTest) return;
     const w = win;

@@ -44,6 +44,8 @@ export const SHORTCUTS = {
   quickNext: "⇥",
   bold: "⌘B",
   italic: "⌘I",
+  help: "F1",
+  settings: "⌘,",
 } as const;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

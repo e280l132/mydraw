@@ -3,6 +3,7 @@
 // `--output-format stream-json` lines. The process itself runs in app/src/askClaude.ts, the panel is
 // web/src/AskClaude.tsx. Tested in tests/askClaude.test.ts.
 import { conventionsFor } from "./conventions";
+import { helpForQuestion, isHowToQuestion } from "./helpTopics";
 import { READ_ONLY_TOOLS } from "./agent";
 import { DESIGN_GUIDE, DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "./recipes";
 import { besideImage, imageUserMessage, normalizeAskImage, type AskImage } from "./imageInput";
@@ -144,6 +145,7 @@ export function askSystemPrompt(req: AskRequest): string {
     "When you build or add to a diagram, make it look good: build_diagram's default look (polished) colours nodes by role, give nodes a `role` when the guess from label/icon would be wrong, set arrow `kind`s and `weight` primary on the main path, give zones a `kind`, and follow this guide:",
     DESIGN_GUIDE,
     ...domainLines(req),
+    ...howToLines(req),
     ...(req.resume ? ["This continues the conversation in the Ask box: the user's new message refers to what you did or proposed before. Look at the drawing again (get_scene) before changing it: the user may have edited it meanwhile."] : []),
     ...(req.plan
       ? [
@@ -151,6 +153,15 @@ export function askSystemPrompt(req: AskRequest): string {
         ]
       : []),
   ].join("\n");
+}
+
+/** A "how do I …?" question: mydraw's own help on it, so Claude explains the app (menus, keys) and can offer to do it. */
+function howToLines(req: AskRequest): string[] {
+  if (req.mode !== "ask" || !isHowToQuestion(req.prompt)) return [];
+  const help = helpForQuestion(req.prompt);
+  return help
+    ? ["", "The user may be asking how to do something in mydraw itself. If so, answer from mydraw's help below (name the menu path or shortcut), and do it for them only if they asked you to. mydraw help:", help]
+    : [];
 }
 
 /** Conventions of the domains the request (or the drawing's title) is about: AWS, Kubernetes, networks, ... */

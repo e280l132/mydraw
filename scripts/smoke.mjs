@@ -291,7 +291,7 @@ const menuShape = await page.evaluate((sel) => {
   const items = [...m.querySelectorAll(".dropdown-menu-item")];
   return { sections, bodies: m.querySelectorAll(".md-menu-section-body").length, last: items[items.length - 1]?.textContent.trim() };
 }, MENU);
-assert.deepEqual(menuShape.sections, ["recent", "edit", "view", "arrange", "diagram", "claude", "preferences"], `menu sections: ${menuShape.sections}`);
+assert.deepEqual(menuShape.sections, ["recent", "edit", "insert", "format", "arrange", "diagram", "view", "claude", "preferences"], `menu sections: ${menuShape.sections}`);
 assert.equal(menuShape.bodies, 0, "sections collapsed by default");
 assert.match(menuShape.last, /reset the canvas/i, `last item: ${menuShape.last}`);
 assert.ok(await page.isVisible(`${MENU} .md-menu-row-inline [aria-label="Copy as"] >> text=Mermaid`), "copy as chip row");
@@ -329,7 +329,7 @@ await page.click(".md-style-switch [data-drawing-style='sketch']");
 await waitFor(async () => (await t((x) => x.currentItemRoughness())) === 1, "tab bar switch applies Sketch");
 
 await openMenu();
-await page.click(`${MENU} >> text=Autosave saved files`);
+await page.click(`${MENU} [role=menuitemcheckbox]:has-text("Autosave")`);
 await waitFor(async () => (await getSettings()).autosave === false, "autosave off");
 assert.ok(await page.$(MENU), "menu stays open after toggling autosave");
 await page.screenshot({ path: path.join(shots, "app-menu-dark.png") });
@@ -873,7 +873,7 @@ await page.mouse.click(ctxAt.x, ctxAt.y, { button: "right" });
 await waitFor(async () => (await page.locator(".context-menu .md-ctx-quick").count()) === 1, "context menu offers Quick save as stencil");
 assert.equal(await page.locator(".context-menu .md-ctx-save").count(), 1, "...and Save as stencil…");
 assert.equal(await page.locator('.context-menu li[data-testid="addToLibrary"]:visible').count(), 0, "...but not Add to library");
-// Short menu: Pin in place first, Excalidraw's long runs folded into submenus (Copy as, Arrange, Link, Stencil).
+// Short menu: Pin in place first, Excalidraw's long runs folded into submenus; layers, components and stencils under Organize.
 const ctxShape = await page.evaluate(() => {
   const m = document.querySelector(".context-menu");
   const shown = [...m.children].filter((c) => getComputedStyle(c).display !== "none");
@@ -885,9 +885,10 @@ const ctxShape = await page.evaluate(() => {
   };
 });
 assert.match(ctxShape.first, /^Pin in place/, `context menu starts with Pin in place: ${ctxShape.first}`);
-assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Put in a zone", "Move to layer", "Component", "Stencil"], `context submenus: ${ctxShape.subs}`);
+assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Put in zone", "Organize"], `context submenus: ${ctxShape.subs}`);
 assert.equal(ctxShape.foldedShown, false, "folded Excalidraw items are hidden");
 assert.equal(ctxShape.doubleSep, false, "no stray separators");
+await page.hover(".context-menu .md-ctx-organize");
 await page.hover(".context-menu .md-ctx-stencilsub");
 await page.locator(".context-menu .md-ctx-quick").click();
 await waitFor(async () => (await stencilCount()) === beforeCtx + 1, "context-menu quick save adds a stencil");
@@ -2934,6 +2935,7 @@ step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holdi
   const ccAt = await view(cc.x + cc.w / 2, cc.y + cc.h / 2);
   await page.mouse.click(ccAt.x, ccAt.y, { button: "right" });
   await page.hover(".context-menu .md-ctx-zonearoundsub");
+  await page.hover(".context-menu .md-ctx-zonearoundsub .md-ctx-zonegroup-network");
   await page.locator(".context-menu .md-ctx-zonearound-network").click();
   await waitFor(async () => (await zones()).length === 2 && (await of("zt_c")).zone, "Put in a zone wraps the selection");
   const nz = (await zones()).find((e) => e.kind === "network");
@@ -3048,19 +3050,91 @@ assert.equal(await t((x) => x.elementCount()), qcCount, "plain click does nothin
 await page.evaluate(() => window.mydraw.updateSettings({ quickConnect: {} })); // back to the defaults
 await waitFor(async () => (await getSettings()).quickConnect.bindings.connectedCopy.keys[0] === "Alt", "defaults restored");
 
-// Help: mydraw's own features and shortcuts dialog opens and closes with Esc.
+// Help Center: searchable topics, Try it runs the command, Esc closes.
 await t((x) => x.command({ type: "help" }));
 await page.waitForSelector(".md-help h2");
-assert.match(await page.textContent(".md-help h2"), /features and shortcuts/, "help dialog title");
-const helpTitles = await page.$$eval(".md-help-section", (els) => els.map((e) => e.getAttribute("data-help")));
-for (const title of ["Files and tabs", "Export", "Stencils and icons", "Colors and styles", "Fonts", "Diagrams from text", "Properties, inventory and links", "Pages and presentation", "Checks and layout", "Zones", "Appearance", "Command line and Claude Code"]) {
-  assert.ok(helpTitles.includes(title), `help has the "${title}" section`);
-}
-assert.equal(helpTitles.length, 14, "help section count");
-assert.match(await page.textContent(".md-help"), /Preferences → Quick connect shortcuts/, "help names the real menu path");
+assert.match(await page.textContent(".md-help h2"), /Help Center/, "help title");
+const helpTopicIds = await page.$$eval(".md-help-topic-link", (els) => els.map((e) => e.getAttribute("data-topic")));
+for (const id of ["getting-started", "palette", "shortcuts", "zones", "swimlanes", "export", "claude"]) assert.ok(helpTopicIds.includes(id), `help has the "${id}" topic`);
+await page.fill(".md-help-search", "swimlane");
+await waitFor(async () => (await page.$$eval(".md-help-topic-link", (els) => els.map((e) => e.getAttribute("data-topic")))).includes("swimlanes"), "help search finds swimlanes");
+await page.click('.md-help-topic-link[data-topic="swimlanes"]');
+await page.waitForSelector('.md-help-section[data-help="swimlanes"] .md-help-try-btn');
+await page.click('.md-help-topic-link[data-topic="swimlanes"]');
+await page.waitForSelector('.md-help-section[data-help="swimlanes"] .md-help-try-btn[data-cmd="insert.swimlanesRows"]');
+// Try it runs the command (here: open the Pages panel, which leaves the drawing as it is).
+await page.fill(".md-help-search", "pages");
+await page.click('.md-help-topic-link[data-topic="pages"]');
+await page.click('.md-help-section[data-help="pages"] .md-help-try-btn[data-cmd="view.pages"]');
+await waitFor(async () => (await page.locator(".md-help").count()) === 0, "Try it closes the Help Center");
+await page.waitForSelector(".md-pages");
+// A panel's ? opens its help topic.
+await page.click(".md-pages .md-panel-help");
+await page.waitForSelector('.md-help-section[data-help="pages"]');
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-help").count()) === 0, "Esc closes help from a panel");
+await t((x) => x.command({ type: "togglePages" }));
+await waitFor(async () => !(await page.$(".md-pages")), "pages closed again");
+await t((x) => x.command({ type: "help", topic: "quick-connect" }));
+await page.waitForSelector('.md-help-section[data-help="quick-connect"]');
 await page.keyboard.press("Escape");
 await waitFor(async () => (await page.locator(".md-help").count()) === 0, "Esc closes help");
 await waitFor(() => page.evaluate(() => !!document.activeElement?.closest(".excalidraw")), "focus returns to the drawing after help closes");
+
+// Settings, What's new and the tour open from commands; none of them opens by itself in tests.
+assert.equal(await page.locator(".md-tour, .md-whatsnew").count(), 0, "no tour or What's new on a test start");
+await t((x) => x.command({ type: "settings" }));
+await page.waitForSelector('.md-settings section[data-settings="Help"]');
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-settings").count()) === 0, "Esc closes Settings");
+await t((x) => x.command({ type: "whatsNew" }));
+await page.waitForSelector(".md-whatsnew li");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-whatsnew").count()) === 0, "Esc closes What's new");
+await t((x) => x.command({ type: "tour" }));
+await page.waitForSelector(".md-tour-card");
+await page.click(".md-tour-next");
+await waitFor(async () => /2 of/.test(await page.textContent(".md-tour-count")), "tour moves on");
+await page.click(".md-tour-skip");
+await waitFor(async () => (await page.locator(".md-tour").count()) === 0, "Skip ends the tour");
+await waitFor(async () => (await getSettings()).help.tourDone === true, "tour remembered as done");
+
+// Right-click a tab: its own menu.
+await page.click(".md-tab.active", { button: "right" });
+await page.waitForSelector('.md-popup-menu[data-popup="tab"]');
+assert.ok(await page.isVisible('.md-popup-menu[data-popup="tab"] >> text=Close other tabs'), "tab menu has Close other tabs");
+await page.keyboard.press("Escape");
+await waitFor(async () => (await page.locator(".md-popup-menu").count()) === 0, "Esc closes the tab menu");
+
+// Right-click empty canvas: mydraw's Insert / Select / Tidy / Ask Claude, zone kinds grouped.
+{
+  const before = (await t((x) => x.state())).activeId;
+  await t((x) => x.command({ type: "new" }));
+  await waitFor(async () => (await t((x) => x.state())).activeId !== before, "a new empty tab");
+  const fresh = (await t((x) => x.state())).activeId;
+  const canvas = page.locator(`[data-md-tab="${fresh}"] canvas.interactive`);
+  await canvas.waitFor({ state: "visible" });
+  // An empty drawing welcomes: ways to start, from the command registry.
+  await page.waitForSelector(`[data-md-tab="${fresh}"] .welcome-screen-center .md-welcome-item[data-cmd="claude.ask"]`);
+  assert.ok(await page.isVisible(`[data-md-tab="${fresh}"] .md-welcome-item[data-cmd="insert.template"]`), "welcome offers templates");
+  const box = await canvas.boundingBox();
+  await page.mouse.click(box.x + box.width * 0.85, box.y + box.height * 0.45, { button: "right" }); // beside the welcome screen
+  await page.waitForSelector(".context-menu .md-ctx-insertsub");
+  const subs = await page.$$eval(".context-menu > .md-ctx-sub", (els) => els.map((e) => e.querySelector(".context-menu-item__label").textContent));
+  for (const want of ["Insert", "Select", "View"]) assert.ok(subs.includes(want), `empty-canvas menu has ${want} ›: ${subs}`);
+  assert.equal(await page.locator(".context-menu .md-ctx-ask").count(), 1, "empty-canvas menu has Ask Claude");
+  await page.hover(".context-menu .md-ctx-insertsub");
+  await page.hover(".context-menu .md-ctx-insert-zonesub");
+  assert.deepEqual(
+    await page.$$eval(".context-menu .md-ctx-insert-zonesub > .md-ctx-submenu > .md-ctx-sub", (els) => els.map((e) => e.querySelector(".context-menu-item__label").textContent)),
+    ["Cloud", "Network", "Platform"],
+    "zone kinds grouped",
+  );
+  await page.keyboard.press("Escape");
+  await waitFor(async () => (await page.locator(".context-menu").count()) === 0, "Esc closes the canvas menu");
+  await t((x) => x.command({ type: "tabOp", op: "close", tabId: x.state().activeId }));
+  await waitFor(async () => (await t((x) => x.state())).activeId === before, "back to the drawing");
+}
 
 // The shortcuts dialog records held keys (sides kept) and saves them.
 await t((x) => x.command({ type: "quickConnectSettings" }));
@@ -5458,6 +5532,7 @@ await waitFor(async () => /Instance of Router \(v2\)/.test((await page.locator("
 const cmImg3 = await cmImgOf(cmCopies[2].node);
 const cmAt3 = await screenOf(cmImg3.x + cmImg3.width / 2, cmImg3.y + cmImg3.height / 2);
 await page.mouse.click(cmAt3.x, cmAt3.y, { button: "right" });
+await page.hover(".context-menu .md-ctx-organize");
 await page.hover(".context-menu .md-ctx-compsub");
 await page.locator(".context-menu .md-ctx-compdetach").click();
 await waitFor(async () => (await call("list_components")).components[0].instances === 3, "Detach leaves three linked instances");
@@ -5632,12 +5707,14 @@ await waitFor(async () => (await lySel()).includes("ly_b"), "a shape on an unloc
 await call("set_layer", { layer: "Notes", locked: false });
 // Right-click → Move to layer ›: rows top first, ✓ on the selection's layer; moving changes the layer only.
 await page.mouse.click(...(await lyClient(680, 450)), { button: "right" });
+await page.hover(".context-menu .md-ctx-organize");
 await page.hover(".context-menu .md-ctx-layersub");
 await page.waitForSelector(".context-menu .md-ctx-layer[data-layer]");
 assert.deepEqual(await page.locator(".context-menu .md-ctx-layer[data-layer]").evaluateAll((ls) => ls.map((l) => [l.dataset.layer, l.classList.contains("md-ctx-checked")])), [[lyNotes, false], ["default", true]], "Move to layer lists the layers top first, ✓ on the current one");
 await page.locator(`.context-menu .md-ctx-layer[data-layer="${lyNotes}"]`).click();
 await waitFor(async () => (await t((x) => x.api().getSceneElements().find((e) => e.id === "ly_b")?.customData?.mydrawLayer)) === lyNotes, "the right-click menu moves the shape to the layer");
 await page.mouse.click(...(await lyClient(680, 450)), { button: "right" });
+await page.hover(".context-menu .md-ctx-organize");
 await page.hover(".context-menu .md-ctx-layersub");
 await page.locator(".context-menu .md-ctx-layer-new").click();
 await waitFor(async () => (await call("list_layers")).layers.length === 3, "New layer from the menu adds a layer");

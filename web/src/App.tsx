@@ -24,6 +24,7 @@ import { createPortal } from "react-dom";
 import { safeFileName, titleFromPath } from "../../shared/names";
 import type { DrawingStyle, MenuCommand, OpenedFile, Settings } from "../../shared/types";
 import { AppMenu, type MenuPanels } from "./AppMenu";
+import { getUiState, setUiState } from "./uiStateStore";
 import { drawingStyleAppState } from "./drawingStyle";
 import { insertSketchOf, lookOfSetting, storedIconSketch } from "../../shared/iconSketch";
 import { captionFontId, captionsOf } from "./library/captionFont";
@@ -38,7 +39,7 @@ import { flowOf } from "../../shared/flow";
 import { canvasStatusByTab, useCanvasHook, type CanvasHealth } from "./useCanvasHook";
 import { GridPanel } from "./GridPanel";
 import { darkImageStats } from "./darkImages";
-import { attachSizeHost, tagArrangeSection } from "./arrange";
+import { attachSizeHost, runArrange, tagArrangeSection } from "./arrange";
 import { SameSize } from "./SameSize";
 import { matchSelectionSize, selectPick } from "./selectOps";
 import { EditStyleDialog } from "./EditStyleDialog";
@@ -92,7 +93,15 @@ import { LayoutSection } from "./LayoutSection";
 import { sc } from "../../shared/shortcuts";
 import { DEFAULT_GRID, type GridSettings } from "../../shared/grid";
 import { InventoryDialog } from "./InventoryDialog";
-import { HelpDialog } from "./HelpDialog";
+import { HelpCenter } from "./HelpCenter";
+import { SettingsDialog } from "./SettingsDialog";
+import { Tour } from "./Tour";
+import { Welcome } from "./Welcome";
+import { pickTip } from "../../shared/tips";
+import { HELP_EVENT } from "./helpEvent";
+import { WhatsNew } from "./WhatsNew";
+import { PopupMenu, type PopupRow } from "./PopupMenu";
+import { APP_VERSION } from "../../shared/appVersion";
 import { UpdateBanner } from "./UpdateBanner";
 import { SetupDialog } from "./SetupDialog";
 import { AskClaude, askRequest } from "./AskClaude";
@@ -127,6 +136,7 @@ import { ZoneSection } from "./ZoneSection";
 import { armZoneTool, editZoneTitle, zoneDrawDown } from "./zoneDraw";
 import { commitZone, fitZone, kindTitle, removeZone, selectedZone, selectZoneContents, setZoneKind, syncZoneMembership, zoneAroundSelection } from "./zoneOps";
 import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
+import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import { isZoneKind } from "../../shared/zoneKinds";
 import { followZones, type Positions } from "./zoneFollow";
 import { pinDragStats, setPinDragScenes } from "./pinDrag";
@@ -168,6 +178,11 @@ import { TabBar, type TabInfo } from "./TabBar";
 import { createAgentExecutor } from "./agent/executor";
 import { drawioToScene } from "./drawioImport";
 import type { AgentReply } from "../../shared/agent";
+import { COMMANDS, command, patchedSetting, toggledSetting } from "../../shared/commands";
+import { ZONE_KIND_GROUPS } from "../../shared/menuTree";
+import { routeArrowsAround } from "./linkOps";
+import { addLegend } from "./legendOps";
+import { selectionInfo } from "./selectionInfo";
 
 const bridge = window.mydraw;
 
@@ -227,15 +242,15 @@ function useSystemTheme(): "light" | "dark" {
 
 interface DrawingViewProps {
   tab: Tab;
+  /** Style panel pinned: a change must re-render Excalidraw's UI. */
+  pinned: boolean;
   hidden: boolean;
   theme: "light" | "dark";
   settings: Settings | null;
   grid: GridSettings;
-  panels: MenuPanels;
   onApi(id: string, api: ExcalidrawImperativeAPI): void;
   onChange(id: string, elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles): void;
   onCommand(cmd: MenuCommand): void;
-  onSettings(patch: Partial<Settings>): void;
   onResolveConflict(id: string, reload: boolean): void;
   onOpenLink(id: string, link: string): void;
   onGridHealth(id: string, h: CanvasHealth): void;
@@ -243,20 +258,22 @@ interface DrawingViewProps {
 
 const GRID_OFF = { ...DEFAULT_GRID, enabled: false };
 
+/** At most one contextual tip in this time. */
+const TIP_GAP_MS = 3 * 60_000;
+
 const DrawingView = memo(function DrawingView({
   tab,
   hidden,
   theme,
   settings,
   grid,
-  panels,
   onApi,
   onChange,
   onCommand,
-  onSettings,
   onResolveConflict,
   onOpenLink,
   onGridHealth,
+  pinned,
 }: DrawingViewProps) {
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -333,7 +350,10 @@ const DrawingView = memo(function DrawingView({
           name={tab.title}
           UIOptions={UI_OPTIONS}
         >
-          <AppMenu settings={settings} panels={panels} onCommand={onCommand} onSettings={onSettings} />
+          {/* `pinned` only re-renders Excalidraw's LayerUI (it re-renders on new children), so a
+              pinned style panel shows at once (scripts/excalidrawPatch.mjs reads the flag). */}
+          <AppMenu settings={settings} onCommand={onCommand} pinned={pinned} />
+          <Welcome onCommand={onCommand} />
         </Excalidraw>
         <GridOverlay grid={layoutGrid.overlay ? grid : GRID_OFF} viewRef={gridView} registerRedraw={registerGridRedraw} extras={layoutGrid.overlay ? overlayGuides : undefined} />
         <FlowOverlay arrows={flowArrows} viewRef={gridView} dark={theme === "dark"} active={!hidden} registerRedraw={registerFlowRedraw} />
@@ -351,6 +371,19 @@ export function App() {
   const [findOpen, setFindOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  /** Help Center topic to open at (undefined = the start page). */
+  const [helpTopic, setHelpTopic] = useState<string | undefined>(undefined);
+  /** Text typed into the palette when it opens ("Template: "). */
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [importTab, setImportTab] = useState<"infra" | undefined>(undefined);
+  /** Getting-started tour: the step shown (null = closed). */
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Right-click menu of a tab. */
+  const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** First launch: the tour waits until the Set up window is closed. */
+  const tourPending = useRef(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const askOpenRef = useRef(false);
@@ -1224,8 +1257,18 @@ export function App() {
   // Excalidraw 0.18 has no API for context-menu items, so add ours to its menu when it opens and
   // fold its long runs (copy as, layers + flip, links, view toggles) into submenus (web/src/ctxMenu.ts).
   useEffect(() => {
-    const make = (cls: string, label: string, hint: string, run: () => void) => ctxItem({ cls, label, hint, run });
+    const make = (cls: string, label: string, hint: string, run: () => void, title?: string) => ctxItem({ cls, label, hint, run, title });
     const at = (menu: Element, testid: string) => menu.querySelector(`:scope > li[data-testid="${testid}"]`);
+    /** A row for a registry command (shared/commands.ts): its name, shortcut and description. */
+    const reg = (id: string, cls: string, short = false) => {
+      const c = command(id);
+      return make(cls, short && c.short ? c.short : c.title, c.shortcut ? sc(c.shortcut) : "", () => void onCommandRef.current(c.command), c.description);
+    };
+    /** Zone kinds in three short submenus (Cloud, Network, Platform) instead of one list of 16. */
+    const zoneGroups = (menu: Element, cls: string, run: (kind: string) => MenuCommand) =>
+      ZONE_KIND_GROUPS.map((g) =>
+        ctxSubmenu(menu, `md-ctx-zonegroup md-ctx-zonegroup-${g.label.toLowerCase()}`, g.label, g.kinds.map((k) => make(`${cls}-${k}`, HAND_ZONE_KINDS.find((z) => z.kind === k)?.label ?? k, "", () => void onCommandRef.current(run(k))))),
+      ).filter((x): x is HTMLLIElement => !!x);
     const augment = (menu: Element) => {
       if (menu.querySelector(`.${CTX_MARK}`)) return;
       const api = apis.current.get(activeRef.current);
@@ -1235,6 +1278,7 @@ export function App() {
       const copyAs = ctxSubmenu(menu, "md-ctx-copyas", "Copy as", [
         { testid: "copyAsPng", label: "PNG" },
         { testid: "copyAsSvg", label: "SVG" },
+        reg("file.copyMermaid", "md-ctx-copymermaid", true),
       ]);
       // Beside Cut / Copy / Paste when there are (selection menu), else where it was.
       if (copyAs) (at(menu, "paste")?.nextElementSibling?.matches("hr") ? at(menu, "paste")!.after(copyAs) : at(menu, "copyAsPng")?.before(copyAs));
@@ -1242,6 +1286,26 @@ export function App() {
         // Canvas menu: Excalidraw's view toggles -> View ›.
         const view = ctxSubmenu(menu, "md-ctx-view", "View", [{ testid: "gridMode" }, { testid: "objectsSnapMode" }, { testid: "zenMode" }, { testid: "viewMode" }, { testid: "stats" }]);
         if (view) at(menu, "gridMode")?.before(view);
+        // mydraw's own: put things on the canvas, select by type, tidy, ask Claude, help.
+        const insert = ctxSubmenu(menu, "md-ctx-insertsub", "Insert", [
+          reg("insert.table", "md-ctx-insert-table"),
+          ctxSubmenu(menu, "md-ctx-insert-zonesub", "Zone", zoneGroups(menu, "md-ctx-drawzone", (kind) => ({ type: "drawZone", kind })))!,
+          reg("insert.swimlanesRows", "md-ctx-insert-lanes"),
+          reg("insert.swimlanesColumns", "md-ctx-insert-lanecols"),
+          "sep",
+          reg("insert.stencil", "md-ctx-insert-stencil"),
+          reg("insert.template", "md-ctx-insert-template"),
+          reg("insert.legend", "md-ctx-insert-legend"),
+        ]);
+        const select = ctxSubmenu(
+          menu,
+          "md-ctx-selectsub",
+          "Select",
+          COMMANDS.filter((c) => c.id.startsWith("select.") && !c.needs).map((c) => reg(c.id, `md-ctx-select-${c.id.slice(7)}`, true)),
+        );
+        const ours = [insert, select, reg("arrange.tidy", "md-ctx-tidy"), ctxSeparator(), reg("claude.ask", "md-ctx-ask"), reg("help.center", "md-ctx-help"), ctxSeparator()].filter((x): x is HTMLLIElement | HTMLHRElement => !!x);
+        if (view) view.before(...ours);
+        else menu.append(...ours);
         tidySeparators(menu);
         return;
       }
@@ -1258,14 +1322,14 @@ export function App() {
       // CSS), which drop gradients, dashes, shadows and outlines.
       const styles = at(menu, "copyStyles");
       if (styles) {
-        const items = [make("md-ctx-copylook", "Copy look", "⌥⌘C", copyLook)];
-        if (loadedLook()) items.push(make("md-ctx-pastelook", "Paste look", "", pasteLook));
+        const items = [make("md-ctx-copylook", "Copy look", sc("copyLook"), copyLook, command("format.copyLook").description)];
+        if (loadedLook()) items.push(make("md-ctx-pastelook", "Paste look", "", pasteLook, command("format.pasteLook").description));
         if (typeof editStyleTarget(api) !== "string") {
           items.push(
             make("md-ctx-editstyle", "Edit style…", "", () => {
               const t = editStyleTarget(api);
               if (typeof t !== "string") setStyleEditing(t);
-            }),
+            }, command("format.editStyle").description),
           );
         }
         styles.before(...items);
@@ -1293,15 +1357,15 @@ export function App() {
         const traceNodes = selectedTraceNodes(api);
         const traceItems = traceNodes.length
           ? [
-              make("md-ctx-trace", "Trace dependencies", sc("trace"), () => void onCommandRef.current({ type: "trace" })),
-              ...(traceNodes.length === 2 ? [make("md-ctx-tracepath", "Trace path between", "", () => void onCommandRef.current({ type: "tracePath" }))] : []),
+              reg("trace.dependencies", "md-ctx-trace"),
+              ...(traceNodes.length === 2 ? [reg("trace.path", "md-ctx-tracepath")] : []),
             ]
           : [];
-        const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true))] : [];
+        const replaceItems = canReplaceSelection(api) ? [make("md-ctx-replace", "Replace with…", "", () => setReplacing(true), command("edit.replaceShape").description)] : [];
         // Image to diagram (item 17): a picture -> Claude rebuilds it beside it.
-        const pictureItems = selectedPicture(api) ? [make("md-ctx-rebuild", "Rebuild as diagram", "", () => void onCommandRef.current({ type: "imageToDiagram" }))] : [];
+        const pictureItems = selectedPicture(api) ? [make("md-ctx-rebuild", "Rebuild as diagram", sc("imageToDiagram"), () => void onCommandRef.current({ type: "imageToDiagram" }), command("claude.imageToDiagram").description)] : [];
         // Sketch cleanup (item 18): pen strokes -> shapes and arrows.
-        if (freehandOf(api, selectedIdList(api)).length) pictureItems.push(make("md-ctx-cleanup", "Clean up sketch", "", () => void onCommandRef.current({ type: "cleanUpSketch" })));
+        if (freehandOf(api, selectedIdList(api)).length) pictureItems.push(reg("arrange.cleanUpSketch", "md-ctx-cleanup"));
         // Components (item 19).
         const insts = instancesOfIds(api, selectedIdList(api));
         const component = ctxSubmenu(
@@ -1310,11 +1374,11 @@ export function App() {
           "Component",
           insts.length
             ? [
-                make("md-ctx-compedit", "Edit component", "", () => void onCommandRef.current({ type: "editComponent" })),
-                make("md-ctx-compselect", "Select all instances", "", () => void onCommandRef.current({ type: "selectInstances" })),
-                make("md-ctx-compdetach", "Detach instance", "", () => void onCommandRef.current({ type: "detachInstance" })),
+                reg("component.edit", "md-ctx-compedit"),
+                reg("edit.selectInstances", "md-ctx-compselect"),
+                reg("component.detach", "md-ctx-compdetach"),
               ]
-            : [make("md-ctx-compcreate", "Create component…", "", () => void onCommandRef.current({ type: "createComponent" }))],
+            : [reg("component.create", "md-ctx-compcreate")],
         )!;
         // Tables (item 20): row / column ops on the right-clicked cell.
         const els = api.getSceneElements() as El[];
@@ -1387,13 +1451,12 @@ export function App() {
             ])
           : null;
         const stencil = ctxSubmenu(menu, "md-ctx-stencilsub", "Stencil", [
-          make("md-ctx-save", "Save as stencil…", "", openSaveStencil),
-          make("md-ctx-quick", "Quick save as stencil", "⌥⌘S", quickSaveStencil),
+          make("md-ctx-save", "Save as stencil…", "", openSaveStencil, command("stencil.save").description),
+          make("md-ctx-quick", "Quick save as stencil", sc("quickSaveStencil"), quickSaveStencil, command("stencil.quickSave").description),
         ])!;
         // Zones: on a zone, its commands and kinds; on other shapes, put them in a new zone.
         const zSel = selectedZone(api);
         const zoneCmd = (cmd: MenuCommand) => () => void onCommandRef.current(cmd);
-        const kindRows = (cls: string, run: (kind: string) => () => void) => HAND_ZONE_KINDS.map((k) => make(`${cls}-${k.kind}`, k.label, "", run(k.kind)));
         // Swimlanes (item 24): on a lane (or a pool), the lane commands.
         const lSel = selectedLane(api);
         const vert = lSel ? (lSel.pool.customData?.mydrawPool as { orientation?: string } | undefined)?.orientation === "vertical" : false;
@@ -1417,19 +1480,48 @@ export function App() {
           ? [
               laneSub,
               ctxSubmenu(menu, "md-ctx-zonesub", "Zone", [
-                make("md-ctx-zone-rename", "Rename", "", zoneCmd({ type: "zoneOp", op: "rename" })),
-                make("md-ctx-zone-fit", "Fit to contents", "", zoneCmd({ type: "zoneOp", op: "fit" })),
-                make("md-ctx-zone-select", "Select contents", "", zoneCmd({ type: "zoneOp", op: "selectContents" })),
-                make("md-ctx-zone-fold", "Fold / unfold", "", zoneCmd({ type: "zoneOp", op: "fold" })),
+                reg("zone.rename", "md-ctx-zone-rename", true),
+                reg("zone.fit", "md-ctx-zone-fit", true),
+                reg("zone.selectContents", "md-ctx-zone-select", true),
+                reg("zone.fold", "md-ctx-zone-fold", true),
+                ctxSubmenu(menu, "md-ctx-zonekindsub", "Change kind", zoneGroups(menu, "md-ctx-zonekind", (kind) => ({ type: "zoneOp", op: "kind", kind })))!,
                 "sep",
-                make("md-ctx-zone-remove", "Remove zone (keep contents)", "", zoneCmd({ type: "zoneOp", op: "remove" })),
+                reg("zone.remove", "md-ctx-zone-remove", true),
               ]),
-              ctxSubmenu(menu, "md-ctx-zonekindsub", "Zone kind", kindRows("md-ctx-zonekind", (kind) => zoneCmd({ type: "zoneOp", op: "kind", kind }))),
             ]
           : selectedIdList(api).length
-            ? [ctxSubmenu(menu, "md-ctx-zonearoundsub", "Put in a zone", kindRows("md-ctx-zonearound", (kind) => zoneCmd({ type: "zoneAround", kind })))]
+            ? [ctxSubmenu(menu, "md-ctx-zonearoundsub", "Put in zone", zoneGroups(menu, "md-ctx-zonearound", (kind) => ({ type: "zoneAround", kind })))]
             : [];
-        anchor.before(...pictureItems, ...traceItems, ...replaceItems, ...(tableSub ? [tableSub] : []), ...zoneSubs.filter((x): x is HTMLLIElement => !!x), ...(layerSub ? [layerSub] : []), component, stencil, ctxSeparator());
+        // Two or more: line them up, size them, lay them out.
+        const many = selIds.length >= 2;
+        const regs = (ids: string[], prefix: string) => ids.map((id) => reg(id, `${prefix}-${id.split(".").pop()}`, true));
+        const layoutSub = many
+          ? ctxSubmenu(menu, "md-ctx-layoutsub", "Layout", [
+              ctxSubmenu(menu, "md-ctx-alignsub", "Align", regs(["arrange.alignLeft", "arrange.centerH", "arrange.alignRight", "arrange.alignTop", "arrange.centerV", "arrange.alignBottom"], "md-ctx-align"))!,
+              ...(selIds.length >= 3 ? [ctxSubmenu(menu, "md-ctx-distsub", "Distribute", regs(["arrange.distH", "arrange.distV"], "md-ctx-dist"))!] : []),
+              ctxSubmenu(menu, "md-ctx-samesub", "Make same size", regs(["arrange.sameWidth", "arrange.sameHeight", "arrange.sameSize"], "md-ctx-same"))!,
+              "sep",
+              reg("arrange.tidy", "md-ctx-tidy"),
+              ctxSubmenu(menu, "md-ctx-layoutas", "Lay out as", regs(LAYOUT_KINDS.map((k) => `layout.${k.id}`), "md-ctx-layout"))!,
+            ])
+          : null;
+        // Layers, components and stencils together: where the selection lives and how it is reused.
+        const linesOnly = api.getSceneElements().filter((e) => selIds.includes(e.id)).every((e) => e.type === "arrow" || e.type === "line");
+        const organize = ctxSubmenu(menu, "md-ctx-organize", "Organize", [...(layerSub ? [layerSub] : []), ...(linesOnly ? [] : [component, stencil])]);
+        const actionItems = selIds.length === 1 && !linesOnly ? [reg("action.set", "md-ctx-action")] : [];
+        anchor.before(
+          ...pictureItems,
+          ...traceItems,
+          ...replaceItems,
+          ...(tableSub ? [tableSub] : []),
+          ...zoneSubs.filter((x): x is HTMLLIElement => !!x),
+          ...(layoutSub ? [layoutSub] : []),
+          ...actionItems,
+          ...(organize ? [organize] : []),
+          ctxSeparator(),
+          reg("claude.ask", "md-ctx-ask"),
+          ctxSeparator(),
+        );
       }
       tidySeparators(menu);
     };
@@ -1460,7 +1552,7 @@ export function App() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "HelpDialog__btn md-help-link";
-      b.textContent = "mydraw features and shortcuts";
+      b.textContent = "mydraw Help Center";
       b.addEventListener("click", () => {
         apis.current.get(activeRef.current)?.updateScene({ appState: { openDialog: null } as never, captureUpdate: CaptureUpdateAction.NEVER });
         setHelpOpen(true);
@@ -1684,6 +1776,18 @@ export function App() {
     },
     [addTab, setActive, showToast],
   );
+
+  /** Help → Open sample drawing: a bundled drawing that shows the features, opened as a new untitled tab. */
+  const openSample = useCallback(async () => {
+    try {
+      const res = await fetch("samples/mydraw-tour.excalidraw");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const scene = await parseDrawing(await res.text());
+      addTab({ id: newId(), title: "mydraw tour", filePath: null, dirty: false, conflict: null, meta: scene.meta, initialData: initialDataFor(scene, settingsRef.current?.drawingStyle ?? "clean") });
+    } catch (e) {
+      showToast(`Could not open the sample drawing: ${(e as Error).message}`, true);
+    }
+  }, [addTab, showToast]);
 
   /** Follow a drill-down link from the drawing in tab `id`. */
   const onOpenLink = useCallback(
@@ -1913,6 +2017,7 @@ export function App() {
           if (apis.current.get(activeRef.current)) setExportOpen(true);
           return;
         case "commandPalette":
+          setPaletteQuery(cmd.query ?? "");
           if (apis.current.get(activeRef.current)) setPaletteOpen(true);
           return;
         case "togglePages":
@@ -2396,9 +2501,11 @@ export function App() {
           return;
         }
         case "importText":
+          setImportTab(cmd.tab);
           if (apis.current.get(activeRef.current)) setImportOpen(true);
           return;
         case "help":
+          setHelpTopic(cmd.topic);
           setHelpOpen(true);
           return;
         case "setup":
@@ -2516,6 +2623,90 @@ export function App() {
           return copyLook();
         case "pasteLook":
           return pasteLook();
+        case "toggleSetting":
+        case "setSetting": {
+          const s = settingsRef.current;
+          if (!s) return;
+          void bridge.updateSettings(cmd.type === "toggleSetting" ? toggledSetting(cmd.key, s) : patchedSetting(cmd.patch, s));
+          if (cmd.type === "setSetting" && "panelOrder" in cmd.patch) showToast("Panel sections are back in their default order.");
+          return;
+        }
+        case "arrange":
+          if (!runArrange(activeRef.current, cmd.action)) showToast(cmd.action.startsWith("Distribute") ? "Select at least 3 shapes or icons to distribute." : "Select at least 2 shapes or icons to align.", true);
+          return;
+        case "routeAround": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const { count: n, scope } = routeArrowsAround(api);
+          const where = scope === "all" ? " (the whole drawing)" : " (the selection and arrows attached to it)";
+          showToast(n ? `Routed ${n} arrow${n === 1 ? "" : "s"} around shapes${where}` : scope === "all" ? "No arrows to route" : "No arrows in or attached to the selection", !n);
+          return;
+        }
+        case "linkSelection":
+          return void linkSelectionToDrawing();
+        case "clearLinks":
+          return clearSelectionLinks();
+        case "addLegend": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          const n = addLegend(api);
+          showToast(n ? `Legend added (${n} row${n === 1 ? "" : "s"}). It explains colors, line styles and icons; add it again after changes` : "Nothing to explain yet: a legend lists the kinds of shapes, arrows and icons in the drawing", !n);
+          return;
+        }
+        case "arrangePanel":
+          return toggleArranging();
+        case "applyTemplate":
+          try {
+            await bridge.applyTemplate(cmd.name);
+          } catch (e) {
+            showToast(`Template failed: ${(e as Error).message}`, true);
+          }
+          return;
+        case "excalidrawHelp":
+          return openExcalidrawHelp();
+        case "tour":
+          setHelpOpen(false);
+          setTourStep(0);
+          return;
+        case "whatsNew":
+          setWhatsNewOpen(true);
+          return;
+        case "sampleDrawing":
+          return void openSample();
+        case "settings":
+          setSettingsOpen(true);
+          return;
+        case "tabOp": {
+          const tab = getTab(cmd.tabId);
+          if (!tab) return;
+          const at = ts.findIndex((t) => t.id === cmd.tabId);
+          if (cmd.op === "close") return closeTab(cmd.tabId);
+          if (cmd.op === "closeOthers" || cmd.op === "closeRight") {
+            const victims = cmd.op === "closeOthers" ? ts.filter((t) => t.id !== cmd.tabId) : ts.slice(at + 1);
+            setActive(cmd.tabId);
+            for (const t of victims) await closeTab(t.id);
+            return;
+          }
+          if (cmd.op === "duplicate") {
+            const api = apis.current.get(cmd.tabId);
+            if (!api) return;
+            const copy: Tab = {
+              id: newId(),
+              title: `${tab.title.replace(/\.excalidraw$/i, "")} copy`,
+              filePath: null,
+              dirty: true,
+              conflict: null,
+              initialData: initialDataFor({ elements: api.getSceneElements().map((e) => ({ ...e })) as never, appState: { viewBackgroundColor: api.getAppState().viewBackgroundColor } as never, files: api.getFiles() as never }, settingsRef.current?.drawingStyle ?? "clean"),
+            };
+            commitTabs((list) => [...list.slice(0, at + 1), copy, ...list.slice(at + 1)]);
+            setActive(copy.id);
+            return;
+          }
+          if (!tab.filePath) return showToast("This drawing isn't saved to a file yet", true);
+          if (cmd.op === "reveal") return void bridge.revealFile(tab.filePath);
+          await bridge.copyToClipboard({ text: tab.filePath });
+          return showToast("Path copied");
+        }
       }
     },
     [closeTab, newTab, openFiles, openSaveStencil, quickSaveStencil, copyLook, pasteLook, save, setActive, showToast, toggleLint, togglePinPanel, togglePages, togglePanel, setGridPanel, setFlowsPanel, openDraft, runDraftAction],
@@ -2622,6 +2813,14 @@ export function App() {
         if (setup.packaged && (!settings.setupShown || setup.location.state === "move")) setSetupOpen(true);
       } catch {
         // not important enough to bother anyone
+      }
+      // Help: the tour once on a new install; What's new once after an update (a new install has nothing new).
+      if (!bridge.isTest) {
+        if (!settings.help.tourDone) tourPending.current = true;
+        if (settings.help.lastVersion !== APP_VERSION) {
+          if (settings.help.lastVersion && settings.help.tourDone) setWhatsNewOpen(true);
+          void bridge.updateSettings({ help: { ...settings.help, lastVersion: APP_VERSION } });
+        }
       }
     })();
   }, [commitTabs, newTab, openFiles, setActive, showToast]);
@@ -3232,6 +3431,71 @@ export function App() {
     };
   }, [insertItem, newTab, patchTab, save]);
 
+  // The menus grey out commands that don't apply and check the panels that are open.
+  useEffect(() => {
+    const api = apis.current.get(activeId);
+    let pinned = false;
+    try {
+      pinned = !!api && selectionPinState(api) === "pinned";
+    } catch {
+      // no selection state yet
+    }
+    setUiState({
+      selection: selectionInfo(api, tabs.find((t) => t.id === activeId)),
+      checks: {
+        "panel:stencils": menuPanels.stencils,
+        "panel:pages": menuPanels.pages,
+        "panel:lint": menuPanels.lint,
+        "panel:minimap": menuPanels.minimap,
+        "panel:layers": !!menuPanels.layers,
+        "panel:code": menuPanels.code,
+        "panel:pinned": menuPanels.pinned,
+        "panel:flows": flowsOpen,
+        "drawing:jumps": !!menuPanels.jumps,
+        "selection:pinned": pinned,
+      },
+    });
+  }, [selTick, tuneTick, activeId, tabs, menuPanels, flowsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Panels' "?" buttons (web/src/helpEvent.ts).
+  useEffect(() => {
+    const on = (e: Event) => {
+      setHelpTopic((e as CustomEvent<string>).detail);
+      setHelpOpen(true);
+    };
+    window.addEventListener(HELP_EVENT, on);
+    return () => window.removeEventListener(HELP_EVENT, on);
+  }, []);
+
+  // Contextual tips (shared/tips.ts): one about what is selected, each once, at most one every few minutes.
+  const lastTipAt = useRef(0);
+  useEffect(() => {
+    const s = settingsRef.current;
+    if (bridge.isTest || !s?.help.tips || tourStep !== null || Date.now() - lastTipAt.current < TIP_GAP_MS) return;
+    const timer = setTimeout(() => {
+      const tip = pickTip(getUiState().selection, settingsRef.current?.help.seenTips ?? []);
+      const now = settingsRef.current;
+      if (!tip || !now) return;
+      lastTipAt.current = Date.now();
+      showToast(tip.text);
+      void bridge.updateSettings({ help: { ...now.help, seenTips: [...now.help.seenTips, tip.id] } });
+    }, 1200); // the selection has to stay a moment: no tips while clicking around
+    return () => clearTimeout(timer);
+  }, [selTick, tourStep, showToast]);
+
+  useEffect(() => {
+    if (tourPending.current && !setupOpen && settings) {
+      tourPending.current = false;
+      setTourStep(0);
+    }
+  }, [setupOpen, settings]);
+  const endTour = useCallback(() => {
+    setTourStep(null);
+    const s = settingsRef.current;
+    if (s && !s.help.tourDone) void bridge.updateSettings({ help: { ...s.help, tourDone: true } });
+    document.querySelector<HTMLElement>(`[data-md-tab="${activeRef.current}"] .excalidraw`)?.focus();
+  }, []);
+
   paletteOpenRef.current = paletteOpen;
   const activeApi = apis.current.get(activeId);
   return (
@@ -3249,6 +3513,8 @@ export function App() {
         askOpen={askOpen}
         askBusy={askStatus === "starting" || askStatus === "running"}
         onAsk={() => void onCommand({ type: "askClaude" })}
+        onHelp={() => void onCommand({ type: "help" })}
+        onTabMenu={(id, x, y) => setTabMenu({ id, x, y })}
         dataErrors={dataErrors}
         agentTabs={settings?.askClaude.showActivity === false ? [] : agentTabs}
         onDataWarning={(id) => {
@@ -3269,14 +3535,13 @@ export function App() {
             theme={theme}
             settings={settings}
             grid={settings?.grid ?? DEFAULT_GRID}
-            panels={menuPanels}
             onApi={onApi}
             onChange={onChange}
             onCommand={onCommandSync}
-            onSettings={onSettings}
             onResolveConflict={onResolveConflict}
             onOpenLink={onOpenLink}
             onGridHealth={onGridHealth}
+            pinned={panelPinned}
           />
         ))}
         {styleHost && createPortal(<><StyleSection api={apis.current.get(activeId)} tick={selTick} changeTick={tuneTick} onToast={showToast} custom={customColor} palette={palette} onCustomChange={setCustomColor} onPick={() => setPicking((v) => !v)} picking={picking} icons={icons} onIconColor={recolorIcons} pinned={panelPinned} onTogglePin={togglePinPanel} brushing={brushing} onBrush={() => (brushing ? setBrushing(false) : copyLook())} /><IconStyleSection key={`iconstyle-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} settings={settings} onSettings={onSettings} onToast={showToast} /><ShadowSection key={`shadow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} palette={palette} onToast={showToast} /><ZoneSection key={`zone-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><JumpSection key={`jump-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><FlowSection key={`flow-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onToast={showToast} /><LayoutSection key={`layout-${activeId}`} api={apis.current.get(activeId)} tick={tuneTick + selTick} onCommand={(cmd) => void onCommand(cmd)} /><PropertiesSection api={apis.current.get(activeId)} tick={tuneTick} /></>, styleHost)}
@@ -3515,9 +3780,44 @@ export function App() {
           }}
         />
       )}
+      {tourStep !== null && <Tour step={tourStep} onStep={setTourStep} onDone={endTour} />}
+      {whatsNewOpen && (
+        <WhatsNew
+          onClose={() => setWhatsNewOpen(false)}
+          onHelp={() => {
+            setWhatsNewOpen(false);
+            setHelpTopic(undefined);
+            setHelpOpen(true);
+          }}
+        />
+      )}
+      {tabMenu && tabs.some((t) => t.id === tabMenu.id) && (() => {
+        const i = tabs.findIndex((t) => t.id === tabMenu.id);
+        const t = tabs[i];
+        const op = (o: "close" | "closeOthers" | "closeRight" | "duplicate" | "reveal" | "copyPath") => () => void onCommand({ type: "tabOp", op: o, tabId: t.id });
+        const rows: PopupRow[] = [
+          { label: "Close", hint: sc("closeTab"), run: op("close") },
+          { label: "Close other tabs", disabled: tabs.length < 2, run: op("closeOthers") },
+          { label: "Close tabs to the right", disabled: i === tabs.length - 1, run: op("closeRight") },
+          "sep",
+          { label: "Duplicate", hint: "as a new unsaved drawing", disabled: !!t.draft, run: op("duplicate") },
+          { label: "Save as…", run: () => void save(t.id, true) },
+          "sep",
+          { label: "Show in Finder", disabled: !t.filePath, run: op("reveal") },
+          { label: "Copy file path", disabled: !t.filePath, run: op("copyPath") },
+        ];
+        return <PopupMenu kind="tab" x={tabMenu.x} y={tabMenu.y} rows={rows} onClose={() => setTabMenu(null)} />;
+      })()}
+      {settingsOpen && settings && <SettingsDialog settings={settings} onSettings={onSettings} onCommand={onCommandSync} onClose={() => setSettingsOpen(false)} />}
       {helpOpen && (
-        <HelpDialog
+        <HelpCenter
+          topic={helpTopic}
           onOpenExcalidraw={openExcalidrawHelp}
+          onRun={(id) => {
+            setHelpOpen(false);
+            document.querySelector<HTMLElement>(`[data-md-tab="${activeRef.current}"] .excalidraw`)?.focus();
+            setTimeout(() => void onCommandRef.current(command(id).command), 0);
+          }}
           onClose={() => {
             setHelpOpen(false);
             // Excalidraw handles shortcuts only while focus is inside it: give it back.
@@ -3525,7 +3825,7 @@ export function App() {
           }}
         />
       )}
-      {importOpen && activeApi && <ImportDialog onClose={() => setImportOpen(false)} onDone={showToast} onImage={(focus) => void onCommandRef.current({ type: "imageToDiagram", pick: true, focus })} />}
+      {importOpen && activeApi && <ImportDialog initialTab={importTab} onClose={() => setImportOpen(false)} onDone={showToast} onImage={(focus) => void onCommandRef.current({ type: "imageToDiagram", pick: true, focus })} />}
       {scaleOpen && activeApi && <ScaleDialog api={activeApi} onClose={() => setScaleOpen(false)} onDone={showToast} />}
       {masterOpen && activeApi && <MasterPageDialog key={`master-${activeId}`} tabId={activeId} api={activeApi} onClose={() => setMasterOpen(false)} onDone={showToast} />}
       {rulesOpen && activeApi && <RulesDialog key={`rules-${activeId}`} api={activeApi} onClose={() => setRulesOpen(false)} />}
@@ -3576,8 +3876,10 @@ export function App() {
       {findOpen && activeApi && <FindReplace key={activeId} api={activeApi} onClose={() => setFindOpen(false)} onToast={showToast} />}
       {paletteOpen && activeApi && (
         <CommandPalette
+          initialQuery={paletteQuery}
           onClose={() => {
             setPaletteOpen(false);
+            setPaletteQuery("");
             // Excalidraw only handles shortcuts while focus is inside it: give it back now, before the
             // chosen action runs, so a dialog or panel it opens keeps the focus it takes.
             document.querySelector<HTMLElement>(`[data-md-tab="${activeRef.current}"] .excalidraw`)?.focus();

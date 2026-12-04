@@ -77,3 +77,18 @@ export function addPage(api: ExcalidrawImperativeAPI): string {
   zoomToPage(api, made.id);
   return made.id;
 }
+
+/** Select what is on a page (its frame's children). Returns how many. */
+export function selectPageContents(api: ExcalidrawImperativeAPI, id: string): number {
+  const kids = api.getSceneElements().filter((e) => e.frameId === id);
+  api.updateScene({ appState: { selectedElementIds: Object.fromEntries(kids.map((e) => [e.id, true])) } as never, captureUpdate: "NEVER" as never });
+  return kids.length;
+}
+
+/** Delete a page and everything on it. One undo step. */
+export function deletePage(api: ExcalidrawImperativeAPI, id: string): void {
+  const scene = api.getSceneElements() as El[];
+  const kids = scene.filter((e) => e.id === id || e.frameId === id).map((e) => e.id);
+  const gone = new Set(withGroupsAndLabels(kids, scene).map((e) => e.id));
+  commitElements(api, scene.filter((e) => gone.has(e.id)).map((e) => newElementWith(e, { isDeleted: true } as never)));
+}

@@ -10,7 +10,8 @@ import type { QuickConnectSettings } from "./quickBindings";
 import type { CaptionFontMode, IconSketchLook, IconStyleSetting } from "./iconSketch";
 import type { UpdateAction, UpdateStatus } from "./update";
 import type { InstallTarget, SetupAction, SetupStatus } from "./setup";
-import type { AskEvent, AskRequest, AskSettings } from "./askClaude";
+import type { AskEvent, AskModel, AskRequest, AskSettings } from "./askClaude";
+import type { ArrangeAction, UiState } from "./commands";
 
 // Types shared by the Electron main process, the preload bridge and the renderer.
 
@@ -57,7 +58,26 @@ export interface Settings {
   rulers: boolean;
   /** Sketch cleanup (item 18): turn a clear pen stroke into its shape as soon as it is drawn. */
   recognizeShapes: boolean;
+  /** Help and discovery: tips while working, the getting-started tour, the What's new dialog. */
+  help: HelpSettings;
 }
+
+export interface HelpSettings {
+  /** "Did you know?" tips while working (shared/tips.ts). */
+  tips: boolean;
+  /** The getting-started tour was finished or skipped (it opens once on a new install). */
+  tourDone: boolean;
+  /** Tips already shown, so each shows once. */
+  seenTips: string[];
+  /** The version What's new was last shown for (null = never: a new install doesn't get it). */
+  lastVersion: string | null;
+}
+
+/** Settings a menu check mark turns on and off (MenuCommand toggleSetting). */
+export type SettingToggle = "autosave" | "recognizeShapes" | "spellcheck" | "updates" | "tips" | "claudeActivity" | "claudeFollow";
+
+/** Settings a menu radio item sets (MenuCommand setSetting). */
+export type SettingPatch = { theme: ThemeSetting } | { drawingStyle: DrawingStyle } | { model: AskModel } | { panelOrder: [] };
 
 export interface SpellcheckSettings {
   enabled: boolean;
@@ -190,7 +210,6 @@ export type MenuCommand =
   | { type: "quickSaveStencil" }
   | { type: "copyLook" }
   | { type: "pasteLook" }
-  | { type: "commandPalette" }
   | { type: "findReplace" }
   | { type: "togglePages" }
   | { type: "toggleLint" }
@@ -271,8 +290,6 @@ export type MenuCommand =
   | { type: "dimensionLine" }
   | { type: "measureLines" }
   | { type: "inventory" }
-  | { type: "help" }
-  | { type: "importText" }
   | { type: "quickConnectSettings" }
   | { type: "fonts" }
   | { type: "toggleBold" }
@@ -299,7 +316,31 @@ export type MenuCommand =
    */
   | { type: "imageToDiagram"; pick?: boolean; focus?: string }
   /** Item 18: the selected freehand strokes (or all of them) -> shapes and bound arrows. */
-  | { type: "cleanUpSketch" };
+  | { type: "cleanUpSketch" }
+  // ----- commands added with the command registry (shared/commands.ts) -----
+  /** Open the palette, optionally with a query typed in ("Template: "). */
+  | { type: "commandPalette"; query?: string }
+  /** Import dialog, optionally on its Infrastructure tab. */
+  | { type: "importText"; tab?: "infra" }
+  | { type: "toggleSetting"; key: SettingToggle }
+  | { type: "setSetting"; patch: SettingPatch }
+  /** Align / distribute (Excalidraw's own buttons). */
+  | { type: "arrange"; action: ArrangeAction }
+  | { type: "routeAround" }
+  | { type: "linkSelection" }
+  | { type: "clearLinks" }
+  | { type: "addLegend" }
+  | { type: "arrangePanel" }
+  | { type: "applyTemplate"; name: string }
+  /** Help Center, optionally at a topic. */
+  | { type: "help"; topic?: string }
+  | { type: "excalidrawHelp" }
+  | { type: "tour" }
+  | { type: "whatsNew" }
+  | { type: "sampleDrawing" }
+  | { type: "settings" }
+  // ----- tab, page and layer right-click menus -----
+  | { type: "tabOp"; op: "close" | "closeOthers" | "closeRight" | "duplicate" | "reveal" | "copyPath"; tabId: string };
 
 export interface MydrawBridge {
   platform: string;
@@ -329,6 +370,8 @@ export interface MydrawBridge {
   openLink(link: string, baseFile: string | null): Promise<LinkResult>;
   /** Enter or leave the window's full-screen mode (presentation mode). */
   setFullScreen(on: boolean): void;
+  /** Selection and panel state, so the menu bar can grey out and check its items. */
+  setUiState(state: UiState): void;
   /** The window left full screen by itself (the user did it): end the presentation. */
   onPresentationEnded(cb: () => void): () => void;
   /** Ask for a drawing to link to; returns its absolute path (nothing is opened). */

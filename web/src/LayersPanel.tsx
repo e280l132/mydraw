@@ -10,6 +10,8 @@ import { allTags, DEFAULT_LAYER_ID, layerCounts } from "../../shared/layers";
 import { LAYERS_EVENT } from "./drawingMeta";
 import { addLayer, deleteLayer, layerView, moveToLayer, onLayersChange, patchLayer, reorderLayer, setActiveLayer, setTagFilter } from "./layerOps";
 import { selectInApp } from "./selectOps";
+import { PopupMenu, type PopupRow } from "./PopupMenu";
+import { openHelp } from "./helpEvent";
 
 interface Props {
   getApi(): ExcalidrawImperativeAPI | undefined;
@@ -48,6 +50,7 @@ export function LayersPanel({ getApi, onClose, onToast }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const api = getApi();
 
   useEffect(() => {
@@ -112,11 +115,29 @@ export function LayersPanel({ getApi, onClose, onToast }: Props) {
     });
   };
 
+  const selectLayer = (id: string) => selectInApp(api, scene.filter((e) => ((e.customData?.mydrawLayer as string | undefined) ?? DEFAULT_LAYER_ID) === id || (id === DEFAULT_LAYER_ID && !view.layers.some((x) => x.id === e.customData?.mydrawLayer))).map((e) => e.id));
+  const removeLayer = (id: string) => run(() => `Layer “${view.layers.find((x) => x.id === id)?.name}” deleted: ${deleteLayer(api, id)} element(s) moved to ${view.layers.find((x) => x.id === DEFAULT_LAYER_ID)?.name ?? "the default layer"}`);
+  const menuRows = (l: (typeof top)[number]): PopupRow[] => [
+    { label: "Make active", hint: "new shapes go here", disabled: l.id === view.active, run: () => run(() => void setActiveLayer(api, l.id)) },
+    { label: "Rename…", run: () => setRenaming(l.id) },
+    "sep",
+    { label: l.visible ? "Hide" : "Show", run: () => run(() => void patchLayer(api, l.id, { visible: !l.visible })) },
+    { label: l.locked ? "Unlock" : "Lock", run: () => run(() => void patchLayer(api, l.id, { locked: !l.locked })) },
+    "sep",
+    { label: "Select contents", disabled: !counts[l.id] || !l.visible || l.locked, run: () => run(() => selectLayer(l.id)) },
+    { label: "Move selection here", disabled: !selected.length, run: () => run(() => `${moveToLayer(api, l.id, selected)} element(s) moved to “${l.name}”`) },
+    "sep",
+    { label: "Delete layer", hint: "its shapes stay", danger: true, disabled: l.id === DEFAULT_LAYER_ID, run: () => removeLayer(l.id) },
+  ];
+
   return (
     <div className="md-flows md-layers" role="dialog" aria-label="Layers" style={pos ? { left: pos.left, top: pos.top } : { right: 16, top: 160 }} onKeyDown={(e) => e.stopPropagation()}>
       <div className="md-flows-head md-layers-head" onPointerDown={onHeadDown}>
         <span>Layers</span>
         <span className="md-flows-headbtns">
+          <button type="button" className="md-minimap-close md-panel-help" aria-label="Help about layers" title="How layers and tags work" onClick={() => openHelp("layers")}>
+            ?
+          </button>
           <button type="button" className="md-minimap-close md-layers-close" aria-label="Close layers" title="Close" onClick={onClose}>
             ×
           </button>
@@ -128,6 +149,11 @@ export function LayersPanel({ getApi, onClose, onToast }: Props) {
             key={l.id}
             className={`md-layer-row${l.id === view.active ? " on" : ""}${over === i ? " drop" : ""}${l.visible ? "" : " hidden"}`}
             data-layer={l.id}
+            title="Right-click for more"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ id: l.id, x: e.clientX, y: e.clientY });
+            }}
             draggable={renaming !== l.id}
             onDragStart={(e) => {
               setDragging(l.id);
@@ -175,11 +201,11 @@ export function LayersPanel({ getApi, onClose, onToast }: Props) {
                 {l.name}
               </button>
             )}
-            <button type="button" className="md-layer-count" title="Select what is in this layer" disabled={!counts[l.id] || !l.visible || l.locked} onClick={() => run(() => selectInApp(api, scene.filter((e) => ((e.customData?.mydrawLayer as string | undefined) ?? DEFAULT_LAYER_ID) === l.id || (l.id === DEFAULT_LAYER_ID && !view.layers.some((x) => x.id === e.customData?.mydrawLayer))).map((e) => e.id)))}>
+            <button type="button" className="md-layer-count" title="Select what is in this layer" disabled={!counts[l.id] || !l.visible || l.locked} onClick={() => run(() => selectLayer(l.id))}>
               {counts[l.id] ?? 0}
             </button>
             {l.id !== DEFAULT_LAYER_ID ? (
-              <button type="button" className="md-layer-delete" title="Delete this layer (its shapes move to the default layer)" onClick={() => run(() => `Layer “${l.name}” deleted: ${deleteLayer(api, l.id)} element(s) moved to ${view.layers.find((x) => x.id === DEFAULT_LAYER_ID)?.name ?? "the default layer"}`)}>
+              <button type="button" className="md-layer-delete" title="Delete this layer (its shapes move to the default layer)" onClick={() => removeLayer(l.id)}>
                 ×
               </button>
             ) : (
@@ -227,6 +253,7 @@ export function LayersPanel({ getApi, onClose, onToast }: Props) {
           </button>
         )}
       </div>
+      {menu && top.find((l) => l.id === menu.id) && <PopupMenu kind="layer" x={menu.x} y={menu.y} rows={menuRows(top.find((l) => l.id === menu.id)!)} onClose={() => setMenu(null)} />}
       <p className="md-layers-note">Layer changes are saved with the drawing; they are not undone with ⌘Z.</p>
     </div>
   );
