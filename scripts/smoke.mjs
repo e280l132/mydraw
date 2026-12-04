@@ -901,6 +901,7 @@ const ctxShape = await page.evaluate(() => {
 assert.match(ctxShape.first, /^Pin in place/, `context menu starts with Pin in place: ${ctxShape.first}`);
 assert.deepEqual(ctxShape.subs, ["Copy as", "Arrange", "Link", "Put in zone", "Organize"], `context submenus: ${ctxShape.subs}`);
 assert.equal(ctxShape.foldedShown, false, "folded Excalidraw items are hidden");
+assert.equal(await page.$eval('.context-menu li[data-testid="wrapSelectionInFrame"] .context-menu-item__label', (e) => e.textContent), "Make a page from selection", "frames are called pages: Make a page from selection");
 assert.equal(ctxShape.doubleSep, false, "no stray separators");
 await page.hover(".context-menu .md-ctx-organize");
 await page.hover(".context-menu .md-ctx-stencilsub");
@@ -1363,7 +1364,7 @@ await call("select", { ids: ["br4"] });
 await page.evaluate(() => document.querySelector(".md-drawing:not([style*='none']) .excalidraw-container")?.focus());
 await page.keyboard.press("Shift+Alt+Meta+V");
 await waitFor(async () => JSON.stringify(await brGrad("br4")) === JSON.stringify(br1Grad), "⇧⌥⌘V pastes the look");
-assert.ok(!(await page.$(".md-hist")), "⇧⌥⌘V does not open version history");
+assert.equal(!!(await page.$(".md-hist")), false, "⇧⌥⌘V does not open version history");
 await page.keyboard.press("Meta+Z");
 await waitFor(async () => (await brGrad("br4")) === undefined, "one undo takes the pasted look off");
 // Agent: copy_look.
@@ -2156,6 +2157,9 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
   await page.keyboard.press(`${MOD}+Alt+KeyJ`);
   await page.waitForSelector(".md-ask");
+  assert.equal(await page.evaluate(() => window.mydraw.askAvailable()), true, "the (fake) claude command is found");
+  await sleep(300);
+  assert.equal(!!(await page.$(".md-ask-noclaude")), false, "no Claude Code notice when claude is there");
   assert.equal(await page.$eval(".md-ask-send", (b) => b.disabled), true, "Ask needs text");
   await page.selectOption(".md-ask-model", "haiku");
   await waitFor(async () => (await getSettings()).askClaude.model === "haiku", "model saved in settings");
@@ -3151,6 +3155,7 @@ await waitFor(async () => (await page.locator(".md-popup-menu").count()) === 0, 
   // An empty drawing welcomes: ways to start, from the command registry.
   await page.waitForSelector(`[data-md-tab="${fresh}"] .welcome-screen-center .md-welcome-item[data-cmd="claude.ask"]`);
   assert.ok(await page.isVisible(`[data-md-tab="${fresh}"] .md-welcome-item[data-cmd="insert.template"]`), "welcome offers templates");
+  assert.ok(await page.isVisible(`[data-md-tab="${fresh}"] .md-welcome-item[data-cmd="claude.setup"]`), "welcome offers Claude Code set up");
   const box = await canvas.boundingBox();
   await page.mouse.click(box.x + box.width * 0.85, box.y + box.height * 0.45, { button: "right" }); // beside the welcome screen
   await page.waitForSelector(".context-menu .md-ctx-insertsub");
@@ -4202,6 +4207,15 @@ await page.keyboard.press(`${MOD}+Alt+Enter`);
 await page.waitForSelector(".md-present");
 assert.equal(await slideState(), "0/1|Drawing");
 await page.waitForSelector(".md-present-slide", { timeout: 15000 });
+// L: laser pointer on (a canvas over the slide, no cursor), drawn where the mouse goes; L again: off.
+await page.keyboard.press("l");
+await page.waitForSelector(".md-present.laser .md-laser");
+await page.mouse.move(400, 400);
+await page.mouse.move(500, 420, { steps: 5 });
+assert.equal(await page.getAttribute(".md-present-laser", "aria-pressed"), "true", "the HUD button shows the laser is on");
+assert.equal(await slideState(), "0/1|Drawing", "the laser key doesn't change slides");
+await page.keyboard.press("l");
+await waitFor(async () => !(await page.$(".md-laser")), "L again turns the laser off");
 await page.click('.md-present-hud button[aria-label="End presentation"]');
 await waitFor(async () => !(await page.$(".md-present")), "the close button leaves too");
 
@@ -4226,6 +4240,7 @@ fs.writeFileSync(notDrawing, "this is not json");
 const tabsBeforeBad = (await t((x) => x.state())).tabs.length;
 await assert.rejects(call("open_drawing", { path: notDrawing }), "open_drawing reports the failure");
 await waitFor(async () => !(await page.evaluate(() => window.mydraw.getSettings())).recentFiles.includes(notDrawing), "a file that failed to open leaves Open Recent");
+assert.match(await page.textContent(".md-toast.error"), /isn't an Excalidraw drawing, or it is damaged/, "the error says so in plain words");
 assert.equal((await t((x) => x.state())).tabs.length, tabsBeforeBad, "no tab for a file that failed to open");
 
 step("File → New from template opens a new tab; the current drawing keeps its shapes");
@@ -4240,6 +4255,31 @@ await page.keyboard.press("Enter");
 await waitFor(async () => (await call("get_scene")).elements.length > 0, "the template fills the new tab");
 await call("activate_drawing", { drawing: tplFrom });
 assert.equal((await call("get_scene")).elements.length, tplCount, "the drawing that was open is untouched");
+
+step("File → Print: the PDF pages go to the print dialog (skipped in tests), no error");
+assert.equal(await page.evaluate(() => window.mydraw.printDocument("<!doctype html><p>x</p>")), false, "print IPC loads the page; tests skip the dialog");
+await assert.rejects(page.evaluate(() => window.mydraw.printDocument("not html")), "print refuses anything but the PDF page");
+// A small drawing of its own keeps the step quick. Checks compare text, not element handles: a failed
+// assert.equal on a Playwright handle makes Node format its whole object graph (gigabytes).
+await call("new_drawing", { title: "Print" });
+await call("add_elements", { elements: [{ type: "rectangle", id: "pr1", x: 300, y: 300, width: 160, height: 80, label: "Print me" }] });
+await t((x) => x.command({ type: "print" }));
+await sleep(1500);
+const printToast = await page.$eval(".md-toast.error", (e) => e.textContent).catch(() => "");
+assert.ok(!/print/i.test(printToast), `printing the drawing reports no error: ${printToast}`);
+
+step("File → Save as template: the drawing goes into My Templates and the palette offers it with the built-in templates");
+await t((x) => x.command({ type: "saveTemplate" }));
+await page.waitForSelector(".md-form input");
+assert.equal(await page.$(".md-form select"), null, "a template has no collection to pick");
+await page.fill(".md-form input", "Smoke template");
+await page.click(".md-form button.primary");
+const myTpl = await waitFor(async () => (await t((x) => x.library())).items.find((i) => i.collection === "My Templates" && i.name === "Smoke template"), "template saved to My Templates");
+assert.equal(myTpl.kind, "stencil");
+await t((x) => x.command({ type: "commandPalette", query: "Template: Smoke" }));
+await page.waitForSelector(".md-pal-input");
+await waitFor(async () => (await page.textContent(".md-pal-list")).includes("Template: Smoke template"), "the palette lists your template");
+await page.keyboard.press("Escape");
 
 step("Layout grid: painted inside Excalidraw's canvas behind shapes, Excalidraw's own grid hidden, live snapping, ⌘', clean files, fallback");
 // If this step fails after an Excalidraw upgrade, read EXCALIDRAW-UPGRADE.md.

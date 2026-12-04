@@ -2390,6 +2390,16 @@ body.md-panel-dragging * {
   max-height: calc(100vh - 120px);
 }
 
+.md-ask-noclaude {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #f08c00 12%, transparent);
+  font-size: 12.5px;
+}
+.md-ask-noclaude p {
+  margin: 0 0 6px;
+}
 .md-ask-head {
   display: flex;
   align-items: center;
@@ -3677,8 +3687,24 @@ body.md-panel-dragging * {
   cursor: default;
 }
 
-.md-present.idle {
+.md-present.idle,
+.md-present.laser {
   cursor: none;
+}
+.md-laser {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 2;
+}
+.md-present-laser {
+  color: #ff2828;
+  opacity: 0.55;
+}
+.md-present-laser.on {
+  opacity: 1;
 }
 
 .md-present-slide {

@@ -112,7 +112,7 @@ export function PropertiesSection({ api, tick }: Props) {
         <span className="md-legend-text">Properties</span>
         {collapsed && setCount > 0 && <span className="md-props-count">{setCount} set</span>}
         {pinned && (
-          <span className="md-props-pinned" title="Pinned: Tidy, Re-layout, align, snap and Claude keep it in place">
+          <span className="md-props-pinned" title="Pinned: Tidy, Auto layout, align, snap and Claude keep it in place">
             <PinIcon size={11} /> Pinned
           </span>
         )}

@@ -13,6 +13,7 @@ export const SHORTCUTS = {
   saveAs: "⇧⌘S",
   closeTab: "⌘W",
   export: "⇧⌘E",
+  print: "⌘P",
   switchTab: "⌘1–9",
   palette: "⌘K",
   paletteAlways: "⇧⌘P",

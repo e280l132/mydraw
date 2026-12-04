@@ -10,7 +10,7 @@ import { applyDash } from "./dashOps";
 import { applyGradient, gradientTargets } from "./gradientOps";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import type { LibraryIndex, LibraryItem } from "../../shared/library";
+import { MY_TEMPLATES, type LibraryIndex, type LibraryItem } from "../../shared/library";
 import type { MenuCommand, Settings } from "../../shared/types";
 import { sc } from "../../shared/shortcuts";
 import type { PaletteItem } from "./CommandPalette";
@@ -276,6 +276,15 @@ export function buildPaletteItems(c: PaletteContext): PaletteItem[] {
 
   // ----- stencils -----
   for (const item of c.library?.items ?? []) {
+    // Your templates sit with the built-in ones ("Template: " in the palette, New from template).
+    if (item.collection === MY_TEMPLATES) {
+      add("Insert", `Template: ${item.name}`, () => c.insertItem(item), {
+        keywords: `my template yours saved starter ${item.tags.join(" ")}`,
+        hint: "yours",
+        description: "Your template (File → Save as template…). Delete or rename it in the stencils panel, My Templates.",
+      });
+      continue;
+    }
     add(item.collection, `Insert ${item.name}`, () => c.insertItem(item), {
       keywords: `stencil icon ${item.groups.join(" ")} ${item.tags.join(" ")}`,
     });

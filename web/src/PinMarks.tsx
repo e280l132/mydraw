@@ -1,5 +1,5 @@
 // A small pin mark at the top-right corner of each selected pinned unit (shared/pin.ts), so it is
-// clear why Tidy, Re-layout, align or snap left it alone. A DOM overlay over the active tab's
+// clear why Tidy, Auto layout, align or snap left it alone. A DOM overlay over the active tab's
 // canvas (like QuickConnect's outline), never part of the scene or of exports.
 import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -60,7 +60,7 @@ export function PinMarks({ getApi }: Props) {
   return (
     <>
       {marks.map((m, i) => (
-        <div key={i} className="md-pin-mark" style={{ left: m.x + 6, top: m.y - 26 }} title="Pinned: Tidy, Re-layout, align, snap and Claude keep it in place">
+        <div key={i} className="md-pin-mark" style={{ left: m.x + 6, top: m.y - 26 }} title="Pinned: Tidy, Auto layout, align, snap and Claude keep it in place">
           <PinIcon />
         </div>
       ))}

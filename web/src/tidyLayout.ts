@@ -38,7 +38,7 @@ export function tidyLayout(api: ExcalidrawImperativeAPI): TidyOutcome {
   const r = tidyDrawing(api.getSceneElements() as never, api.getAppState(), { ids: sel.length ? sel : undefined });
   const changed = commit(api, r);
   const s = r.result as { rows: number; columns: number; evened: number; overlaps: number; kept?: string[] };
-  if (!changed) return { scope, changed, message: `${scopeText(scope)[0].toUpperCase()}${scopeText(scope).slice(1)} is already tidy${keptSuffix(s)}. Try Re-layout for a fresh arrangement.` };
+  if (!changed) return { scope, changed, message: `${scopeText(scope)[0].toUpperCase()}${scopeText(scope).slice(1)} is already tidy${keptSuffix(s)}. Try Auto layout for a fresh arrangement.` };
   const what = [s.rows && plural(s.rows, "row"), s.columns && plural(s.columns, "column")].filter(Boolean).join(" and ");
   const parts = [what && `lined up ${what}`, s.evened && `evened ${plural(s.evened, "spacing")}`, s.overlaps && `fixed ${plural(s.overlaps, "overlap")}`].filter(Boolean);
   return { scope, changed, message: `Tidied ${scopeText(scope)}: ${parts.join(", ") || "small moves"}${keptSuffix(s)}. Undo to go back.` };

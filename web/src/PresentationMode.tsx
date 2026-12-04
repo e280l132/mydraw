@@ -1,5 +1,5 @@
 // Presentation mode (⌥⌘Return): the drawing's frames as full-screen slides, in page order. Arrow
-// keys / space / click move between slides, Esc leaves. Slides are the same SVG export as everything
+// keys / space / click move between slides, L turns the laser pointer on / off, Esc leaves. Slides are the same SVG export as everything
 // else, inlined (so flow arrows animate and click areas work), so what
 // you see is what exports. A drawing without frames is one slide.
 // With `flowId` (item 29) the slides are the flow's steps instead (renderFlowSlides: the drawing dimmed
@@ -12,6 +12,7 @@ import { sanitizeSvg } from "../../shared/htmlExport";
 import { DEFAULT_EXPORT_OPTIONS, listFrames, renderExport, renderFlowSlides, type FlowSlide } from "./exportImage";
 import { flowSequence } from "../../shared/flows";
 import { getFlows } from "./drawingMeta";
+import { LaserPointer } from "./LaserPointer";
 
 interface Slide {
   /** Frame id, or null for the whole drawing. */
@@ -56,6 +57,7 @@ export function PresentationMode({ api, darkMode, flowId, onClose, onPlayFlow, o
   const cache = useRef(new Map<number, Rendered>());
   const pending = useRef(new Set<number>());
   const [hud, setHud] = useState(true);
+  const [laser, setLaser] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const background = api.getAppState().viewBackgroundColor;
   // Click actions (item 32): layers / rule sets as the drawing has them, switched by hot spots on the slides.
@@ -120,6 +122,7 @@ export function PresentationMode({ api, darkMode, flowId, onClose, onPlayFlow, o
       else if (prev.includes(e.key)) setIndex((i) => Math.max(0, i - 1));
       else if (e.key === "Home") setIndex(0);
       else if (e.key === "End") setIndex(slides.length - 1);
+      else if (e.key === "l" || e.key === "L") setLaser((on) => !on);
       else return;
       e.preventDefault();
       e.stopPropagation();
@@ -180,7 +183,7 @@ export function PresentationMode({ api, darkMode, flowId, onClose, onPlayFlow, o
   return (
     <div
       ref={root}
-      className={`md-present${hud ? "" : " idle"}`}
+      className={`md-present${hud ? "" : " idle"}${laser ? " laser" : ""}`}
       tabIndex={-1}
       role="dialog"
       aria-label="Presentation"
@@ -202,11 +205,24 @@ export function PresentationMode({ api, darkMode, flowId, onClose, onPlayFlow, o
       {current && "svg" in current && current.caption !== undefined && <div className="md-present-caption">{current.caption}</div>}
       {current && "error" in current && <div className="md-present-msg">{slide.name}: {current.error}</div>}
       {!current && <div className="md-present-msg">Rendering…</div>}
+      {laser && <LaserPointer />}
       <div className="md-present-hud">
         <span className="md-present-count">
           {index + 1} / {slides.length}
         </span>
         <span>{slide.name}</span>
+        <button
+          className={`md-present-laser${laser ? " on" : ""}`}
+          aria-label="Laser pointer"
+          aria-pressed={laser}
+          title="Laser pointer (L)"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLaser((on) => !on);
+          }}
+        >
+          ●
+        </button>
         <button
           aria-label="End presentation"
           onClick={(e) => {

@@ -33,7 +33,7 @@ import { DEFAULT_UI_STATE, normalizeUiState, type UiState } from "../../shared/c
 import { getSettings, onSettingsChanged, rememberRecent, updateSettings } from "./settings-store";
 import { getStyleLibrary, saveStyleLibrary } from "./styles-store";
 import { quitCancelled, setupUpdater, updateAction, updateStatus } from "./updater";
-import { setupAction, setupSetup, setupStatus } from "./setup";
+import { findClaude, setupAction, setupSetup, setupStatus } from "./setup";
 import { askCancel, askShutdown, askStart } from "./askClaude";
 import { INSTALL_TARGETS, SETUP_ACTIONS, type InstallTarget, type SetupAction } from "../../shared/setup";
 import { UPDATE_ACTIONS, type UpdateAction } from "../../shared/update";
@@ -475,6 +475,7 @@ function registerIpc(): void {
     if (e.sender !== win?.webContents) throw new Error("invalid request");
     return askStart(req, e.sender);
   });
+  ipcMain.handle("ask:available", async () => !!(await findClaude()));
   ipcMain.handle("ask:cancel", (e) => {
     if (e.sender !== win?.webContents) throw new Error("invalid request");
     askCancel();

@@ -239,6 +239,17 @@ export function insertStencil(
   return placed;
 }
 
+/** The whole drawing (File → Save as template…) and the image files it uses, named after the drawing. */
+export function drawingForTemplate(api: ExcalidrawImperativeAPI, title: string): StencilContent & { suggestedName: string } {
+  const elements = api.getSceneElements();
+  const files = api.getFiles();
+  const used: BinaryFileData[] = [];
+  for (const el of elements) {
+    if (el.type === "image" && el.fileId && files[el.fileId]) used.push(files[el.fileId]);
+  }
+  return { elements: JSON.parse(JSON.stringify(elements)), files: used, suggestedName: title.replace(/\.excalidraw$/i, "").slice(0, 40) || "Template" };
+}
+
 /** The current selection (plus text bound inside selected shapes) and the image files it uses. */
 export function selectionForStencil(api: ExcalidrawImperativeAPI): StencilContent & { suggestedName: string } {
   const selected = api.getAppState().selectedElementIds;

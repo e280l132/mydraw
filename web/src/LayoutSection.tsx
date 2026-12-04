@@ -142,7 +142,7 @@ export function LayoutSection({ api, tick, onCommand }: Props) {
           ref={moreBtn}
           className={`md-ft-btn md-more-btn md-layout-open${open ? " open" : ""}`}
           data-more-kind="layout"
-          title="All layouts, Tidy and Re-layout…"
+          title="All layouts, Tidy and Auto layout…"
           aria-label="All layouts"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
@@ -165,7 +165,7 @@ export function LayoutSection({ api, tick, onCommand }: Props) {
               Tidy
             </button>
             <button type="button" className="md-chip md-layout-relayout" title="A fresh automatic layout, applied only if it is cleaner" onClick={() => onCommand({ type: "relayout" })}>
-              Re-layout
+              Auto layout
             </button>
           </div>
         </MorePopover>

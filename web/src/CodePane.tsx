@@ -242,7 +242,7 @@ export function CodePane({ api, tabId, onClose, onToast }: Props) {
         <span style={{ flex: 1 }} />
         {diagram && (
           <button type="button" className="md-code-relayout" disabled={busy} title="Lay the whole diagram out again" onClick={() => void apply(code, true)}>
-            Re-layout
+            Auto layout
           </button>
         )}
         <button type="button" className="md-code-close" aria-label="Close" onClick={onClose}>

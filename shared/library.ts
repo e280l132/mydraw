@@ -59,6 +59,8 @@ export interface StencilFile {
 }
 
 export const MY_STENCILS = "My Stencils";
+/** Your own templates (File → Save as template…): stencils of a whole drawing, offered with the built-in templates. */
+export const MY_TEMPLATES = "My Templates";
 export const MAX_RECENT_STENCILS = 30;
 
 export function itemKindForFile(file: string): LibraryItemKind | null {

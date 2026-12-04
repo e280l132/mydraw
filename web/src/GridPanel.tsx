@@ -130,7 +130,7 @@ export function GridPanel({ grid, pageView, rulers, onPageView, onRulers, health
       <div className="md-gridpanel-sep" />
       <label className="md-gridpanel-check">
         <input type="checkbox" className="md-pageview-toggle" checked={pageView.enabled} onChange={(e) => onPageView({ enabled: e.target.checked })} />
-        Page view: show the sheets a PDF at actual size would use
+        Print layout: show the sheets a PDF at actual size would use
       </label>
       <div className="md-gridpanel-row">
         <span>Paper</span>

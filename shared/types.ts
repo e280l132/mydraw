@@ -197,6 +197,10 @@ export type MenuCommand =
   | { type: "save" }
   | { type: "saveAs" }
   | { type: "export" }
+  /** File → Print: the PDF export's pages through the system print dialog. */
+  | { type: "print" }
+  /** File → Save as template…: the whole drawing into My Templates (a stencil collection). */
+  | { type: "saveTemplate" }
   | { type: "copyAs"; format: "png" | "svg" | "mermaid" }
   | { type: "closeTab" }
   | { type: "nextTab" }
@@ -360,6 +364,8 @@ export interface MydrawBridge {
   /** Ask Claude box (app/src/askClaude.ts): start a `claude -p` run (returns its id), cancel it, follow it. */
   askStart(req: AskRequest): Promise<number>;
   askCancel(): Promise<void>;
+  /** Is Claude Code's `claude` command on this Mac (the Ask Claude box needs it)? */
+  askAvailable(): Promise<boolean>;
   onAskEvent(cb: (e: AskEvent) => void): () => void;
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
@@ -431,6 +437,8 @@ export interface MydrawBridge {
   copyToClipboard(req: ClipboardRequest): Promise<void>;
   /** Print an HTML document (built by shared/pdfLayout.ts) to PDF in a hidden window; returns the PDF. */
   printPdf(html: string): Promise<Uint8Array>;
+  /** File → Print: the same HTML through the system print dialog; false = cancelled (or a test run). */
+  printDocument(html: string): Promise<boolean>;
   writeFileForTest(path: string, data: ArrayBuffer | string): Promise<void>;
   writeRecovery(entry: RecoveryEntry): Promise<void>;
   deleteRecovery(tabId: string): Promise<void>;

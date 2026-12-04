@@ -168,6 +168,7 @@ import {
   insertStencil,
   loadStencil,
   selectionForStencil,
+  drawingForTemplate,
   type StencilContent,
 } from "./library/stencilContent";
 import { saveDocument, savedMessage } from "./docSave";
@@ -385,6 +386,10 @@ export function App() {
   /** First launch: the tour waits until the Set up window is closed. */
   const tourPending = useRef(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  /** The Set up window shows only the Applications step (first launch from the wrong place). */
+  const [setupMoveOnly, setSetupMoveOnly] = useState(false);
+  /** Why the app should be moved, when the user closed the Set up window without moving it. */
+  const [moveBanner, setMoveBanner] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const askOpenRef = useRef(false);
   askOpenRef.current = askOpen;
@@ -512,7 +517,7 @@ export function App() {
     });
   }, []);
   const [addLabels, setAddLabels] = useState(() => localStorage.getItem("mydraw.addLabels") !== "0");
-  const [saveSelection, setSaveSelection] = useState<(StencilContent & { suggestedName: string }) | null>(null);
+  const [saveSelection, setSaveSelection] = useState<(StencilContent & { suggestedName: string; template?: boolean }) | null>(null);
   const [renaming, setRenaming] = useState<LibraryItem | null>(null);
   const [packsOpen, setPacksOpen] = useState(false);
   const [icons, setIcons] = useState<IconSelection>(NO_ICONS);
@@ -1348,6 +1353,9 @@ export function App() {
       // Together with Wrap selection in frame (the folded originals leave only separators behind,
       // which tidySeparators merges).
       const wrap = at(menu, "wrapSelectionInFrame");
+      // Frames are pages in mydraw (Pages panel, exports): one word for one idea.
+      const wrapLabel = wrap?.querySelector(".context-menu-item__label");
+      if (wrapLabel) wrapLabel.textContent = "Make a page from selection";
       if (arrange) (wrap ?? at(menu, "sendBackward") ?? at(menu, "flipHorizontal"))?.before(arrange);
       if (link) (wrap ?? at(menu, "hyperlink") ?? at(menu, "copyElementLink"))?.before(link);
       // Ours, above Duplicate / Lock / Delete.
@@ -2013,6 +2021,35 @@ export function App() {
           return void (await save(activeRef.current));
         case "saveAs":
           return void (await save(activeRef.current, true));
+        case "saveTemplate": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          if (!api.getSceneElements().length) return showToast("Draw something first: a template is a copy of the whole drawing.", true);
+          setSaveSelection({ ...drawingForTemplate(api, getTab(activeRef.current)?.title ?? "Template"), template: true });
+          return;
+        }
+        case "print": {
+          const api = apis.current.get(activeRef.current);
+          if (!api) return;
+          if (!api.getSceneElements().length) return showToast("Nothing to print: the drawing is empty.", true);
+          // One sheet per page (frame), on Print layout's paper at actual size when it is on, else
+          // scaled onto A4. The print dialog picks the printer, copies and pages.
+          const pv = settingsRef.current?.pageView;
+          try {
+            const r = await renderExport(api, {
+              ...DEFAULT_EXPORT_OPTIONS,
+              format: "pdf",
+              scope: listFrames(api).length ? "frames" : "all",
+              pageSize: pv?.enabled ? pv.size : "a4",
+              actualSize: !!pv?.enabled,
+              print: true,
+            });
+            if (r.printed) showToast(`Sent ${r.pages ?? 1} page${r.pages === 1 ? "" : "s"} to the printer.`);
+          } catch (e) {
+            showToast(`Could not print: ${e instanceof Error ? e.message : String(e)}`, true);
+          }
+          return;
+        }
         case "export":
           setExportFormat(undefined);
           if (apis.current.get(activeRef.current)) setExportOpen(true);
@@ -2056,7 +2093,7 @@ export function App() {
           const api = apis.current.get(activeRef.current);
           if (!api) return;
           const fail = (e: unknown) =>
-            showToast(e instanceof Error && /nothing to (lay out|tidy)/.test(e.message) ? "Nothing to arrange: select at least two shapes, icons or groups (or a zone)." : `${cmd.type === "relayout" ? "Re-layout" : "Tidy"} failed: ${e instanceof Error ? e.message : String(e)}`, true);
+            showToast(e instanceof Error && /nothing to (lay out|tidy)/.test(e.message) ? "Nothing to arrange: select at least two shapes, icons or groups (or a zone)." : `${cmd.type === "relayout" ? "Auto layout" : "Tidy"} failed: ${e instanceof Error ? e.message : String(e)}`, true);
           try {
             if (cmd.type === "tidyLayout") showToast(tidyLayout(api).message);
             else relayout(api).then((r) => showToast(r.message), fail);
@@ -2445,7 +2482,7 @@ export function App() {
         case "discardDraft": {
           const own = getTab(activeRef.current);
           if (!own?.draft) {
-            showToast("Open a draft first (File → Drafts…)", true);
+            showToast("Open a draft first (File → Versions and drafts → Drafts…)", true);
             if (apis.current.get(activeRef.current)) setDraftsFor(activeRef.current);
             return;
           }
@@ -2522,6 +2559,7 @@ export function App() {
           setHelpOpen(true);
           return;
         case "setup":
+          setSetupMoveOnly(false);
           setSetupOpen(true);
           return;
         case "askClaude":
@@ -2819,11 +2857,18 @@ export function App() {
       await openFiles(await bridge.takePendingFiles());
       if (!tabsRef.current.length) newTab();
 
-      // Installed app: "Set up mydraw" on first launch, and whenever it runs from the wrong place
-      // (updates and the mydraw command need it in Applications).
+      // Installed app run from the wrong place (updates and the mydraw command need it in
+      // Applications): the first time a Set up window with only that step, later a banner. The
+      // command and Claude Code steps wait until they are wanted (welcome screen, Ask Claude,
+      // Claude → Command line & Claude Code…), so a new user meets the drawing first.
       try {
         const setup = await bridge.setupStatus();
-        if (setup.packaged && (!settings.setupShown || setup.location.state === "move")) setSetupOpen(true);
+        if (setup.packaged && setup.location.state === "move") {
+          if (!settings.setupShown) {
+            setSetupMoveOnly(true);
+            setSetupOpen(true);
+          } else setMoveBanner(setup.location.reason ?? "mydraw is not in Applications");
+        }
       } catch {
         // not important enough to bother anyone
       }
@@ -3545,6 +3590,22 @@ export function App() {
         }}
       />
       <UpdateBanner toast={showToast} />
+      {moveBanner && (
+        <div className="md-banner md-move-banner">
+          <span>{moveBanner}. Move it to Applications so updates work.</span>
+          <button
+            onClick={() => {
+              setSetupMoveOnly(true);
+              setSetupOpen(true);
+            }}
+          >
+            Move…
+          </button>
+          <button className="md-update-close" aria-label="Hide" title="Hide" onClick={() => setMoveBanner(null)}>
+            ×
+          </button>
+        </div>
+      )}
       <div className="md-main">
       {pagesOpen && <PagesPanel api={activeApi} onClose={togglePages} />}
       <div className="md-content" ref={contentRef}>
@@ -3795,8 +3856,10 @@ export function App() {
       )}
       {setupOpen && (
         <SetupDialog
-          onClose={() => {
+          moveOnly={setupMoveOnly}
+          onClose={(status) => {
             setSetupOpen(false);
+            setMoveBanner(status?.packaged && status.location.state === "move" ? (status.location.reason ?? "mydraw is not in Applications") : null);
             if (!settingsRef.current?.setupShown) onSettings({ setupShown: true });
             document.querySelector<HTMLElement>(`[data-md-tab="${activeRef.current}"] .excalidraw`)?.focus();
           }}
@@ -3931,6 +3994,7 @@ export function App() {
         <SaveStencilDialog
           index={libraryIndex}
           selection={saveSelection}
+          template={!!saveSelection.template}
           onClose={() => setSaveSelection(null)}
           onSaved={(m) => showToast(m)}
         />

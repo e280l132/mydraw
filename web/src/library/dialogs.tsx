@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { MY_STENCILS, type LibraryIndex, type LibraryItem } from "../../../shared/library";
+import { MY_STENCILS, MY_TEMPLATES, type LibraryIndex, type LibraryItem } from "../../../shared/library";
 import { filterAndSortPacks, type PackSort, type PackSource } from "../../../shared/packList";
 import type { PackStatus } from "../../../shared/types";
 import type { StencilContent } from "./stencilContent";
@@ -29,11 +29,14 @@ export function SaveStencilDialog({
   selection,
   onClose,
   onSaved,
+  template = false,
 }: {
   index: LibraryIndex | null;
   selection: StencilContent & { suggestedName: string };
   onClose(): void;
   onSaved(message: string): void;
+  /** Save as template: always into My Templates, offered with the built-in templates. */
+  template?: boolean;
 }) {
   // Collections made only of imported .excalidrawlib packs are read-only: shapes can't be saved into them.
   const packOnly = (name: string) => {
@@ -43,7 +46,7 @@ export function SaveStencilDialog({
   const own = (index?.collections ?? []).filter((c) => !c.managed && !packOnly(c.name)).map((c) => c.name);
   const collections = own.includes(MY_STENCILS) ? own : [MY_STENCILS, ...own];
   const [name, setName] = useState(selection.suggestedName);
-  const [collection, setCollection] = useState(MY_STENCILS);
+  const [collection, setCollection] = useState(template ? MY_TEMPLATES : MY_STENCILS);
   const [newCollection, setNewCollection] = useState("");
   const [tags, setTags] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,12 +58,12 @@ export function SaveStencilDialog({
     try {
       await bridge.librarySaveStencil({
         collection: target,
-        name: name.trim() || "Stencil",
+        name: name.trim() || (template ? "Template" : "Stencil"),
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
         elements: selection.elements,
         files: Object.fromEntries(selection.files.map((f) => [f.id, f])),
       });
-      onSaved(`Saved “${name.trim() || "Stencil"}” to ${target}`);
+      onSaved(template ? `Saved template “${name.trim() || "Template"}”: File → New from template… offers it` : `Saved “${name.trim() || "Stencil"}” to ${target}`);
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -68,7 +71,7 @@ export function SaveStencilDialog({
   }
 
   return (
-    <Modal title="Save selection as stencil" onClose={onClose} width={420}>
+    <Modal title={template ? "Save as template" : "Save selection as stencil"} onClose={onClose} width={420}>
       <form
         className="md-form"
         onSubmit={(e) => {
@@ -80,7 +83,8 @@ export function SaveStencilDialog({
           Name
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label>
+        {!template && (
+          <label>
           Collection
           <select value={collection} onChange={(e) => setCollection(e.target.value)}>
             {collections.map((c) => (
@@ -90,8 +94,9 @@ export function SaveStencilDialog({
             ))}
             <option value={NEW}>New collection…</option>
           </select>
-        </label>
-        {collection === NEW && (
+          </label>
+        )}
+        {!template && collection === NEW && (
           <label>
             New collection name
             <input value={newCollection} onChange={(e) => setNewCollection(e.target.value)} placeholder="e.g. Homelab" />
@@ -103,7 +108,7 @@ export function SaveStencilDialog({
         </label>
         <p className="md-form-note">
           {selection.elements.length} element(s){selection.files.length ? `, ${selection.files.length} image(s)` : ""}. Saved to
-          your library folder and available in every drawing.
+          your library folder and available in every drawing{template ? ": File → New from template… and Insert → Template… list it" : ""}.
         </p>
         {error && <div className="md-error">{error}</div>}
         <div className="md-modal-actions">
@@ -111,7 +116,7 @@ export function SaveStencilDialog({
             Cancel
           </button>
           <button type="submit" className="primary">
-            Save stencil
+            {template ? "Save template" : "Save stencil"}
           </button>
         </div>
       </form>

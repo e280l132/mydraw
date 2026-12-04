@@ -124,6 +124,10 @@ function DocResult({ answer, canSave, save }: { answer: string; canSave: boolean
 
 export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFollow, onSetup, onClose, onToast, onDraft }: Props) {
   const s = useAskState();
+  // Claude Code missing: say so when the box opens, not after the first Ask (null = still checking).
+  const [hasClaude, setHasClaude] = useState<boolean | null>(null);
+  const checkClaude = () => void window.mydraw.askAvailable().then(setHasClaude, () => setHasClaude(true));
+  useEffect(checkClaude, []);
   // Step links select in the drawing the run worked on, only while it is the active one.
   const onDrawing = !!drawing && s.drawingId === drawing.id;
   const [text, setText] = useState("");
@@ -176,7 +180,7 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
   }, [s.steps.length]);
 
   const run = (mode: AskRequest["mode"]) => {
-    if (!api || !drawing || askBusy()) return;
+    if (!api || !drawing || askBusy() || hasClaude === false) return;
     if (mode === "ask" && !text.trim()) return input.current?.focus();
     // An outline is only asked for at the start of a conversation; follow-ups act.
     const following = !!followUpSession(drawing.id);
@@ -199,7 +203,7 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
   };
   /** After an outline: build it, in the same conversation. */
   const build = () => {
-    if (!api || !drawing || askBusy()) return;
+    if (!api || !drawing || askBusy() || hasClaude === false) return;
     void startAsk(askRequest(api, drawing, "ask", "Build it as outlined.", model, keep));
   };
   const following = !!drawing && !busy && !!followUpSession(drawing.id);
@@ -246,6 +250,22 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
           ×
         </button>
       </div>
+      {hasClaude === false && (
+        <div className="md-ask-noclaude" role="status">
+          <p>Ask Claude needs Claude Code, Anthropic's command-line tool, on this Mac. Install it and sign in, then check again.</p>
+          <div className="md-find-row">
+            <button className="md-find-btn primary" onClick={() => window.open("https://claude.com/claude-code")}>
+              Get Claude Code
+            </button>
+            <button className="md-find-btn md-ask-recheck" onClick={checkClaude}>
+              Check again
+            </button>
+            <button className="md-find-btn" onClick={onSetup}>
+              Set up…
+            </button>
+          </div>
+        </div>
+      )}
       <textarea
         ref={input}
         className="md-find-input md-ask-input"

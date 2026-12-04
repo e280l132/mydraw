@@ -182,5 +182,5 @@ export const HAND_ZONE_KINDS: readonly { kind: string; label: string }[] = [
   { kind: "autoscaling", label: "Auto Scaling group" },
   { kind: "trust", label: "Trust boundary" },
   { kind: "tier", label: "Tier" },
-  { kind: "group", label: "Group" },
+  { kind: "group", label: "Logical group" },
 ];

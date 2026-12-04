@@ -1,13 +1,14 @@
 // "Set up mydraw": Applications folder, the `mydraw` command, Claude Code (app/src/setup.ts does
-// the work; shared/setup.ts has the model). Opens on the installed app's first launch and when it
-// runs from the wrong place; also Preferences → "Command line & Claude Code…".
+// the work; shared/setup.ts has the model). Opens with only the Applications step (`moveOnly`) the
+// first time the installed app runs from the wrong place, and from its banner after that; all three
+// steps from Claude → "Command line & Claude Code…", the welcome screen and the Ask Claude box.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isBundleCommand, type InstallTarget, type SetupAction, type SetupStatus } from "../../shared/setup";
 
 const bridge = window.mydraw;
 const CLAUDE_CODE_URL = "https://claude.com/claude-code";
 
-export function SetupDialog({ onClose }: { onClose(): void }) {
+export function SetupDialog({ moveOnly = false, onClose: close }: { moveOnly?: boolean; onClose(status: SetupStatus | null): void }) {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [busy, setBusy] = useState<SetupAction | null>(null);
   const [error, setError] = useState<{ step: string; text: string } | null>(null);
@@ -39,6 +40,7 @@ export function SetupDialog({ onClose }: { onClose(): void }) {
   );
 
   const s = status;
+  const onClose = () => close(status);
   const devBuild = s && !s.packaged;
   return (
     <div className="md-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -55,8 +57,12 @@ export function SetupDialog({ onClose }: { onClose(): void }) {
           onClose();
         }}
       >
-        <h2>Set up mydraw</h2>
-        <p className="md-setup-hint">Nothing changes until you click a button, and each step can be undone. You can come back here any time: Preferences → Command line & Claude Code…</p>
+        <h2>{moveOnly ? "Move mydraw to Applications" : "Set up mydraw"}</h2>
+        <p className="md-setup-hint">
+          {moveOnly
+            ? "Nothing changes until you click Move. The mydraw command and Claude Code can be set up later: Claude → Command line & Claude Code…"
+            : "Nothing changes until you click a button, and each step can be undone. You can come back here any time: Claude → Command line & Claude Code…"}
+        </p>
         {!s && !error && <p>Checking…</p>}
         {devBuild && <p className="md-setup-dev">This is a development build: these steps work in the installed app (see README “Install”).</p>}
         {s && (
@@ -97,6 +103,8 @@ export function SetupDialog({ onClose }: { onClose(): void }) {
               {s.location.state === "dev" && <p>Development build.</p>}
             </Row>
 
+            {!moveOnly && (
+            <>
             <Row step="command" state={s.command.state} title="The mydraw command" error={error?.step === "command" ? error.text : null}>
               <p className="md-setup-what">
                 Lets you run <code>mydraw export drawing.excalidraw --format pdf</code> in Terminal. Adds a link at <code>{s.command.link.replace(/^\/Users\/[^/]+/, "~")}</code>.
@@ -166,12 +174,14 @@ export function SetupDialog({ onClose }: { onClose(): void }) {
               )}
               {s.claude.state === "unavailable" && !devBuild && <p className="md-setup-muted">Move mydraw to Applications first.</p>}
             </Row>
+            </>
+            )}
           </>
         )}
         {error?.step === "all" && <p className="md-setup-error">{error.text}</p>}
         <div className="md-modal-actions">
-          <button className="primary md-setup-done" onClick={onClose}>
-            Done
+          <button className={`${moveOnly && s?.location.state === "move" ? "" : "primary "}md-setup-done`} onClick={onClose}>
+            {moveOnly && s?.location.state === "move" ? "Not now" : "Done"}
           </button>
         </div>
       </div>

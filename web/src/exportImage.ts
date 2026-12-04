@@ -82,6 +82,8 @@ export interface ExportOptions {
   layers?: "visible" | "all" | string[];
   /** Click actions (item 32): hot spots, switchable layer / rule groups in the SVG (default: on for HTML). */
   actions?: boolean;
+  /** PDF only: send the pages to the system print dialog instead of returning a PDF (File → Print). */
+  print?: boolean;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
@@ -185,6 +187,8 @@ export interface RenderedExport {
   warnings?: string[];
   /** Format doc: the SVG picture the Markdown links (written beside it as <stem>.svg). */
   image?: string;
+  /** `print`: the pages went to the printer (false: the dialog was cancelled). */
+  printed?: boolean;
 }
 
 const MIME: Record<ExportExtension, string> = {
@@ -393,6 +397,10 @@ async function renderPaged(api: ExcalidrawImperativeAPI, opts: ExportOptions, pa
     }
     const pdfOpts = { pageSize: opts.pageSize, actualSize: opts.actualSize && opts.pageSize !== "fit", pageColor: opts.background ? bg : undefined };
     const html = buildPdfHtml(sources, pdfOpts);
+    if (opts.print) {
+      const printed = await window.mydraw.printDocument(html);
+      return { data: new ArrayBuffer(0), extension, mime: MIME.pdf, pages: planPdfPages(sources, pdfOpts).length, printed };
+    }
     const pdf = await window.mydraw.printPdf(html);
     const data = pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer;
     return { data, extension, mime: MIME.pdf, pages: planPdfPages(sources, pdfOpts).length };

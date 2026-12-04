@@ -85,8 +85,9 @@ describe("menu tree", () => {
 
   it("offers most commands somewhere in the menus", () => {
     const inMenus = new Set(menuCommandIds());
-    // Palette-only on purpose: families with their own rows, tabs and templates.
-    const paletteOnly = (id: string) => /^(template\.|insert\.swimlanes\d|zone\.(draw|around)$|file\.(next|prev)Tab|view\.(arrangePanel|resetPanel)|settings\.|help\.checkUpdates|data\.)/.test(id);
+    // Palette-only on purpose: families with their own rows, tabs and templates. Zone, lane and table
+    // commands act on the selected object: right-click and the palette's "For this selection" have them.
+    const paletteOnly = (id: string) => /^(zone\.|lane\.|table\.|template\.|insert\.swimlanes\d|zone\.(draw|around)$|file\.(next|prev)Tab|view\.(arrangePanel|resetPanel)|settings\.|help\.checkUpdates|data\.)/.test(id);
     const missing = COMMANDS.filter((c) => !inMenus.has(c.id) && !paletteOnly(c.id)).map((c) => c.id);
     expect(missing).toEqual([]);
   });

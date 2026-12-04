@@ -101,7 +101,7 @@ export function togglePinSelection(api: ExcalidrawImperativeAPI): { message: str
   const n = setPinnedUnits(api, units, pin);
   const what = `${n} ${n === 1 ? "element" : "elements"}`;
   return pin
-    ? { message: `Pinned ${what}: Tidy, Re-layout, align, snap and Claude leave ${n === 1 ? "it" : "them"} in place, and dragging won't move ${n === 1 ? "it" : "them"} (unpin to move)` }
+    ? { message: `Pinned ${what}: Tidy, Auto layout, align, snap and Claude leave ${n === 1 ? "it" : "them"} in place, and dragging won't move ${n === 1 ? "it" : "them"} (unpin to move)` }
     : { message: `Unpinned ${what}` };
 }
 

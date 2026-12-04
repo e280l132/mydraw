@@ -280,7 +280,7 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
                       checked={!!pageView?.enabled && pageView.size === opts.pageSize}
                       onChange={(e) => onPageView({ enabled: e.target.checked, size: opts.pageSize as "a4" | "letter" })}
                     />
-                    Show the sheets on the canvas <small>(page view, at actual size)</small>
+                    Show the sheets on the canvas <small>(print layout, at actual size)</small>
                   </label>
                 )}
               </>

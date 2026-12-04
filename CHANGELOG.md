@@ -4,8 +4,15 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
-## 0.8.1
+## 0.9
 
+- Print (⌘P, File menu): one sheet per page, on Print layout's paper (A4 when it is off), through the print dialog
+- Your own templates: File → Save as template… keeps a drawing as a template, offered next to the built-in ones
+- Laser pointer in presentations: press L (or the red dot in the corner) and point at the slide
+- A calmer first launch: no Set up window when mydraw is already in Applications. Moving it there is the only question, and a small banner asks again later. The command line and Claude Code are set up when you want them (welcome screen, Claude menu)
+- Ask Claude says right away when Claude Code isn't installed, before you type a request
+- Clearer names: "Tidy (keep arrangement)", "Auto layout (rearrange)" (was Re-layout, now under Lay out as), "Print layout" (was Page view), "Logical group" zones (was Group), and "Make a page from selection" in the right-click menu
+- Shorter menus: zone, lane and table commands are in the right-click menu and the command palette instead of greyed-out Diagram submenus; Save as stencil moved to Insert; Versions and drafts share one File submenu
 - File → New from template… now starts a new drawing instead of adding the template to the one you have open
 - A file that isn't a drawing (or is damaged) says so in plain words and no longer stays in Open Recent
 - Paste look has its own shortcut, ⇧⌥⌘V, the partner of Copy look (⌥⌘C)

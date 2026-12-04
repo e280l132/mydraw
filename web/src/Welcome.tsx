@@ -5,11 +5,12 @@ import { command } from "../../shared/commands";
 import { sc } from "../../shared/shortcuts";
 import type { MenuCommand } from "../../shared/types";
 
-const START = ["insert.template", "file.importText", "claude.ask", "file.open", "help.sample", "help.center"] as const;
+const START = ["insert.template", "file.importText", "claude.ask", "file.open", "help.sample", "help.center", "claude.setup"] as const;
 const LABEL: Partial<Record<(typeof START)[number], string>> = {
   "insert.template": "Start from a template…",
   "claude.ask": "Ask Claude to draw it…",
   "help.sample": "Open the sample drawing",
+  "claude.setup": "Connect Claude Code and the mydraw command…",
 };
 
 export function Welcome({ onCommand }: { onCommand(cmd: MenuCommand): void }) {
