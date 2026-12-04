@@ -7769,3 +7769,6 @@ assert.ok(fs.readFileSync(fontPdf).toString("latin1").includes("Caveat-Regular")
 assert.deepEqual(errors, [], "no uncaught page errors");
 fontServer.close();
 console.log(`\nAll smoke checks passed. Screenshots in ${shots}`);
+// Leftover handles (Electron helper processes holding the app's pipes on Windows, keep-alive
+// sockets) would keep Node running after a pass: end now.
+process.exit(0);
