@@ -2170,6 +2170,8 @@ assert.equal((await callRaw("copy_to_clipboard", { format: "pdf" })).isError, tr
 // ---------- Phase 7: ease of use ----------
 step("Phase 7: command palette (⇧⌘P) runs mydraw commands, themes and templates");
 const MOD = "ControlOrMeta";
+/** What the app calls the Option key on this system (shared/quickBindings.ts keyName). */
+const OPTION = process.platform === "darwin" ? "Option" : "Alt";
 await page.keyboard.press("Escape");
 await page.keyboard.press(`${MOD}+Shift+P`);
 await page.waitForSelector(".md-pal-input");
@@ -3303,8 +3305,8 @@ await page.keyboard.down("AltRight");
 await page.keyboard.down("F7");
 await page.keyboard.up("F7");
 await page.keyboard.up("AltRight");
-await waitFor(async () => (await page.$$eval('.md-qcs-row[data-action="connectedCopy"] .md-qcs-chip', (els) => els.map((e) => e.textContent))).join() === "Right Option,F7", "recorded Right Option + F7");
-await page.click('.md-qcs-row[data-action="connectedCopy"] .md-qcs-chip >> text=Right Option'); // right -> either side
+await waitFor(async () => (await page.$$eval('.md-qcs-row[data-action="connectedCopy"] .md-qcs-chip', (els) => els.map((e) => e.textContent))).join() === `Right ${OPTION},F7`, "recorded Right Option + F7");
+await page.click(`.md-qcs-row[data-action="connectedCopy"] .md-qcs-chip >> text=Right ${OPTION}`); // right -> either side
 await page.click(".md-qcs .md-modal-actions button.primary");
 await waitFor(async () => (await getSettings()).quickConnect.bindings.connectedCopy.keys.join() === "Alt,F7", "dialog saved Option + F7");
 await page.evaluate(() => window.mydraw.updateSettings({ quickConnect: {} }));
