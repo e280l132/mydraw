@@ -29,6 +29,18 @@ By hand, without the window: `ln -sf /Applications/mydraw.app/Contents/Resources
 
 The version is shown at the bottom of the main menu (☰), in the Help Center (F1), in About mydraw, and by `mydraw --version`. Settings, the stencil library and drawings live outside the app, so replacing it never touches them.
 
+### Install on Windows
+
+Windows 10/11, x64. Download `mydraw-<version>-x64-setup.exe` from [GitHub Releases](https://github.com/e280l132/mydraw/releases) and run it. It installs for your user only (`%LOCALAPPDATA%\Programs\mydraw`, no administrator), adds Start menu and desktop shortcuts, and opens `.excalidraw` files.
+
+The installer is not code-signed yet, so SmartScreen says "Windows protected your PC": click **More info → Run anyway**. Updates come from the app itself afterwards (Help → Check for Updates…): it downloads the next installer, checks its SHA-256 and runs it silently when you restart or quit.
+
+Claude → **Command line & Claude Code…** opens **Set up mydraw**: **Install the command** adds mydraw's `resources\bin` folder to your user PATH (open a new terminal afterwards; `mydraw --version` should answer), **Connect Claude Code** registers the built-in MCP server (`claude mcp add --scope user mydraw -e ELECTRON_RUN_AS_NODE=1 -- "<install>\mydraw.exe" "<install>\resources\bin\mydraw.mjs" mcp`). Claude Code's own Windows installer (`claude.exe`) and the npm one both work.
+
+Settings are in `%APPDATA%\mydraw`, the stencil library in `Documents\mydraw\Library`. Uninstall from Settings → Apps; it keeps your settings and drawings.
+
+From this checkout the Windows installer is built on GitHub Actions (`.github/workflows/windows.yml`, artifact `mydraw-windows-x64`), or on a Windows PC with `npm run package:win` and checked with `npm run verify-package:win` (installs it for the current user).
+
 ## First steps
 
 1. Open mydraw. A short **Getting started tour** shows the main parts (Help → Getting started tour to see it again).

@@ -131,11 +131,31 @@ curl -fsSL https://raw.githubusercontent.com/e280l132/mydraw/main/install.sh | b
 
 Or by hand: download \`${path.basename(dmg)}\` below, drag mydraw onto Applications (or ~/Applications), open it once, then System Settings → Privacy & Security → **Open Anyway** (the app is not signed by Apple). In the **Set up mydraw** window, click **Install the command** and **Connect Claude Code** if you want them.
 
+### Install (Windows 10/11, x64)
+Download \`mydraw-${next}-x64-setup.exe\` below (it is attached a few minutes after the release is published) and run it: it installs for your user only, no administrator needed. The installer is not signed yet, so Windows SmartScreen says "Windows protected your PC": click **More info → Run anyway**. In the **Set up mydraw** window (Claude → Command line & Claude Code…), click **Install the command** and **Connect Claude Code** if you want them.
+
 Already installed? mydraw offers this update itself (Help → Check for Updates).
 `,
 );
 run("gh", "release", "create", tag, dmg, shaFile, "--title", `mydraw ${label}`, "--notes-file", notesFile);
 console.log(`\nPublished mydraw ${label}. Installed apps will offer it within a day, or now with Help → Check for Updates.`);
+
+// The Windows installer is built from the tag on GitHub Actions (.github/workflows/release-windows.yml)
+// and attached to this release. Follow it here; a failure only warns (the Mac release is out).
+try {
+  console.log("\nWaiting for the Windows installer (GitHub Actions, release-windows)…");
+  let runId = "";
+  for (let i = 0; i < 30 && !runId; i++) {
+    const runs = JSON.parse(execFileSync("gh", ["run", "list", "--workflow", "release-windows.yml", "--limit", "10", "--json", "databaseId,headBranch"], { cwd: root, encoding: "utf8" }));
+    runId = String(runs.find((r) => r.headBranch === tag)?.databaseId ?? "");
+    if (!runId) execFileSync("sleep", ["10"]);
+  }
+  if (!runId) throw new Error("no release-windows run started for the tag");
+  run("gh", "run", "watch", runId, "--exit-status");
+  console.log(`Windows installer attached: mydraw-${next}-x64-setup.exe`);
+} catch (e) {
+  console.warn(`release: the Windows installer is not attached (${e.message}). Check: gh run list --workflow release-windows.yml; rerun with gh workflow run release-windows.yml -f tag=${tag}`);
+}
 
 // Keep only the newest `keep` GitHub releases (installed apps and install.sh only read the latest).
 // The git tags stay, so any old version can be rebuilt. Failures here only warn: the release is out.
