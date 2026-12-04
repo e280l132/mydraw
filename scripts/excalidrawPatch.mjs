@@ -261,7 +261,12 @@ export function patchArrangeLabel(code) {
  * pre-bundle).
  */
 export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
-  const clean = (id) => id.split("?")[0];
+  // Ids and paths compared with forward slashes (Windows paths may come either way).
+  const slash = (p) => p.replaceAll("\\", "/");
+  chunkPaths = chunkPaths.map(slash);
+  indexPaths = indexPaths.map(slash);
+  const clean = (id) => slash(id.split("?")[0]);
+  const patched = new Set();
   const isChunk = (id) => chunkPaths.includes(clean(id)) || indexPaths.includes(clean(id));
   const patch = (code, id) => (indexPaths.includes(clean(id)) ? patchIndex(code, id) : patchChunk(code, id));
   const patchIndex = (code, id) => {
@@ -325,7 +330,17 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
     enforce: "pre",
     // Build and dev (unbundled) go through `transform`.
     transform(code, id) {
-      return isChunk(id) ? { code: patch(code, id), map: null } : null;
+      if (!isChunk(id)) return null;
+      patched.add(clean(id));
+      return { code: patch(code, id), map: null };
+    },
+    // A production build that never saw the chunk or the index (e.g. ids not matching the paths)
+    // would ship without the patches: fail instead.
+    buildEnd(err) {
+      if (err || this.meta.watchMode) return;
+      const prod = [...chunkPaths, ...indexPaths].filter((p) => p.includes("/prod/"));
+      const missing = prod.filter((p) => !patched.has(p));
+      if (missing.length) throw new Error(`mydraw: the Excalidraw patch did not run on ${missing.join(", ")}`);
     },
     // Dev pre-bundles Excalidraw (with rolldown); the same hook runs inside that bundle.
     config() {

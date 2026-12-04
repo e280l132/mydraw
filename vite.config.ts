@@ -32,13 +32,15 @@ function cspPlugin(): Plugin {
 // renderer imports it under this alias to register mydraw's extra fonts (web/src/excalidrawFonts.ts).
 // It must be the same file Excalidraw's own index.js imports, so it is the same module instance.
 // File names change with every Excalidraw release: see EXCALIDRAW-UPGRADE.md.
-const EXCALIDRAW_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "node_modules/@excalidraw/excalidraw/dist");
+// Forward slashes on every OS: Vite's module ids use them (Windows too), and the patch plugin matches ids.
+const slash = (p: string) => p.replaceAll("\\", "/");
+const EXCALIDRAW_DIST = slash(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "node_modules/@excalidraw/excalidraw/dist"));
 export const EXCALIDRAW_FONT_CHUNK = {
-  development: path.join(EXCALIDRAW_DIST, "dev/chunk-4FTI6OG3.js"),
-  production: path.join(EXCALIDRAW_DIST, "prod/chunk-K2UTITRG.js"),
+  development: `${EXCALIDRAW_DIST}/dev/chunk-4FTI6OG3.js`,
+  production: `${EXCALIDRAW_DIST}/prod/chunk-K2UTITRG.js`,
 };
 // Excalidraw's entry files: the element pipeline's hit filter patches App.getElementsAtPosition there.
-const EXCALIDRAW_INDEX = [path.join(EXCALIDRAW_DIST, "dev/index.js"), path.join(EXCALIDRAW_DIST, "prod/index.js")];
+const EXCALIDRAW_INDEX = [`${EXCALIDRAW_DIST}/dev/index.js`, `${EXCALIDRAW_DIST}/prod/index.js`];
 
 // The app version (shared/appVersion.ts); also injected by scripts/build-app.mjs and build-mcp.mjs.
 const PKG_VERSION: string = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
