@@ -207,7 +207,9 @@ setInterval(() => {
 async function launch() {
   const app = await electron.launch({
     executablePath: electronBinary(),
-    args: [root],
+    // Windows CI: Chromium stops painting windows it thinks are covered (native occlusion), and
+    // screenshots then never get a frame.
+    args: process.platform === "win32" ? ["--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", root] : [root],
     env: { ...process.env, MYDRAW_TEST: "1", MYDRAW_USER_DATA: userData, MYDRAW_LIBRARY: libraryDir, MYDRAW_FONT_API: fontOrigin, MYDRAW_FONT_CDN: fontOrigin, MYDRAW_UPDATE_API: fontOrigin, MYDRAW_DRAWIO_ORIGIN: fontOrigin, MYDRAW_CLAUDE: fakeClaudeCmd },
   });
   const pid = app.process().pid;
@@ -240,7 +242,7 @@ const step = (name) => {
 };
 const runStart = performance.now();
 process.on("exit", (code) => {
-  if (code && appLog.length) console.log(`\nLast app output:\n${appLog.slice(-60).map((l) => `  | ${l.slice(0, 300)}`).join("\n")}`);
+  if (code && appLog.length) console.log(`\nLast app output:\n${appLog.filter((l) => !/font-src/.test(l)).slice(-60).map((l) => `  | ${l.slice(0, 300)}`).join("\n")}`);
   if (code && current) console.log(`\nFailed during "${current.name}" after ${((performance.now() - current.at) / 1000).toFixed(1)} s`);
   endStep();
   const slow = [...timings].sort((a, b) => b.ms - a.ms).slice(0, 12);
