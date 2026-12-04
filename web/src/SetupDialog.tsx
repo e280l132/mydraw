@@ -42,6 +42,9 @@ export function SetupDialog({ moveOnly = false, onClose: close }: { moveOnly?: b
   const s = status;
   const onClose = () => close(status);
   const devBuild = s && !s.packaged;
+  // Windows: the installer chose the folder, there is no Applications step.
+  const win = s?.platform === "win";
+  const firstStep = win ? "This is a development build." : "Move mydraw to Applications first.";
   return (
     <div className="md-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
@@ -67,6 +70,7 @@ export function SetupDialog({ moveOnly = false, onClose: close }: { moveOnly?: b
         {devBuild && <p className="md-setup-dev">This is a development build: these steps work in the installed app (see README “Install”).</p>}
         {s && (
           <>
+            {!win && (
             <Row step="location" state={s.location.state} title="Applications folder" error={error?.step === "location" ? error.text : null}>
               {s.location.state === "ok" &&
                 (s.location.installedIn === "user" ? (
@@ -102,17 +106,25 @@ export function SetupDialog({ moveOnly = false, onClose: close }: { moveOnly?: b
               )}
               {s.location.state === "dev" && <p>Development build.</p>}
             </Row>
+            )}
 
             {!moveOnly && (
             <>
             <Row step="command" state={s.command.state} title="The mydraw command" error={error?.step === "command" ? error.text : null}>
-              <p className="md-setup-what">
-                Lets you run <code>mydraw export drawing.excalidraw --format pdf</code> in Terminal. Adds a link at <code>{s.command.link.replace(/^\/Users\/[^/]+/, "~")}</code>.
-              </p>
+              {win ? (
+                <p className="md-setup-what">
+                  Lets you run <code>mydraw export drawing.excalidraw --format pdf</code> in a terminal. Adds mydraw’s folder to your PATH{s.command.link ? <> (<code>{s.command.link.replace(/\\mydraw\.cmd$/i, "")}</code>)</> : null}.
+                </p>
+              ) : (
+                <p className="md-setup-what">
+                  Lets you run <code>mydraw export drawing.excalidraw --format pdf</code> in Terminal. Adds a link at <code>{s.command.link.replace(/^\/Users\/[^/]+/, "~")}</code>.
+                </p>
+              )}
               {s.command.state === "installed" && (
                 <>
                   <Done>Installed.</Done>
-                  {!s.command.onPath && (
+                  {!s.command.onPath && win && <p className="md-setup-warn">Open a new terminal window to use it (terminals that were already open keep their old PATH).</p>}
+                  {!s.command.onPath && !win && (
                     <p className="md-setup-warn">
                       Its folder is not on your Terminal’s PATH yet. Add this line to <code>~/.zshrc</code>, then open a new Terminal: <code>export PATH="$HOME/.local/bin:$PATH"</code>
                     </p>
@@ -130,7 +142,7 @@ export function SetupDialog({ moveOnly = false, onClose: close }: { moveOnly?: b
                 ) : (
                   <p className="md-setup-warn">Something else is already there{s.command.target ? ` (${s.command.target})` : ""}. Remove it yourself if you want the mydraw command.</p>
                 ))}
-              {s.command.state === "unavailable" && !devBuild && <p className="md-setup-muted">Move mydraw to Applications first.</p>}
+              {s.command.state === "unavailable" && !devBuild && <p className="md-setup-muted">{firstStep}</p>}
             </Row>
 
             <Row step="claude" state={s.claude.state} title="Claude Code" error={error?.step === "claude" ? error.text : null}>
@@ -163,7 +175,7 @@ export function SetupDialog({ moveOnly = false, onClose: close }: { moveOnly?: b
               )}
               {s.claude.state === "noClaude" && (
                 <>
-                  <p>Claude Code is not installed on this Mac.</p>
+                  <p>Claude Code is not installed on this {win ? "PC" : "Mac"}.</p>
                   <button className="md-setup-btn" onClick={() => window.open(CLAUDE_CODE_URL)}>
                     Get Claude Code
                   </button>
@@ -172,7 +184,7 @@ export function SetupDialog({ moveOnly = false, onClose: close }: { moveOnly?: b
                   </button>
                 </>
               )}
-              {s.claude.state === "unavailable" && !devBuild && <p className="md-setup-muted">Move mydraw to Applications first.</p>}
+              {s.claude.state === "unavailable" && !devBuild && <p className="md-setup-muted">{firstStep}</p>}
             </Row>
             </>
             )}

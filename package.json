@@ -23,6 +23,7 @@
     "install-app": "node scripts/install-app.mjs",
     "dmg-background": "\"$(node scripts/electron-app.mjs | tail -1)\" scripts/dmg-background.cjs",
     "verify-package": "node scripts/verify-package.mjs",
+    "verify-package:win": "node scripts/verify-package-win.mjs",
     "release": "node scripts/release.mjs"
   },
   "devDependencies": {

@@ -48,6 +48,18 @@ jobs:
           }
           Get-ChildItem release
 
+      # A second installer of the same build, versioned as the next patch release: verify-package:win
+      # installs the first one, then updates the app to this one through the in-app updater.
+      - name: Build the next patch version's installer
+        shell: bash
+        run: |
+          next=$(node -p "const v = require('./package.json').version.split('.'); v[2] = +v[2] + 1; v.join('.')")
+          npx electron-builder --win --x64 --publish never -c.extraMetadata.version=$next -c.directories.output=release-next
+
+      - name: Verify the installer (installs it, MCP, Set up, update, command)
+        shell: bash
+        run: MYDRAW_NEXT_INSTALLER="$(ls "$PWD"/release-next/*-x64-setup.exe)" npm run verify-package:win
+
       - uses: actions/upload-artifact@v4
         with:
           name: mydraw-windows-x64
