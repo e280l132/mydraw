@@ -4,6 +4,17 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.8
+
+- Menus that make sense: every command now has one name, one description and one shortcut in the menu bar, the ☰ menu, the command palette, right-click and help. New Insert, Format and Help menus; the long Diagram menu is split into submenus (Zone, Lane, Table, Component, Data, Trace, Flows, Click action, Measure, Stencil). Menu items explain themselves when you hover, grey out when nothing fitting is selected, and panels and settings show check marks
+- Right-click does more: on an empty canvas it offers Insert, Select, Tidy and Ask Claude; on a selection, Layout (align, distribute, same size, lay out as), zone kinds grouped by Cloud / Network / Generic, and Organize (layers, components, stencils). Tabs, page rows and layer rows have their own right-click menus
+- Help Center (F1) replaces the old help window: search for what you want to do, read a short how-to and press Try it to run the command. The ? buttons in the tab bar and panels open the matching topic
+- Command palette: a description for each command, your recent commands, suggestions for what is selected, and "How to" topics
+- Getting started: a short tour of the main features, a welcome screen on empty drawings with ways to start, a sample drawing, one-time tips that fit what you selected, and What's new after an update. Settings… (⌘,) gathers the preferences in one window
+- Ask Claude knows mydraw's help, so "how do I add a swimlane?" gets a real answer
+- Stencil and component tiles: the Menu key or ⇧F10 opens a tile's menu; the arrow keys move through it and Esc closes it
+- Fixed: after some automatic updates (a shape joining a zone, swimlanes adjusting, rules, layers), later changes by Claude or the command palette could be missing from undo, for example a zone that grew stayed grown after ⌘Z
+
 ## 0.7
 
 - Master page: a title block drawn once and shown on every page (frame) and in every export. Diagram → Master page… starts from a Simple, Engineering or Network title block, or turns the selected shapes into the master (where they sit in their frame becomes its place). Texts in it can show {title}, {page}, {pages}, {date}, {file}, {version} (the latest named version) and {author}, filled in per page in reading order. New frames get it, deleted frames lose it, and moving or resizing a frame keeps it in its corner. Pick the corner and distance, set the title and author, switch it off for one page or all, or double-click it to edit (Done updates every page). Exports can leave it out (Export dialog, `master: false`); a drawing without frames shows it in exports only. Claude can set it with `set_master` / `remove_master`
