@@ -76,7 +76,8 @@ describe("control server", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mydraw-ctl-"));
     const file = path.join(dir, "control.json");
     writeControlFile(file, { port: 1, key: "k1", pid: 1, version: "0" });
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX modes (userData in %APPDATA% is private to the user by its ACL).
+    if (process.platform !== "win32") expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     removeControlFile(file, "other");
     expect(fs.existsSync(file)).toBe(true);
     removeControlFile(file, "k1");
