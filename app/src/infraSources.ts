@@ -12,6 +12,7 @@ import http from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
 import { proxyFetch } from "./netFetch";
+import { platform } from "./platform";
 import { loginPath } from "./setup";
 
 const run = promisify(execFile);
@@ -91,9 +92,9 @@ async function getJson(url: string, headers: Record<string, string>, insecure: b
 }
 
 async function cli(cmd: string, args: string[]): Promise<string> {
-  const env = { ...process.env, PATH: (await loginPath()) || process.env.PATH };
+  const env = platform.withPath(process.env, await loginPath());
   try {
-    const { stdout } = await run(cmd, args, { env, maxBuffer: MAX, timeout: 60_000 });
+    const { stdout } = await run(cmd, args, { env, maxBuffer: MAX, timeout: 60_000, windowsHide: true });
     return stdout;
   } catch (e) {
     const err = e as NodeJS.ErrnoException & { stderr?: string };

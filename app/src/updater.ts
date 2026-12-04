@@ -1,32 +1,28 @@
 // In-app updates from GitHub Releases (main process). Pure parts: shared/update.ts.
 //
-// The app is unsigned, so Apple's updater (Squirrel.Mac) can't be used. Instead:
+// The app is unsigned, so Squirrel can't be used. Instead:
 //   check   GET <api>/repos/<repo>/releases/latest -> newer version? tell the renderer (banner)
-//   install download the DMG + .sha256 (GitHub hosts only), verify the hash, mount the DMG, copy
-//           the app next to the running one (.mydraw-update.app), check bundle id / version /
-//           signature, unmount
-//   quit    a detached shell script (SWAP_SCRIPT) waits for this process to exit, swaps the
-//           bundles and (after "Restart") opens the new app. Quitting without restarting also
-//           installs the staged update; the next start is the new version.
+//   install download this platform's installer + .sha256 (GitHub hosts only), verify the hash,
+//           stage it (app/src/platform: Mac mounts the DMG and copies the app next to the running
+//           one, checking bundle id / version / signature; Windows keeps the setup.exe)
+//   quit    Mac: a detached shell script (SWAP_SCRIPT) waits for this process to exit, swaps the
+//           bundles and (after "Restart") opens the new app. Windows: the installer runs silently
+//           (and starts the app after "Restart"). Quitting without restarting also installs the
+//           staged update; the next start is the new version.
 // Files written by Node carry no quarantine flag, so Gatekeeper does not block the new copy.
 // MYDRAW_UPDATE_API points the check at a test server (smoke test, verify-package).
-import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { app, shell, type BrowserWindow } from "electron";
 import { APP_VERSION } from "../../shared/appVersion";
 import {
   CHECK_INTERVAL_MS,
   RELEASES_PAGE,
-  SWAP_SCRIPT,
   UPDATE_API,
   UPDATE_REPO,
   allowedDownloadUrl,
-  bundleOfExe,
-  cannotUpdateHere,
   isNewer,
   parseRelease,
   parseSha256,
@@ -35,10 +31,10 @@ import {
   type UpdateStatus,
 } from "../../shared/update";
 import type { Settings } from "../../shared/types";
+import { appRootOfExe } from "../../shared/platform";
 import { fetchNoRedirect } from "./netFetch";
+import { platform, type StagedUpdate } from "./platform";
 
-const run = promisify(execFile);
-const BUNDLE_ID = "dev.mydraw.app";
 const MAX_DMG_BYTES = 1_000_000_000;
 const testApi = process.env.MYDRAW_UPDATE_API?.replace(/\/+$/, "") || null;
 
@@ -53,7 +49,7 @@ export interface UpdaterDeps {
 let deps: UpdaterDeps;
 let status: UpdateStatus = { state: "idle" };
 let release: ReleaseInfo | null = null;
-let staged: { version: string; path: string; target: string } | null = null;
+let staged: StagedUpdate | null = null;
 let relaunch = false;
 let busy = false;
 
@@ -72,6 +68,7 @@ export function updateStatus(): UpdateStatus {
 export function setupUpdater(d: UpdaterDeps): void {
   deps = d;
   app.on("will-quit", applyStagedUpdate);
+  if (app.isPackaged) platform.cleanUpUpdate();
   // A quiet check a little after start, at most once a day (installed app only: test runs check by hand).
   setTimeout(() => {
     const u = deps.getSettings().updates;
@@ -132,7 +129,7 @@ async function check(manual: boolean): Promise<void> {
     const res = await fetchChecked(`${testApi ?? UPDATE_API}/repos/${UPDATE_REPO}/releases/latest`, "application/vnd.github+json");
     if (res.status === 404) throw new Error("no release has been published yet");
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-    const r = parseRelease(await res.json());
+    const r = parseRelease(await res.json(), platform.id);
     const settings = deps.getSettings();
     deps.updateSettings({ updates: { ...settings.updates, lastCheck: Date.now() } });
     // A manual check offers a skipped version again.
@@ -154,19 +151,13 @@ async function check(manual: boolean): Promise<void> {
 async function install(): Promise<void> {
   if (busy || !release) return;
   const r = release;
-  const target = bundleOfExe(app.getPath("exe"));
-  const why = cannotUpdateHere(target);
-  if (why || !target) return setStatus({ state: "error", message: `${why}.`, page: r.page });
-  try {
-    fs.accessSync(path.dirname(target), fs.constants.W_OK);
-  } catch {
-    return setStatus({ state: "error", message: `mydraw can't write to ${path.dirname(target)}. Download the new version from the release page instead.`, page: r.page });
-  }
+  // Not only when packaged: the smoke test updates a development build against a test server.
+  const target = appRootOfExe(app.getPath("exe"), platform.id);
+  const why = platform.cannotUpdate(target);
+  if (why || !target) return setStatus({ state: "error", message: why ?? "mydraw is not installed.", page: r.page });
 
   busy = true;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mydraw-update-"));
-  const mount = path.join(tmp, "mnt");
-  let mounted = false;
   try {
     setStatus({ state: "downloading", version: r.version, progress: 0 });
     const shaRes = await fetchChecked(r.shaUrl);
@@ -174,35 +165,15 @@ async function install(): Promise<void> {
     const expected = parseSha256(await shaRes.text());
     if (!expected) throw new Error("the release checksum file is not readable");
 
-    const dmg = path.join(tmp, "mydraw.dmg");
-    const actual = await download(r.dmgUrl, dmg, r.size, (p) => setStatus({ state: "downloading", version: r.version, progress: p }));
+    const file = path.join(tmp, platform.id === "win" ? "mydraw-setup.exe" : "mydraw.dmg");
+    const actual = await download(r.assetUrl, file, r.size, (p) => setStatus({ state: "downloading", version: r.version, progress: p }));
     if (actual !== expected) throw new Error("the download is damaged (checksum mismatch); try again");
 
-    fs.mkdirSync(mount);
-    await run("hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, dmg]);
-    mounted = true;
-    const src = path.join(mount, "mydraw.app");
-    if (!fs.existsSync(src)) throw new Error("the disk image holds no mydraw.app");
-
-    const dest = path.join(path.dirname(target), ".mydraw-update.app");
-    fs.rmSync(dest, { recursive: true, force: true });
-    await run("ditto", [src, dest]);
-    // Node-written files carry no quarantine, but clear any flag macOS may still attach
-    // (quarantine, provenance) so Gatekeeper never blocks the swapped-in app.
-    await run("xattr", ["-cr", dest]).catch(() => undefined);
-    const plist = path.join(dest, "Contents", "Info.plist");
-    const read = async (key: string) => (await run("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, plist])).stdout.trim();
-    if ((await read("CFBundleIdentifier")) !== BUNDLE_ID) throw new Error("the downloaded app is not mydraw");
-    const got = await read("CFBundleShortVersionString");
-    if (got !== r.version) throw new Error(`the downloaded app is version ${got}, expected ${r.version}`);
-    await run("codesign", ["--verify", "--deep", "--strict", dest]);
-
-    staged = { version: r.version, path: dest, target };
+    staged = await platform.stageUpdate(file, r.version, target);
     setStatus({ state: "ready", version: r.version });
   } catch (e) {
     setStatus({ state: "error", message: `Update failed: ${(e as Error).message}`, page: r.page });
   } finally {
-    if (mounted) await run("hdiutil", ["detach", "-force", mount]).catch(() => undefined);
     fs.rmSync(tmp, { recursive: true, force: true });
     busy = false;
   }
@@ -259,13 +230,7 @@ async function fetchChecked(url: string, accept = "*/*"): Promise<Response> {
 function applyStagedUpdate(): void {
   if (!staged || !fs.existsSync(staged.path)) return;
   try {
-    const script = path.join(os.tmpdir(), `mydraw-swap-${process.pid}.sh`);
-    fs.writeFileSync(script, SWAP_SCRIPT, { mode: 0o700 });
-    const old = path.join(path.dirname(staged.target), ".mydraw-old.app");
-    spawn("/bin/sh", [script, String(process.pid), staged.path, staged.target, old, relaunch ? "open" : ""], {
-      detached: true,
-      stdio: "ignore",
-    }).unref();
+    platform.applyUpdate(staged, relaunch);
     staged = null;
   } catch (e) {
     console.error("[mydraw] could not start the update:", e);

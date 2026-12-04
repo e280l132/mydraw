@@ -1,7 +1,9 @@
 // In-app updates from GitHub Releases (pure parts, unit-tested in tests/update.test.ts).
-// The app is unsigned, so Apple's Squirrel updater can't be used: app/src/updater.ts downloads the
-// release DMG, checks its SHA-256, copies the new app next to the running one and swaps the two
-// after the app quits, with the shell script below.
+// The app is unsigned, so Squirrel can't be used: app/src/updater.ts downloads this platform's
+// installer (installerName in shared/platform.ts) and checks its SHA-256. Mac: copies the new app
+// next to the running one and swaps the two after the app quits, with the shell script below.
+// Windows: runs the NSIS installer silently after the app quits (app/src/platform/win.ts).
+import { appRootOfExe, installerName, type PlatformId } from "./platform";
 import { compareVersions, tagVersion } from "./version";
 
 export const UPDATE_REPO = "e280l132/mydraw";
@@ -11,14 +13,15 @@ export const RELEASES_PAGE = `https://github.com/${UPDATE_REPO}/releases`;
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** DMG asset name written by electron-builder (electron-builder.yml `dmg.artifactName`). */
-export const dmgName = (version: string) => `mydraw-${version}-arm64.dmg`;
-export const shaName = (version: string) => `${dmgName(version)}.sha256`;
+export const dmgName = (version: string) => installerName(version, "mac");
+export const shaName = (version: string, platform: PlatformId = "mac") => `${installerName(version, platform)}.sha256`;
 
 export interface ReleaseInfo {
   version: string;
   notes: string;
   page: string;
-  dmgUrl: string;
+  /** The installer for this platform (DMG / setup.exe). */
+  assetUrl: string;
   shaUrl: string;
   size: number;
 }
@@ -39,9 +42,10 @@ export const UPDATE_ACTIONS: readonly UpdateAction[] = ["check", "install", "ski
 
 /**
  * A GitHub "latest release" response -> the release, when it is a published, non-prerelease
- * version with our DMG and its checksum attached. Throws with a readable reason otherwise.
+ * version with this platform's installer and its checksum attached. Throws with a readable reason
+ * otherwise.
  */
-export function parseRelease(json: unknown): ReleaseInfo {
+export function parseRelease(json: unknown, platform: PlatformId = "mac"): ReleaseInfo {
   if (!json || typeof json !== "object") throw new Error("the release list is not readable");
   const r = json as Record<string, unknown>;
   if (r.draft || r.prerelease) throw new Error("the latest release is not final");
@@ -49,18 +53,19 @@ export function parseRelease(json: unknown): ReleaseInfo {
   if (!version) throw new Error(`the latest release tag "${String(r.tag_name ?? "")}" is not a version`);
   const assets = Array.isArray(r.assets) ? (r.assets as Record<string, unknown>[]) : [];
   const find = (name: string) => assets.find((a) => a && a.name === name);
-  const dmg = find(dmgName(version));
-  const sha = find(shaName(version));
-  if (!dmg || !sha) throw new Error(`release ${version} has no ${dmgName(version)} with its .sha256`);
-  const dmgUrl = String(dmg.browser_download_url ?? "");
+  const name = installerName(version, platform);
+  const asset = find(name);
+  const sha = find(`${name}.sha256`);
+  if (!asset || !sha) throw new Error(`release ${version} has no ${name} with its .sha256`);
+  const assetUrl = String(asset.browser_download_url ?? "");
   const shaUrl = String(sha.browser_download_url ?? "");
   return {
     version,
     notes: typeof r.body === "string" ? r.body.slice(0, 20_000) : "",
     page: typeof r.html_url === "string" && /^https:\/\//.test(r.html_url) ? r.html_url : RELEASES_PAGE,
-    dmgUrl,
+    assetUrl,
     shaUrl,
-    size: typeof dmg.size === "number" ? dmg.size : 0,
+    size: typeof asset.size === "number" ? asset.size : 0,
   };
 }
 
@@ -93,18 +98,31 @@ export function parseSha256(text: string): string | null {
 }
 
 /** Where the running app's bundle is: `/x/mydraw.app/Contents/MacOS/mydraw` -> `/x/mydraw.app`. */
-export function bundleOfExe(exe: string): string | null {
-  const m = /^(.*?\.app)\/Contents\/MacOS\/[^/]+$/.exec(exe);
-  return m ? m[1] : null;
-}
+export const bundleOfExe = (exe: string): string | null => appRootOfExe(exe, "mac");
 
-/** Why the app can't replace itself where it runs (null = it can). */
+/** Why the Mac app can't replace itself where it runs (null = it can). */
 export function cannotUpdateHere(bundle: string | null): string | null {
   if (!bundle) return "mydraw is not running from an app bundle";
   if (bundle.includes("/AppTranslocation/")) return "macOS is running mydraw from a temporary copy. Move mydraw to the Applications folder, open it from there, then update";
   if (bundle.startsWith("/Volumes/")) return "mydraw is running from the disk image. Drag it to the Applications folder, open it from there, then update";
   return null;
 }
+
+/**
+ * Why the Windows app can't update itself (null = it can): only an NSIS install (it has the
+ * uninstaller next to mydraw.exe) is replaced by running the next installer.
+ */
+export function cannotUpdateHereWin(root: string | null, hasUninstaller: boolean): string | null {
+  if (!root) return "mydraw is not running from an installed copy";
+  if (!hasUninstaller) return "this copy of mydraw was not installed with the mydraw installer. Install it with the setup program from the release page, then update";
+  return null;
+}
+
+/**
+ * Arguments for the NSIS installer run after the app quits: silent (`/S`), and `--force-run` starts
+ * the app again when it is done (electron-builder's installer).
+ */
+export const winInstallerArgs = (relaunch: boolean) => (relaunch ? ["/S", "--force-run"] : ["/S"]);
 
 /**
  * The detached script that swaps the bundles after the app has quit. Arguments (never spliced into

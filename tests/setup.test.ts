@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mcpServerSpec } from "../shared/platform";
 import { bundleCommand, canReplaceCommand, claudeCandidates, claudeStateOf, commandStateOf, describeMcp, isBundleCommand, locationOf, mcpAddArgs, mcpEntryOf, onPath, pickTarget, targetOf } from "../shared/setup";
 
 const APPS = ["/Applications", "/Users/u/Applications"];
@@ -42,23 +43,45 @@ describe("setup", () => {
 
   it("reads Claude Code's registration", () => {
     const cmd = bundleCommand("/Applications/mydraw.app");
+    const spec = mcpServerSpec("/Applications/mydraw.app", "mac");
+    expect(spec).toEqual({ command: cmd, args: ["mcp"] });
     expect(mcpEntryOf(null)).toBeNull();
     expect(mcpEntryOf({ mcpServers: {} })).toBeNull();
     const ours = { type: "stdio", command: cmd, args: ["mcp"] };
     const dev = { type: "stdio", command: "node", args: ["/Users/u/Projects/mydraw/mcp/dist/index.js"] };
     expect(mcpEntryOf({ mcpServers: { mydraw: ours } })).toBe(ours);
-    expect(claudeStateOf(null, cmd)).toBe("missing");
-    expect(claudeStateOf(ours, cmd)).toBe("connected");
-    expect(claudeStateOf(dev, cmd)).toBe("other");
-    expect(claudeStateOf({ command: "/old/mydraw.app/Contents/Resources/bin/mydraw", args: ["mcp"] }, cmd)).toBe("other");
+    expect(claudeStateOf(null, spec)).toBe("missing");
+    expect(claudeStateOf(ours, spec)).toBe("connected");
+    expect(claudeStateOf(dev, spec)).toBe("other");
+    expect(claudeStateOf({ command: "/old/mydraw.app/Contents/Resources/bin/mydraw", args: ["mcp"] }, spec)).toBe("other");
     expect(describeMcp(dev)).toBe("node /Users/u/Projects/mydraw/mcp/dist/index.js");
     expect(describeMcp({ url: "https://x" })).toBe("https://x");
   });
 
   it("builds the claude arguments and finds candidates", () => {
-    expect(mcpAddArgs("/A/mydraw")).toEqual(["mcp", "add", "--scope", "user", "mydraw", "--", "/A/mydraw", "mcp"]);
+    expect(mcpAddArgs({ command: "/A/mydraw", args: ["mcp"] })).toEqual(["mcp", "add", "--scope", "user", "mydraw", "--", "/A/mydraw", "mcp"]);
     expect(claudeCandidates("/Users/u")[0]).toBe("/Users/u/.local/bin/claude");
     expect(onPath("/usr/bin:/Users/u/.local/bin/", "/Users/u/.local/bin")).toBe(true);
     expect(onPath("/usr/bin", "/Users/u/.local/bin")).toBe(false);
+  });
+});
+
+describe("setup on Windows", () => {
+  const root = "C:\\Users\\Jo Smith\\AppData\\Local\\Programs\\mydraw";
+  const spec = mcpServerSpec(root, "win");
+
+  it("registers the exe in Node mode on bin\\mydraw.mjs", () => {
+    expect(spec).toEqual({
+      command: `${root}\\mydraw.exe`,
+      args: [`${root}\\resources\\bin\\mydraw.mjs`, "mcp"],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    });
+    expect(mcpAddArgs(spec)).toEqual(["mcp", "add", "--scope", "user", "mydraw", "-e", "ELECTRON_RUN_AS_NODE=1", "--", spec.command, ...spec.args]);
+  });
+
+  it("reads the registration, env included", () => {
+    expect(claudeStateOf({ type: "stdio", command: spec.command, args: spec.args, env: { ELECTRON_RUN_AS_NODE: "1" } } as never, spec)).toBe("connected");
+    expect(claudeStateOf({ command: spec.command, args: spec.args }, spec)).toBe("other");
+    expect(claudeStateOf({ command: spec.command, args: ["mcp"], env: { ELECTRON_RUN_AS_NODE: "1" } }, spec)).toBe("other");
   });
 });

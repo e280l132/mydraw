@@ -17,15 +17,25 @@ import { z } from "zod";
 import { AGENT_EXPORT_FORMATS, CONTROL_FILE, readOnlyRefusal, type ControlInfo, type RpcResponse } from "../../shared/agent";
 import { APP_VERSION } from "../../shared/appVersion";
 import { buildId } from "../../shared/buildId";
+import { defaultUserData, exeOf, platformOf, resourcesOf } from "../../shared/platform";
 import { DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "../../shared/recipes";
 import { CONVENTION_DOMAINS, conventionText, matchConventions } from "../../shared/conventions";
 
 const VERSION = APP_VERSION;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..");
-/** The app bundle this server ships in (`/Applications/mydraw.app`), or null when run from a checkout. */
-const ownBundle = /^(.*?\.app)\/Contents\/Resources\/mcp\/[^/]+$/.exec(fileURLToPath(import.meta.url))?.[1] ?? null;
-const userData = process.env.MYDRAW_USER_DATA || path.join(os.homedir(), "Library", "Application Support", "mydraw");
+const os_ = platformOf(process.platform);
+/**
+ * The installed app this server ships in (`/Applications/mydraw.app`, Windows
+ * `…\Programs\mydraw`), or null when run from a checkout.
+ */
+const ownBundle =
+  (os_ === "win"
+    ? /^(.*)\\resources\\mcp\\[^\\]+$/i.exec(fileURLToPath(import.meta.url))?.[1]
+    : /^(.*?\.app)\/Contents\/Resources\/mcp\/[^/]+$/.exec(fileURLToPath(import.meta.url))?.[1]) ?? null;
+/** The app.asar of an installed app (what control.json's appPath names). */
+const ownAsar = ownBundle ? path.join(resourcesOf(ownBundle, os_), "app.asar") : null;
+const userData = process.env.MYDRAW_USER_DATA || defaultUserData(platformOf(process.platform), os.homedir(), process.env);
 const controlFile = path.join(userData, CONTROL_FILE);
 const LAUNCH_TIMEOUT = 45_000;
 
@@ -103,7 +113,8 @@ async function launchApp(): Promise<void> {
   // (never an installed copy: it would silently run older code than the one being developed).
   const appBundle = ownBundle ?? process.env.MYDRAW_APP ?? "";
   if (appBundle) {
-    spawn("open", ["-a", appBundle], { detached: true, stdio: "ignore", env: cleanEnv }).unref();
+    if (os_ === "win") spawn(exeOf(appBundle, "win"), [], { detached: true, stdio: "ignore", env: cleanEnv, windowsHide: false }).unref();
+    else spawn("open", ["-a", appBundle], { detached: true, stdio: "ignore", env: cleanEnv }).unref();
     return;
   }
   // Development checkout: run the built app with the branded Electron binary.
@@ -175,12 +186,12 @@ export function staleNotes(info: ControlInfo | null): string[] {
   if (ownStamp && stampOf(ownFile) !== ownStamp) {
     notes.push("This MCP server was rebuilt after it started: reconnect it (/mcp in Claude Code) to get the new tools and descriptions.");
   }
-  if (ownBundle && info?.appPath && info.appPath !== path.join(ownBundle, "Contents", "Resources", "app.asar")) {
+  if (ownBundle && info?.appPath && info.appPath !== ownAsar) {
     notes.push(
       `Connected to a different mydraw (${info.appPath}, version ${info.version ?? "?"}) than the one this MCP server ships in (${ownBundle}). Quit it and make any tool call to start ${ownBundle}.`,
     );
   }
-  if (!ownBundle && info?.appPath && info.appPath !== repoRoot && /\.app\/Contents\/Resources\/app\.asar$/.test(info.appPath)) {
+  if (!ownBundle && info?.appPath && info.appPath !== repoRoot && /(\.app\/Contents\/Resources|\\resources)[\\/]app\.asar$/i.test(info.appPath)) {
     notes.push(
       `Connected to the installed mydraw ${info.version ?? ""} (${info.appPath}), not to the development build in ${repoRoot}. Quit it to work on this checkout.`,
     );

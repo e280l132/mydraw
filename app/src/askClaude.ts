@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { app, type WebContents } from "electron";
 import { askStdin, claudeArgs, mcpConfigFor, normalizeAskRequest, parseStreamLine, stderrSummary, type AskEvent } from "../../shared/askClaude";
+import { platform } from "./platform";
 import { claudeEnv, findClaude } from "./setup";
 
 /** A run that takes longer than this is stopped (a stuck MCP call, a model loop). */
@@ -32,11 +33,8 @@ function mcpScript(): string {
 
 /** Kills claude and the MCP server it started (its own process group). */
 function killRun(r: Run): void {
-  try {
-    if (r.child.pid) process.kill(-r.child.pid, "SIGTERM");
-  } catch {
-    r.child.kill("SIGTERM");
-  }
+  if (r.child.pid) platform.killTree(r.child.pid);
+  else r.child.kill("SIGTERM");
 }
 
 export function askRunning(): boolean {
@@ -66,7 +64,15 @@ export async function askStart(raw: unknown, target: WebContents): Promise<numbe
   fs.mkdirSync(workDir, { recursive: true });
 
   const args = claudeArgs(req, mcpConfigFor({ execPath: process.execPath, script, userData: app.getPath("userData"), readOnly: req.mode === "document" }));
-  const child = spawn(claude, args, { cwd: workDir, env: await claudeEnv(), stdio: ["pipe", "pipe", "pipe"], detached: true });
+  let launch: { file: string; args: string[] };
+  try {
+    launch = platform.claudeLaunch(claude);
+  } catch (e) {
+    send({ type: "error", runId: id, message: (e as Error).message });
+    return id;
+  }
+  // detached: its own process group (Cancel stops claude and the MCP server it started); windowsHide: no console window.
+  const child = spawn(launch.file, [...launch.args, ...args], { cwd: workDir, env: await claudeEnv(), stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
   const run: Run = { id, child, cancelled: false, finished: false, timer: setTimeout(() => killRun(run), MAX_RUN_MS) };
   current = run;
   send({ type: "started", runId: id, mode: req.mode, model: req.model });

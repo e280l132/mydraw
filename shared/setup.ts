@@ -5,8 +5,13 @@
 //   location  the app should live in /Applications, or ~/Applications for a user without admin
 //             rights (from a DMG or Downloads macOS runs a hidden temporary copy: updates fail
 //             there and links into it break)
-//   command   ~/.local/bin/mydraw -> <app>/Contents/Resources/bin/mydraw
-//   claude    Claude Code's user-scope MCP server "mydraw" -> <app>/Contents/Resources/bin/mydraw mcp
+//   command   Mac: ~/.local/bin/mydraw -> <app>/Contents/Resources/bin/mydraw
+//             Windows: <app>\resources\bin (holds mydraw.cmd) on the user PATH
+//   claude    Claude Code's user-scope MCP server "mydraw" -> mcpServerSpec (shared/platform.ts)
+// Per-platform paths and names: shared/platform.ts.
+import { appCommand, type McpServerSpec, type PlatformId } from "./platform";
+
+export { claudeCandidates, onPath } from "./platform";
 
 export const MCP_NAME = "mydraw";
 
@@ -33,6 +38,7 @@ export interface LocationStatus {
 }
 
 export interface SetupStatus {
+  platform: PlatformId;
   packaged: boolean;
   location: LocationStatus;
   command: { state: CommandState; link: string; target?: string; onPath: boolean };
@@ -55,8 +61,8 @@ export function targetOf(bundle: string | null, targets: Record<InstallTarget, {
   return INSTALL_TARGETS.find((t) => targets[t].dir === parent);
 }
 
-/** The command inside an app bundle. */
-export const bundleCommand = (bundle: string) => `${bundle}/Contents/Resources/bin/mydraw`;
+/** The command inside a Mac app bundle. */
+export const bundleCommand = (bundle: string) => appCommand(bundle, "mac");
 /** A path that is some mydraw app's command (any install location). */
 export const isBundleCommand = (p: string) => /\.app\/Contents\/Resources\/bin\/mydraw$/.test(p);
 
@@ -83,6 +89,7 @@ export const canReplaceCommand = (linkTarget: string | null) => linkTarget === n
 export interface McpEntry {
   command?: unknown;
   args?: unknown;
+  env?: unknown;
   url?: unknown;
 }
 
@@ -102,21 +109,29 @@ export function mcpEntryOf(claudeJson: unknown): McpEntry | null {
   return entry && typeof entry === "object" ? (entry as McpEntry) : null;
 }
 
-/** Is the entry this app's server (`<this app>/…/bin/mydraw mcp`)? */
-export function claudeStateOf(entry: McpEntry | null, expectedCommand: string): ClaudeState {
+/** Is the entry this app's server (same command, arguments and environment as `expected`)? */
+export function claudeStateOf(entry: McpEntry | null, expected: McpServerSpec): ClaudeState {
   if (!entry) return "missing";
-  const args = Array.isArray(entry.args) ? entry.args : [];
-  return entry.command === expectedCommand && args.length === 1 && args[0] === "mcp" ? "connected" : "other";
+  const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
+  const env = entry.env && typeof entry.env === "object" ? (entry.env as Record<string, unknown>) : {};
+  const want = expected.env ?? {};
+  const sameEnv = Object.keys(want).every((k) => env[k] === want[k]);
+  return entry.command === expected.command && sameEnv && args.length === expected.args.length && args.every((a, i) => a === expected.args[i]) ? "connected" : "other";
 }
 
-/** `claude mcp add` arguments that register this app. */
-export const mcpAddArgs = (command: string) => ["mcp", "add", "--scope", "user", MCP_NAME, "--", command, "mcp"];
+/**
+ * `claude mcp add` arguments that register this app. `-e` takes several values, so it goes after the
+ * name (it would swallow the name) and before `--`.
+ */
+export const mcpAddArgs = (spec: McpServerSpec) => [
+  "mcp",
+  "add",
+  "--scope",
+  "user",
+  MCP_NAME,
+  ...Object.entries(spec.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+  "--",
+  spec.command,
+  ...spec.args,
+];
 export const mcpRemoveArgs = () => ["mcp", "remove", "--scope", "user", MCP_NAME];
-
-/** Where Claude Code's `claude` usually is, besides the login shell's PATH. */
-export function claudeCandidates(home: string): string[] {
-  return [`${home}/.local/bin/claude`, `${home}/.claude/local/claude`, "/opt/homebrew/bin/claude", "/usr/local/bin/claude", `${home}/.npm-global/bin/claude`, `${home}/.bun/bin/claude`];
-}
-
-/** Is `dir` on a PATH string? */
-export const onPath = (pathVar: string, dir: string) => pathVar.split(":").some((p) => p.replace(/\/+$/, "") === dir.replace(/\/+$/, ""));

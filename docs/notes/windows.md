@@ -1,4 +1,4 @@
-# Windows build (plan, not built yet)
+# Windows build (in progress)
 
 Goal: a full Windows x64 build that installs, updates itself and sets up the `mydraw` command and
 Claude Code like the Mac app, and that stays working (CI on every push). Not Windows on ARM, not
@@ -25,8 +25,14 @@ Intel Mac. Update this file into normal notes (files, keys, smoke steps) as the 
 | Shortcuts | ⌥ combos | Ctrl+Alt+<key> = AltGr on many European layouts (types characters, e.g. AltGr+E = €): review every Ctrl+Alt shortcut in `shared/shortcuts.ts` and the capture keydown in App.tsx; lone Alt opens the menu bar |
 | Fonts, paths | `~/Documents/mydraw/Library`, `~/Library/Application Support/mydraw` | `app.getPath("documents")` / `userData` already; check every hard-coded `~/` and `/` in main and the CLI |
 
+## Platform seam (landed)
+- `app/src/platform/types.ts` = what main needs from the OS; `mac.ts` (code moved from setup.ts / updater.ts unchanged), `win.ts`; `index.ts` exports `platform` for the running OS. Used by `setup.ts` (location, command, claude), `updater.ts` (cannotUpdate, stageUpdate, applyUpdate on will-quit, cleanUpUpdate at start), `askClaude.ts` (claudeLaunch, killTree), `infraSources.ts` (toolPath, withPath).
+- Pure, tested for both OSes: `shared/platform.ts` (`tests/platform.test.ts`): app root from exe, exe/resources/command paths, default userData (MCP server: `%APPDATA%\mydraw` on Windows), PATH lists (`onPath`, `addPathEntry`, `removePathEntry`; Windows = `;`, any case), `claudeCandidates`, `npmShimTarget` (npm `.cmd` shim -> the .js run with node or the .exe: Node can't spawn a .cmd without cmd.exe, whose quoting can't carry Ask Claude's multi-line args), `mcpServerSpec`, `installerName`. `shared/winRegistry.ts`: `parseRegValue` (`reg query` output), `expandWinEnv`. `shared/update.ts`: `parseRelease(json, platform)` (`assetUrl`), `cannotUpdateHereWin`, `winInstallerArgs`. `shared/setup.ts`: `claudeStateOf(entry, spec)` compares command, args and env; `mcpAddArgs(spec)` puts `-e K=V` after the name (variadic option) and before `--`. `SetupStatus.platform`.
+- Windows decisions: the command = `<app>\resources\bin` (holds `mydraw.cmd`) added to the user PATH in `HKCU\Environment` (read with `reg query`, written with `reg add` keeping REG_EXPAND_SZ, then a .NET SetEnvironmentVariable set/clear broadcasts WM_SETTINGCHANGE); no copy, survives updates (same folder). Claude Code registration = `mydraw.exe` + `ELECTRON_RUN_AS_NODE=1` on `resources\bin\mydraw.mjs mcp` (Claude Code can't start a .cmd directly). No location step (state ok). `findClaude` = process PATH + the registry user PATH (a claude installed after mydraw started is found), then candidates. Test overrides: `MYDRAW_SETUP_HOME`, `MYDRAW_CLAUDE`, `MYDRAW_USER_PATH_FILE` (file instead of the registry value).
+- MCP server on Windows: own install = `<root>\resources\mcp\index.js`, launches `<root>\mydraw.exe`.
+
 ## Order of work (each step ends green: typecheck, unit tests, Mac smoke)
-1. Platform seam: move Mac-only code behind `app/src/platform/{mac,win}.ts` (setup paths, command install, claude lookup, update apply) with pure parts in `shared/` + unit tests for both platforms. No behaviour change on the Mac.
+1. ✅ Platform seam: move Mac-only code behind `app/src/platform/{mac,win}.ts` (setup paths, command install, claude lookup, update apply) with pure parts in `shared/` + unit tests for both platforms. No behaviour change on the Mac.
 2. electron-builder `win` config, icon, `mydraw.cmd`; GitHub Actions workflow `windows.yml`: on push build + `npm test` + typecheck on windows-latest, upload the installer as an artifact.
 3. Smoke portable (watchdog, fake claude, xmllint, paths) and run it in that workflow.
 4. Set up window on Windows (command + PATH, Claude Code).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedDownloadUrl, bundleOfExe, cannotUpdateHere, dmgName, isNewer, parseRelease, parseSha256, shaName } from "../shared/update";
+import { allowedDownloadUrl, bundleOfExe, cannotUpdateHere, cannotUpdateHereWin, dmgName, winInstallerArgs, isNewer, parseRelease, parseSha256, shaName } from "../shared/update";
 
 const release = (over: Record<string, unknown> = {}) => ({
   tag_name: "v0.2.0",
@@ -19,7 +19,7 @@ describe("update", () => {
     const r = parseRelease(release());
     expect(r.version).toBe("0.2.0");
     expect(r.size).toBe(123);
-    expect(r.dmgUrl).toMatch(/arm64\.dmg$/);
+    expect(r.assetUrl).toMatch(/arm64\.dmg$/);
     expect(r.shaUrl).toMatch(/\.sha256$/);
     expect(r.notes).toContain("things");
   });
@@ -66,6 +66,33 @@ describe("update", () => {
     expect(cannotUpdateHere("/private/var/folders/x/AppTranslocation/y/d/mydraw.app")).toMatch(/Applications/);
     expect(cannotUpdateHere("/Volumes/mydraw 0.1.0/mydraw.app")).toMatch(/disk image/);
     expect(cannotUpdateHere(null)).not.toBeNull();
+  });
+});
+
+describe("update on Windows", () => {
+  const winRelease = release({
+    assets: [
+      { name: "mydraw-0.2.0-arm64.dmg", browser_download_url: "https://github.com/e280l132/mydraw/releases/download/v0.2.0/mydraw-0.2.0-arm64.dmg", size: 123 },
+      { name: "mydraw-0.2.0-arm64.dmg.sha256", browser_download_url: "https://github.com/x/a.sha256", size: 90 },
+      { name: "mydraw-0.2.0-x64-setup.exe", browser_download_url: "https://github.com/e280l132/mydraw/releases/download/v0.2.0/mydraw-0.2.0-x64-setup.exe", size: 456 },
+      { name: "mydraw-0.2.0-x64-setup.exe.sha256", browser_download_url: "https://github.com/e280l132/mydraw/releases/download/v0.2.0/mydraw-0.2.0-x64-setup.exe.sha256", size: 90 },
+    ],
+  });
+
+  it("picks this platform's installer", () => {
+    expect(parseRelease(winRelease, "win")).toMatchObject({ assetUrl: expect.stringMatching(/x64-setup\.exe$/), shaUrl: expect.stringMatching(/x64-setup\.exe\.sha256$/), size: 456 });
+    expect(parseRelease(winRelease, "mac").assetUrl).toMatch(/arm64\.dmg$/);
+    expect(shaName("0.2.0", "win")).toBe("mydraw-0.2.0-x64-setup.exe.sha256");
+    // A release without the Windows installer (yet) is not offered on Windows.
+    expect(() => parseRelease(release(), "win")).toThrow(/no mydraw-0.2.0-x64-setup.exe/);
+  });
+
+  it("updates only an installed copy, silently", () => {
+    expect(cannotUpdateHereWin("C:\\p\\mydraw", true)).toBeNull();
+    expect(cannotUpdateHereWin("C:\\p\\mydraw", false)).toMatch(/installer/);
+    expect(cannotUpdateHereWin(null, false)).not.toBeNull();
+    expect(winInstallerArgs(true)).toEqual(["/S", "--force-run"]);
+    expect(winInstallerArgs(false)).toEqual(["/S"]);
   });
 });
 
