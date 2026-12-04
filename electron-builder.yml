@@ -1,4 +1,6 @@
-# Unsigned arm64 macOS app + DMG: npm run package (see CLAUDE.md "Packaging").
+# Unsigned arm64 macOS app + DMG: npm run package (docs/notes/packaging.md).
+# Unsigned x64 Windows app + per-user NSIS installer: npm run package:win, built on GitHub Actions
+# (.github/workflows/windows.yml; docs/notes/windows.md).
 # Everything the app runs is bundled by esbuild/Vite, so no node_modules are packed (all npm
 # packages are devDependencies).
 appId: dev.mydraw.app
@@ -18,14 +20,16 @@ files:
   - assets/icon.png
   - "!**/*.map"
 extraResources:
-  # Outside the asar: the shell wrapper must be executable, and Node mode imports plain files.
-  - from: packaging/mydraw
-    to: bin/mydraw
+  # Outside the asar: Node mode imports plain files. The command wrappers are per platform (below).
   - from: bin/mydraw.mjs
     to: bin/mydraw.mjs
   - from: mcp/dist/index.js
     to: mcp/index.js
 mac:
+  extraResources:
+    # The shell wrapper (must stay executable: scripts/after-pack.cjs).
+    - from: packaging/mydraw
+      to: bin/mydraw
   target:
     - target: dmg
       arch: arm64
@@ -60,6 +64,27 @@ dmg:
       y: 175
       type: link
       path: /Applications
+win:
+  extraResources:
+    - from: packaging/mydraw.cmd
+      to: bin/mydraw.cmd
+  target:
+    - target: nsis
+      arch: x64
+  # electron-builder makes the .ico from the 1024 px PNG.
+  icon: assets/icon.png
+  # No certificate yet: unsigned (SmartScreen asks "More info -> Run anyway"; docs/notes/windows.md).
+nsis:
+  # One click, per user: %LOCALAPPDATA%\Programs\mydraw, no administrator rights. The updater runs
+  # the next installer with /S over the same folder.
+  oneClick: true
+  perMachine: false
+  # The updater looks for this exact name (shared/platform.ts installerName).
+  artifactName: mydraw-${version}-x64-setup.${ext}
+  shortcutName: mydraw
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
 fileAssociations:
   - ext: excalidraw
     name: Excalidraw drawing

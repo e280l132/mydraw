@@ -1,0 +1,58 @@
+# Windows x64 build and checks on every push to main (docs/notes/windows.md). There is no Windows
+# machine in development: this workflow is where Windows is built and tested. The installer is
+# kept as a workflow artifact (14 days); releases get theirs from release-windows.yml.
+name: windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build the installer
+        run: npm run package:win
+
+      - name: Checksum
+        shell: pwsh
+        run: |
+          Get-ChildItem release\*-x64-setup.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Out-File -Encoding ascii -NoNewline "$($_.FullName).sha256"
+          }
+          Get-ChildItem release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mydraw-windows-x64
+          path: |
+            release/*-x64-setup.exe
+            release/*-x64-setup.exe.sha256
+          retention-days: 14
+          if-no-files-found: error

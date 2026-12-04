@@ -19,6 +19,7 @@
     "build:mcp": "node scripts/build-mcp.mjs",
     "link-cli": "npm link",
     "package": "npm run build && electron-builder --mac --arm64 --publish never",
+    "package:win": "npm run build && electron-builder --win --x64 --publish never",
     "install-app": "node scripts/install-app.mjs",
     "dmg-background": "\"$(node scripts/electron-app.mjs | tail -1)\" scripts/dmg-background.cjs",
     "verify-package": "node scripts/verify-package.mjs",

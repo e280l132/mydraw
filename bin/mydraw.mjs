@@ -2,8 +2,9 @@
 // `mydraw` command. Two homes:
 // - Repo checkout (package.json "bin", `npm link`): run by Node; Electron = $MYDRAW_ELECTRON or this
 //   checkout's node_modules/electron, started on the checkout (app/dist/boot.cjs -> cli.cjs).
-// - Installed app: Contents/Resources/bin/mydraw.mjs, run by the app's own binary in Node mode
-//   (the shell wrapper packaging/mydraw sets ELECTRON_RUN_AS_NODE). Electron = that binary.
+// - Installed app: Contents/Resources/bin/mydraw.mjs (Windows resources\bin\mydraw.mjs), run by the
+//   app's own binary in Node mode (the wrapper packaging/mydraw or packaging/mydraw.cmd sets
+//   ELECTRON_RUN_AS_NODE). Electron = that binary.
 // Export/convert run headless in Electron (app/src/cli.ts); `mydraw mcp` runs the MCP server
 // (stdio) in this process.
 import { spawn } from "node:child_process";
@@ -55,7 +56,11 @@ function runCli() {
   const env = { ...process.env, MYDRAW_CLI_ARGS: JSON.stringify(args), MYDRAW_CLI_CWD: process.cwd() };
   delete env.ELECTRON_RUN_AS_NODE;
   // A packaged app always runs its own code (boot.cjs); a dev Electron is pointed at the checkout.
-  const child = spawn(electron, packaged ? [] : [root], { stdio: ["ignore", "inherit", "pipe"], env });
+  // Windows: Electron is a GUI program and doesn't write to an inherited console, so its stdout comes
+  // through a pipe.
+  const win = process.platform === "win32";
+  const child = spawn(electron, packaged ? [] : [root], { stdio: ["ignore", win ? "pipe" : "inherit", "pipe"], env, windowsHide: true });
+  child.stdout?.pipe(process.stdout);
   // Chromium logs noise on stderr; pass through only our own messages (and everything with MYDRAW_CLI_DEBUG).
   let buf = "";
   child.stderr.on("data", (d) => {

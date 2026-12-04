@@ -1,0 +1,4 @@
+# Same line endings on every checkout (Windows CI included): LF, except Windows batch files.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

@@ -31,9 +31,14 @@ Intel Mac. Update this file into normal notes (files, keys, smoke steps) as the 
 - Windows decisions: the command = `<app>\resources\bin` (holds `mydraw.cmd`) added to the user PATH in `HKCU\Environment` (read with `reg query`, written with `reg add` keeping REG_EXPAND_SZ, then a .NET SetEnvironmentVariable set/clear broadcasts WM_SETTINGCHANGE); no copy, survives updates (same folder). Claude Code registration = `mydraw.exe` + `ELECTRON_RUN_AS_NODE=1` on `resources\bin\mydraw.mjs mcp` (Claude Code can't start a .cmd directly). No location step (state ok). `findClaude` = process PATH + the registry user PATH (a claude installed after mydraw started is found), then candidates. Test overrides: `MYDRAW_SETUP_HOME`, `MYDRAW_CLAUDE`, `MYDRAW_USER_PATH_FILE` (file instead of the registry value).
 - MCP server on Windows: own install = `<root>\resources\mcp\index.js`, launches `<root>\mydraw.exe`.
 
+## Build + CI
+- `npm run package:win` = build + `electron-builder --win --x64` -> `release/mydraw-<version>-x64-setup.exe` (NSIS `oneClick`, `perMachine: false`: `%LOCALAPPDATA%\Programs\mydraw`, no admin, desktop + Start menu shortcut, app data kept on uninstall). Icon from `assets/icon.png` (electron-builder makes the .ico). Command wrappers are per platform in `electron-builder.yml` (`mac.extraResources` `packaging/mydraw`, `win.extraResources` `packaging/mydraw.cmd`: `setlocal`, `ELECTRON_RUN_AS_NODE=1`, `"%~dp0..\..\mydraw.exe" "%~dp0mydraw.mjs" %*`). `bin/mydraw.mjs` pipes the Electron child's stdout on Windows (a GUI exe doesn't write to an inherited console).
+- `.gitattributes`: LF everywhere, CRLF for `*.cmd` / `*.bat` (Windows checkouts get the same bytes).
+- `.github/workflows/windows.yml` (push to main, manual): windows-latest, Node 26, `npm ci`, typecheck, unit tests, `package:win`, `.sha256`, uploads the installer as artifact `mydraw-windows-x64` (14 days). Follow: `gh run watch`, `gh run view --log-failed`.
+
 ## Order of work (each step ends green: typecheck, unit tests, Mac smoke)
 1. ✅ Platform seam: move Mac-only code behind `app/src/platform/{mac,win}.ts` (setup paths, command install, claude lookup, update apply) with pure parts in `shared/` + unit tests for both platforms. No behaviour change on the Mac.
-2. electron-builder `win` config, icon, `mydraw.cmd`; GitHub Actions workflow `windows.yml`: on push build + `npm test` + typecheck on windows-latest, upload the installer as an artifact.
+2. ✅ electron-builder `win` config, icon, `mydraw.cmd`; GitHub Actions workflow `windows.yml`: on push build + `npm test` + typecheck on windows-latest, upload the installer as an artifact.
 3. Smoke portable (watchdog, fake claude, xmllint, paths) and run it in that workflow.
 4. Set up window on Windows (command + PATH, Claude Code).
 5. Updater on Windows + release workflow on tags + RELEASING.md / README "Install on Windows".
