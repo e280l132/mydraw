@@ -31,6 +31,7 @@ Detailed notes per area live in `docs/notes/`. Read the matching file before cha
 | `docs/notes/export.md` | Export formats, auto-export, PDF/PPTX/draw.io writer + reader, headless CLI |
 | `docs/notes/fonts.md` | Extra fonts, Excalidraw's font registry, catalog downloads, fonts embedded in drawings |
 | `docs/notes/packaging.md` | Packaging, bundled command + MCP, Set up window, install.sh, proxy, versions, updater, release, verify-package |
+| `docs/notes/windows.md` | Windows x64 build: plan and status, what is Mac-only (packaging, setup, updater, release, tests), order of work, decisions |
 | `docs/notes/models.md` | Which Claude model for which work, cost, project risks |
 
 When you add or change a feature, update its notes file (or add a new one and a row here), not this file.
