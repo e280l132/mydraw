@@ -74,8 +74,22 @@ function runCli() {
   });
   // "close" (not "exit"): fires only after the child's stderr has been read to the end. Set
   // exitCode instead of calling process.exit so our own pending writes are flushed.
-  child.on("close", (code, signal) => {
+  let done = false;
+  const finish = (code, signal) => {
+    if (done) return;
+    done = true;
     if (buf) process.stderr.write(buf);
     process.exitCode = signal ? 1 : (code ?? 1);
-  });
+  };
+  child.on("close", finish);
+  // Windows: Electron's helper processes (crash handler) can keep the pipes open after the app has
+  // exited, so "close" may never come. Give the output a moment, then end anyway.
+  child.on("exit", (code, signal) =>
+    setTimeout(() => {
+      if (done) return;
+      finish(code, signal);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, 1500).unref(),
+  );
 }
