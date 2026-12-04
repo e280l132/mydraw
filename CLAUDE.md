@@ -79,4 +79,4 @@ Develop and push on `main` only. Don't create feature branches (local or on orig
 ## Checks before committing
 `npm run typecheck && npm test && npm run smoke` (`npm run build` also builds the MCP server); packaging changes also `npm run package && npm run verify-package`
 
-The smoke test runs the built app with `MYDRAW_TEST=1`, a temp `MYDRAW_USER_DATA` and a temp `MYDRAW_LIBRARY`, and uses the test-only `window.__mydrawTest` hook (`web/src/App.tsx`). Extend it when adding features.
+The smoke test runs the built app with `MYDRAW_TEST=1`, a temp `MYDRAW_USER_DATA` and a temp `MYDRAW_LIBRARY`, and uses the test-only `window.__mydrawTest` hook (`web/src/App.tsx`). Extend it when adding features. A run takes about 3 minutes and ends with its slowest steps (and, on failure, the step that was running). The test app never outlives the run: a watchdog per launch kills it when the test process dies, even by SIGKILL, and a run first kills copies listed in `$TMPDIR/mydraw-smoke.pids`. In checks, compare text or booleans, never Playwright handles: a failed `assert.equal` on a handle makes Node format its whole object graph (gigabytes).

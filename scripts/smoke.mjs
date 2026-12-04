@@ -2,7 +2,7 @@
 // including the MCP server driving the app (Phase 2).
 // Usage: npm run smoke   (set SMOKE_SCREENSHOTS=<dir> to keep screenshots)
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -155,12 +155,49 @@ mcp.kill();
   { mode: 0o755 },
 );
 
+// Test copies of the app never outlive the test. A watchdog shell per launch kills the app as soon as
+// this process is gone, even when it was killed outright (SIGKILL skips every exit handler), and a run
+// first kills copies an earlier run left behind (pid file, checked against the command line first).
+const PID_FILE = path.join(os.tmpdir(), "mydraw-smoke.pids");
+const isTestApp = (pid) => {
+  try {
+    return execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }).includes(electronBinary());
+  } catch {
+    return false;
+  }
+};
+for (const pid of fs.existsSync(PID_FILE) ? fs.readFileSync(PID_FILE, "utf8").split(/\s+/).filter(Boolean).map(Number) : []) {
+  if (!isTestApp(pid)) continue;
+  console.log(`(killing test app ${pid} left by an earlier run)`);
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // already gone
+  }
+}
+fs.writeFileSync(PID_FILE, "");
+const launched = new Set();
+process.on("exit", () => {
+  for (const pid of launched) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+});
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => process.exit(130));
+
 async function launch() {
   const app = await electron.launch({
     executablePath: electronBinary(),
     args: [root],
     env: { ...process.env, MYDRAW_TEST: "1", MYDRAW_USER_DATA: userData, MYDRAW_LIBRARY: libraryDir, MYDRAW_FONT_API: fontOrigin, MYDRAW_FONT_CDN: fontOrigin, MYDRAW_UPDATE_API: fontOrigin, MYDRAW_DRAWIO_ORIGIN: fontOrigin, MYDRAW_CLAUDE: fakeClaude },
   });
+  const pid = app.process().pid;
+  launched.add(pid);
+  fs.appendFileSync(PID_FILE, `${pid}\n`);
+  spawn("/bin/sh", ["-c", `while kill -0 ${process.pid} 2>/dev/null && kill -0 ${pid} 2>/dev/null; do sleep 1; done; kill -9 ${pid} 2>/dev/null`], { detached: true, stdio: "ignore" }).unref();
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1400, height: 860 });
   await page.waitForSelector(".excalidraw .excalidraw__canvas", { timeout: 20000 });
@@ -169,7 +206,26 @@ async function launch() {
   return { app, page, t };
 }
 
-const step = (name) => console.log(`• ${name}`);
+// Each step's time; the slowest are listed at the end (and the step that was running when it failed).
+const timings = [];
+let current = null;
+const endStep = () => {
+  if (current) timings.push({ name: current.name, ms: performance.now() - current.at });
+  current = null;
+};
+const step = (name) => {
+  endStep();
+  current = { name, at: performance.now() };
+  console.log(`• ${name}`);
+};
+const runStart = performance.now();
+process.on("exit", (code) => {
+  if (code && current) console.log(`\nFailed during "${current.name}" after ${((performance.now() - current.at) / 1000).toFixed(1)} s`);
+  endStep();
+  const slow = [...timings].sort((a, b) => b.ms - a.ms).slice(0, 12);
+  console.log(`\nSmoke took ${((performance.now() - runStart) / 1000).toFixed(0)} s over ${timings.length} steps. Slowest:`);
+  for (const t of slow) console.log(`  ${(t.ms / 1000).toFixed(1).padStart(6)} s  ${t.name.slice(0, 110)}`);
+});
 const errors = [];
 
 let { app, page, t } = await launch();
@@ -1458,7 +1514,8 @@ await page.evaluate(() => {
 await sleep(400);
 await page.screenshot({ path: path.join(shots, "shadows-light.png") });
 await page.evaluate(() => window.mydraw.updateSettings({ theme: "dark" }));
-await sleep(700);
+await page.waitForSelector(".md-drawing:not([style*='none']) .excalidraw.theme--dark");
+await sleep(150); // one paint
 await page.screenshot({ path: path.join(shots, "shadows-dark.png") });
 const shDarkPng = path.join(work, "shadows-dark-export.png");
 await call("export", { path: shDarkPng, ids: ["shbox", "shs1", "shs2", "shs3", "shs4", "shs5", "shs6"], darkMode: true, scale: 1 });
@@ -4263,8 +4320,7 @@ await assert.rejects(page.evaluate(() => window.mydraw.printDocument("not html")
 // assert.equal on a Playwright handle makes Node format its whole object graph (gigabytes).
 await call("new_drawing", { title: "Print" });
 await call("add_elements", { elements: [{ type: "rectangle", id: "pr1", x: 300, y: 300, width: 160, height: 80, label: "Print me" }] });
-await t((x) => x.command({ type: "print" }));
-await sleep(1500);
+await t((x) => x.command({ type: "print" })); // resolves once the print run is over
 const printToast = await page.$eval(".md-toast.error", (e) => e.textContent).catch(() => "");
 assert.ok(!/print/i.test(printToast), `printing the drawing reports no error: ${printToast}`);
 
