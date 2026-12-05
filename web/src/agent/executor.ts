@@ -85,6 +85,7 @@ import { colorOfElement } from "../library/pickColor";
 import { cloneForInsert, loadStencil } from "../library/stencilContent";
 import { ALIGN_EDGES, alignMoves, distributeMoves, isAlignEdge, type UnitMove } from "../../../shared/arrange";
 import { isPinned, withPin } from "../../../shared/pin";
+import { titleRuleWidths } from "../../../shared/titleRule";
 import { heldInScene, pinChanges, pinUnits } from "../pinOps";
 import { autoLayout, tidyDrawing, buildDiagram, buildLegend, diagramsIn, loadIconImage, makeIconNode } from "./diagram";
 import { trueColorFile } from "../library/trueColor";
@@ -115,6 +116,7 @@ import {
   reroute,
   type El,
   type ElMap,
+  isLinear,
 } from "./sceneOps";
 
 type Params = Record<string, unknown>;
@@ -182,7 +184,17 @@ function commit(api: ExcalidrawImperativeAPI, changed: readonly El[], added: rea
   // Excalidraw orders by fractional index; dropping the index of moved/new elements makes it
   // re-derive them from the array order.
   const placed = at >= 0 ? [...current.slice(0, at), ...added.map((e) => ({ ...e, index: null }) as El), ...current.slice(at)] : [...current, ...added];
-  api.updateScene({ elements: keepBadgesOnArrows(keepLabelsOnArrows(placed, [...changed, ...added]), [...changed, ...added]), captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  api.updateScene({ elements: fitTitleRules(keepBadgesOnArrows(keepLabelsOnArrows(placed, [...changed, ...added]), [...changed, ...added])), captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+}
+
+/** A built diagram's title hairline spans the diagram again after nodes moved (shared/titleRule.ts). */
+function fitTitleRules(elements: El[]): El[] {
+  const widths = titleRuleWidths(elements as never);
+  if (!widths.size) return elements;
+  return elements.map((e) => {
+    const w = widths.get(e.id);
+    return w === undefined ? e : (newElementWith(e, { width: w, points: [[0, 0], [w, 0]] } as never) as El);
+  });
 }
 
 /** get_scene / get_selection: `instanceOf` on component instance members (item 19). */
@@ -1214,9 +1226,12 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           changed.set(res.element.id, res.element);
           if (res.file) newFiles.push(res.file);
         }
+        // Nodes of a built diagram given a new position: pinned, so a rebuild keeps them there.
+        const placed = new Set(updates.filter((u) => u && typeof u === "object" && ["x", "y", "dx", "dy"].some((k) => k in (u as object))).map((u) => String((u as Params).id)));
+        const pinnedNow = pinPlacedDiagramNodes(changed, placed);
         commit(api, [...changed.values()], r.added);
         if (newFiles.length) api.addFiles(newFiles);
-        return { updated: [...new Set([...r.ids, ...styled.map((s) => s.id)])] };
+        return { updated: [...new Set([...r.ids, ...styled.map((s) => s.id)])], ...pinNote(pinnedNow) };
       }
 
       // ---------- drafts (item 31) ----------
@@ -1522,8 +1537,10 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
           api.getSceneElements(),
           api.getAppState(),
         );
-        commit(api, r.changed, r.added);
-        return { moved: movable.map((e) => e.id), dx, dy };
+        const changedMap = new Map(r.changed.map((c) => [c.id, c]));
+        const pinnedNow = pinPlacedDiagramNodes(changedMap, new Set(strArray(p.ids, "ids")));
+        commit(api, [...changedMap.values()], r.added);
+        return { moved: movable.map((e) => e.id), dx, dy, ...pinNote(pinnedNow) };
       }
 
       case "copy_look": {
@@ -2170,6 +2187,24 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     return d;
   }
 
+  /**
+   * Nodes and zones of a build_diagram diagram the agent placed by hand (move, update_elements x/y):
+   * pinned in `changed`, so build_diagram {replace} keeps them where they were put instead of
+   * throwing the move away. Returns the ids pinned now.
+   */
+  function pinPlacedDiagramNodes(changed: Map<string, El>, ids: ReadonlySet<string>): string[] {
+    const out: string[] = [];
+    for (const id of ids) {
+      const el = changed.get(id);
+      if (!el || !el.customData?.mydrawDiagram || isLinear(el) || el.type === "text" || el.type === "image" || isPinned(el)) continue;
+      changed.set(id, newElementWith(el, { customData: withPin(el.customData, true) } as never) as El);
+      out.push(id);
+    }
+    return out;
+  }
+  const pinNote = (ids: string[]) =>
+    ids.length ? { pinned: ids, note: `Pinned ${ids.join(", ")} (nodes of a built diagram placed by hand), so build_diagram {replace} keeps them there; pin {ids, pinned: false} lets the layout place them again.` } : {};
+
   async function buildAndCommit(api: ExcalidrawImperativeAPI, spec: DiagramSpec, items: Record<string, LibraryItem | null>, zoom: boolean, replace: { id: string; elements: El[] } | null = null, keepPositions = false) {
     const gone = new Set(replace?.elements.map((e) => e.id) ?? []);
     // The replaced diagram's ids are free again (deleted elements keep their ids, so they are left out entirely).
@@ -2214,7 +2249,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     // user left them (zones with their contents first); new ones keep the layout's place; zones grow to fit.
     if (replace && keepPositions) {
       const specIds = new Set([...spec.nodes.map((n) => n.id), ...(spec.zones ?? []).map((z) => z.id)]);
-      const was = new Map(replace.elements.filter((e) => specIds.has(e.id) && !oldPinned.has(e.id)).map((e) => [e.id, e]));
+      // Pinned ones too: zone fitting after the pinned pass may have nudged them.
+      const was = new Map(replace.elements.filter((e) => specIds.has(e.id)).map((e) => [e.id, e]));
       b.added = fitZonesToContents(keepPinnedPlaces(b.added, was, api.getAppState()));
       (b.result as Record<string, unknown>).keptPositions = [...was.keys()].filter((id) => b.added.some((e) => e.id === id)).length;
     }

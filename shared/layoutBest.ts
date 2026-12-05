@@ -107,6 +107,7 @@ export function qualitySummary(best: Pick<LayoutBestResult, "quality" | "variant
     crossings: m.crossings,
     ...(m.detours ? { longDetours: m.detours } : {}),
     aspect: m.aspect,
+    ...(m.spread !== undefined && m.spread > QUALITY_WEIGHTS.spreadFree ? { emptySpace: m.spread } : {}),
     ...(best.quality.advice.length ? { advice: best.quality.advice } : {}),
   };
 }

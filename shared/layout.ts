@@ -23,6 +23,8 @@ export interface LayoutZoneInput {
   titleHeight: number;
   /** Minimum width (e.g. so the title fits). */
   minWidth: number;
+  /** Padding inside this zone (default: the layout's zonePadding). */
+  padding?: number;
 }
 
 export interface LayoutEdgeInput {
@@ -45,6 +47,13 @@ export interface LayoutInput {
   zonePadding?: number;
   /** ELK options applied last (the variants `layoutBest` tries). */
   elkOptions?: Record<string, string>;
+  /**
+   * Layered: lay each zone out on its own and place it as one block in its parent (ELK
+   * SEPARATE_CHILDREN), every arrow lifted to the level where its ends meet. A zone then takes one
+   * layer of its parent's flow instead of spreading its inner layers across the whole diagram. The
+   * lifted arrows get no routes (callers route them).
+   */
+  nested?: boolean;
   /**
    * Layered and tree layouts: nodes with no edges follow the flow in input order instead of sharing
    * one layer (which runs ACROSS the flow, so "flow right" would stack them in a column). The Layout
@@ -81,6 +90,7 @@ let elk: InstanceType<typeof ELK> | null = null;
 
 /** Ids of the hidden edges `chainIsolated` adds (never returned). */
 const CHAIN_PREFIX = "__chain:";
+const LIFT_PREFIX = "__lift:";
 
 /** Check zone nesting and membership; throws with an agent-readable message. */
 export function checkLayoutInput(input: LayoutInput): void {
@@ -105,8 +115,83 @@ export function checkLayoutInput(input: LayoutInput): void {
   }
 }
 
+const GROUP_PREFIX = "__group:";
+/** Nested layouts: a zone with up to this many items lays unconnected ones out in one row. */
+const ROW_PEERS = 5;
+/** ELK alignment that puts a node at the start of its layer, per flow direction. */
+const LAYER_START: Record<LayoutDirection, string> = { right: "LEFT", left: "RIGHT", down: "TOP", up: "BOTTOM" };
+
+/**
+ * Nested layouts: a chain hanging off a branch point (switch -> AP -> Clients zone, next to a tall
+ * Servers zone) becomes an invisible zone, so it is laid out as one block in its parent's layer
+ * instead of its second element waiting for the layer after the tall neighbour.
+ */
+export function groupChains(input: LayoutInput): LayoutInput {
+  const zones = [...(input.zones ?? [])];
+  const zoneParent = new Map(zones.map((z) => [z.id, z.parent]));
+  const nodeZone = new Map(input.nodes.map((n) => [n.id, n.zone]));
+  const containerOf = (id: string) => (nodeZone.has(id) ? nodeZone.get(id) : zoneParent.get(id));
+  const chainOf = (id: string): string[] => {
+    const out = [id];
+    for (let z = containerOf(id); z; z = zoneParent.get(z)) out.push(z);
+    return out;
+  };
+  // Arrows lifted to the level where their ends meet, per container (undefined = root).
+  const succ = new Map<string, Set<string>>();
+  const pred = new Map<string, Set<string>>();
+  const levelOf = new Map<string, string | undefined>();
+  for (const e of input.edges ?? []) {
+    const a = chainOf(e.from);
+    const b = chainOf(e.to);
+    const common = a.slice(1).find((z) => b.includes(z));
+    const from = common ? a[a.indexOf(common) - 1] : a[a.length - 1];
+    const to = common ? b[b.indexOf(common) - 1] : b[b.length - 1];
+    if (from === to || from === common || to === common || from === undefined || to === undefined) continue;
+    if (!succ.has(from)) succ.set(from, new Set());
+    if (!pred.has(to)) pred.set(to, new Set());
+    succ.get(from)!.add(to);
+    pred.get(to)!.add(from);
+    levelOf.set(from, common);
+    levelOf.set(to, common);
+  }
+  const groupOf = new Map<string, string>();
+  let k = 0;
+  for (const [x, ins] of pred) {
+    if (ins.size !== 1 || groupOf.has(x)) continue;
+    const p = [...ins][0];
+    if ((succ.get(p)?.size ?? 0) < 2) continue;
+    const chain = [x];
+    let cur = x;
+    while ((succ.get(cur)?.size ?? 0) === 1) {
+      const n = [...succ.get(cur)!][0];
+      if (pred.get(n)?.size !== 1 || groupOf.has(n) || chain.includes(n)) break;
+      chain.push(n);
+      cur = n;
+    }
+    if (chain.length < 2) continue;
+    const id = `${GROUP_PREFIX}${k++}`;
+    zones.push({ id, parent: levelOf.get(x), titleHeight: 0, minWidth: 0, padding: 0 });
+    for (const m of chain) groupOf.set(m, id);
+  }
+  if (!groupOf.size) return input;
+  return {
+    ...input,
+    nodes: input.nodes.map((n) => (groupOf.has(n.id) ? { ...n, zone: groupOf.get(n.id) } : n)),
+    zones: zones.map((z) => (groupOf.has(z.id) ? { ...z, parent: groupOf.get(z.id) } : z)),
+  };
+}
+
 export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
   checkLayoutInput(input);
+  if (input.nested && (input.algorithm ?? "layered") === "layered" && input.zones?.length) {
+    const out = await layoutOnce(groupChains(input));
+    for (const id of [...out.zones.keys()]) if (id.startsWith(GROUP_PREFIX)) out.zones.delete(id);
+    return out;
+  }
+  return layoutOnce(input);
+}
+
+async function layoutOnce(input: LayoutInput): Promise<LayoutResult> {
   const algorithm = input.algorithm ?? "layered";
   if (algorithm === "circle") return circleLayout(input);
   const spacing = input.spacing ?? 60;
@@ -143,6 +228,13 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
     Object.entries(layoutOptions).filter(([k]) => k.startsWith("elk.spacing.") || k.startsWith("elk.layered.spacing.")),
   );
 
+  const nested = layered && !!input.nested && !!input.zones?.length;
+  if (nested) layoutOptions["elk.hierarchyHandling"] = "SEPARATE_CHILDREN";
+  // Nested: every zone is a layout of its own, with the root's options (direction, spacing, ...).
+  const own = nested ? Object.fromEntries(Object.entries(layoutOptions).filter(([k]) => !k.startsWith("elk.json."))) : {};
+
+  const childCount = (zone: string) => input.nodes.filter((n) => n.zone === zone).length + (input.zones ?? []).filter((z) => z.parent === zone).length;
+
   // Build the nested ELK graph: zones are compound nodes.
   const byId = new Map<string, ElkNode>();
   const root: ElkNode = { id: "__root", layoutOptions, children: [], edges: [] };
@@ -150,25 +242,62 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
     byId.set(z.id, {
       id: z.id,
       children: [],
+      edges: [],
       width: z.minWidth,
-      height: z.titleHeight + pad * 2,
+      height: z.titleHeight + (z.padding ?? pad) * 2,
       layoutOptions: {
+        ...own,
         ...(layered ? inherited : {}),
-        "elk.padding": `[top=${z.titleHeight + pad},left=${pad},bottom=${pad},right=${pad}]`,
+        "elk.padding": `[top=${z.titleHeight + (z.padding ?? pad)},left=${z.padding ?? pad},bottom=${z.padding ?? pad},right=${z.padding ?? pad}]`,
         "elk.nodeSize.constraints": "[MINIMUM_SIZE]",
-        "elk.nodeSize.minimum": `(${z.minWidth},${z.titleHeight + pad * 2})`,
+        "elk.nodeSize.minimum": `(${z.minWidth},${z.titleHeight + (z.padding ?? pad) * 2})`,
+        ...(nested ? { "elk.alignment": LAYER_START[input.direction ?? "right"] } : {}),
+        // A few unconnected peers (Laptops, Phones, TV) read as one row, not a packed square.
+        ...(nested && childCount(z.id) <= ROW_PEERS ? { "elk.separateConnectedComponents": "false" } : {}),
         ...(layered ? {} : { "elk.algorithm": ELK_ALGORITHM[algorithm] }),
       },
     });
   }
-  for (const n of input.nodes) byId.set(n.id, { id: n.id, width: n.width, height: n.height });
+  // Nested: a node beside a tall zone block sits at the start of the layer, not halfway down it.
+  const align = nested ? { layoutOptions: { "elk.alignment": LAYER_START[input.direction ?? "right"] } } : {};
+  for (const n of input.nodes) byId.set(n.id, { id: n.id, width: n.width, height: n.height, ...align });
   const parentOf = (zoneOrNode?: string) => (zoneOrNode ? byId.get(zoneOrNode)! : root);
   for (const z of input.zones ?? []) parentOf(z.parent).children!.push(byId.get(z.id)!);
   for (const n of input.nodes) parentOf(n.zone).children!.push(byId.get(n.id)!);
+  // Where each node or zone sits: its chain of enclosing zones, innermost first.
+  const zoneParent = new Map((input.zones ?? []).map((z) => [z.id, z.parent]));
+  const nodeZone = new Map(input.nodes.map((n) => [n.id, n.zone]));
+  const chainOf = (id: string): string[] => {
+    const out = [id];
+    let z = nodeZone.has(id) ? nodeZone.get(id) : zoneParent.get(id);
+    while (z) {
+      out.push(z);
+      z = zoneParent.get(z);
+    }
+    return out;
+  };
+  const lifted = new Set<string>();
   for (const e of input.edges ?? []) {
-    const edge: ElkExtendedEdge = { id: e.id, sources: [e.from], targets: [e.to] };
-    if (e.label && layered) edge.labels = [{ id: `${e.id}__label`, text: " ", width: e.label.width, height: e.label.height }];
-    root.edges!.push(edge);
+    if (!nested) {
+      const edge: ElkExtendedEdge = { id: e.id, sources: [e.from], targets: [e.to] };
+      if (e.label && layered) edge.labels = [{ id: `${e.id}__label`, text: " ", width: e.label.width, height: e.label.height }];
+      root.edges!.push(edge);
+      continue;
+    }
+    // Lift both ends to the children of the innermost zone holding both.
+    const a = chainOf(e.from);
+    const b = chainOf(e.to);
+    const common = a.slice(1).find((z) => b.includes(z));
+    const from = common ? a[a.indexOf(common) - 1] : a[a.length - 1];
+    const to = common ? b[b.indexOf(common) - 1] : b[b.length - 1];
+    if (from === to || from === common || to === common) continue;
+    const same = from === e.from && to === e.to;
+    const id = same ? e.id : `${LIFT_PREFIX}${from}>${to}`;
+    if (lifted.has(id)) continue;
+    lifted.add(id);
+    const edge: ElkExtendedEdge = { id, sources: [from], targets: [to] };
+    if (same && e.label) edge.labels = [{ id: `${e.id}__label`, text: " ", width: e.label.width, height: e.label.height }];
+    (common ? byId.get(common)! : root).edges!.push(edge);
   }
   // Unconnected nodes along the flow: hidden edges chain them, per zone, in input order.
   if (input.chainIsolated && (layered || algorithm === "tree")) {
@@ -176,8 +305,10 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
     const byZone = new Map<string | undefined, string[]>();
     for (const n of input.nodes) if (!linked.has(n.id)) byZone.set(n.zone, [...(byZone.get(n.zone) ?? []), n.id]);
     let k = 0;
-    for (const ids of byZone.values()) {
-      for (let i = 1; i < ids.length; i++) root.edges!.push({ id: `${CHAIN_PREFIX}${k++}`, sources: [ids[i - 1]], targets: [ids[i]] });
+    for (const [zone, ids] of byZone) {
+      // Nested layouts keep every edge inside its own zone's graph.
+      const owner = nested && zone ? byId.get(zone)! : root;
+      for (let i = 1; i < ids.length; i++) owner.edges!.push({ id: `${CHAIN_PREFIX}${k++}`, sources: [ids[i - 1]], targets: [ids[i]] });
     }
   }
 
@@ -216,7 +347,7 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
   const edges = new Map<string, Point[]>();
   const collect = (n: ElkNode) => {
     for (const e of (n.edges ?? []) as ElkExtendedEdge[]) {
-      if (e.id.startsWith(CHAIN_PREFIX)) continue;
+      if (e.id.startsWith(CHAIN_PREFIX) || e.id.startsWith(LIFT_PREFIX)) continue;
       const s = e.sections?.[0];
       if (!s) continue;
       edges.set(e.id, [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map((p) => ({ x: p.x, y: p.y })));

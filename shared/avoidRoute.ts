@@ -76,6 +76,8 @@ interface Rect {
   b: number;
 }
 
+/** A straight line between facing sides keeps at least this far from other shapes (diagramQuality's node margin + 2). */
+const STRAIGHT_MARGIN = 6;
 const inflate = (b: Box, d: number): Rect => ({ l: b.x - d, t: b.y - d, r: b.x + b.width + d, b: b.y + b.height + d });
 const strictlyInside = (p: Point, r: Rect) => p.x > r.l + 0.01 && p.x < r.r - 0.01 && p.y > r.t + 0.01 && p.y < r.b - 0.01;
 
@@ -451,7 +453,9 @@ export function routeAround(o: AvoidRouteInput): AvoidRoute {
     if (ahead > 0) {
       const across = DX[startDir] !== 0 ? Math.abs(o.end.y - o.start.y) : Math.abs(o.end.x - o.start.x);
       // Lined up with nothing in between: one straight segment.
-      if (across < 0.5 && !(o.waypoints ?? []).length && ![...o.obstacles, ...(o.walls ?? [])].some((b) => crossesBox([o.start, o.end], b)) && !softHits(o.start, o.end, o.soft ?? [])) {
+      // (Obstacles a little larger: a line grazing a shape's edge reads as running through it.)
+      const grown = (b: Box) => ({ x: b.x - STRAIGHT_MARGIN, y: b.y - STRAIGHT_MARGIN, width: b.width + 2 * STRAIGHT_MARGIN, height: b.height + 2 * STRAIGHT_MARGIN });
+      if (across < 0.5 && !(o.waypoints ?? []).length && ![...o.obstacles.map(grown), ...(o.walls ?? [])].some((b) => crossesBox([o.start, o.end], b)) && !softHits(o.start, o.end, o.soft ?? [])) {
         return { points: [o.start, o.end], cost: ahead, ok: true };
       }
       // A short gap: the straight runs out of / into the shapes must not overshoot each other

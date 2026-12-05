@@ -80,16 +80,36 @@ export function routeBetweenBoxes(
   let best: { points: Point[]; cost: number; startSide: Side; endSide: Side } | null = null;
   const starts = opts.allSides ? SIDES : sidesToward(a, b);
   const ends = opts.allSides ? SIDES : sidesToward(b, a);
-  for (const pass of [0, 1]) {
-    // Pruned sides first; all sides only when nothing clear was found.
-    const tries: { start: Point; end: Point; s: Side; t: Side; bound: number }[] = [];
-    for (const s of pass ? SIDES : starts) {
-      for (const t of pass ? SIDES : ends) {
-        const ports = [{ start: portPoint(a, s, slot("a", s), ELBOW_GAP), end: portPoint(b, t, slot("b", t), ELBOW_GAP) }];
-        const al = alignedPorts(a, s, b, t, 0.5, { explicit: false, gap: ELBOW_GAP });
-        if (al.straight) ports.unshift({ start: al.start, end: al.end });
+  // Pass 0: the sides toward each other, middle ports; 1: off-middle ports too, only when pass 0's
+  // route is a detour (a zone title right above the port); 2: all sides, when nothing clear was found.
+  for (const pass of [0, 1, 2]) {
+    if (pass === 1) {
+      const found = best as { cost: number; points: Point[] } | null;
+      if (!found || found.cost >= 100000) continue;
+      const direct = Math.abs(a.x + a.width / 2 - b.x - b.width / 2) + Math.abs(a.y + a.height / 2 - b.y - b.height / 2);
+      if (found.cost <= direct * DETOUR_RATIO + DETOUR_SLACK) break;
+    }
+    const tries: { start: Point; end: Point; s: Side; t: Side; bound: number; extra: number }[] = [];
+    for (const s of pass === 2 ? SIDES : starts) {
+      for (const t of pass === 2 ? SIDES : ends) {
+        const ports: { start: Point; end: Point; extra: number }[] = [];
+        if (pass !== 1) {
+          ports.push({ start: portPoint(a, s, slot("a", s), ELBOW_GAP), end: portPoint(b, t, slot("b", t), ELBOW_GAP), extra: 0 });
+          const al = alignedPorts(a, s, b, t, 0.5, { explicit: false, gap: ELBOW_GAP });
+          if (al.straight) ports.unshift({ start: al.start, end: al.end, extra: 0 });
+        }
+        // Off the side's middle, for when the middle is blocked (a zone title right above a node):
+        // straight lines elsewhere in the overlap, and quarter ports. They cost a little more.
+        for (const f of OFF_CENTER) {
+          // Straight lines elsewhere in the facing overlap: always worth a try (no bends).
+          if (pass === 0) {
+            const st = straightAt(a, s, b, t, f);
+            if (st) ports.push({ ...st, extra: OFF_CENTER_COST });
+          }
+          if (pass === 1) ports.push({ start: portPoint(a, s, f, ELBOW_GAP), end: portPoint(b, t, f, ELBOW_GAP), extra: 2 * OFF_CENTER_COST });
+        }
         // A route costs at least the distance between its stubs' ends (stubs are at most 20 px).
-        for (const p of ports) tries.push({ ...p, s, t, bound: Math.max(0, Math.abs(p.end.x - p.start.x) + Math.abs(p.end.y - p.start.y) - 2 * STUB_MAX) });
+        for (const p of ports) tries.push({ ...p, s, t, bound: p.extra + Math.max(0, Math.abs(p.end.x - p.start.x) + Math.abs(p.end.y - p.start.y) - 2 * STUB_MAX) });
       }
     }
     // Most promising first, so the bound skips the rest (stable: equal bounds keep their order).
@@ -97,13 +117,38 @@ export function routeBetweenBoxes(
     for (const p of tries) {
       if (best && p.bound >= best.cost) break;
       const r = routeAround({ start: p.start, startSide: p.s, end: p.end, endSide: p.t, startBox: a, endBox: b, obstacles, walls: opts.walls, soft: opts.soft });
-      const cost = r.cost + (r.ok ? 0 : 100000);
+      const cost = r.cost + p.extra + (r.ok ? 0 : 100000);
       if (!best || cost < best.cost) best = { points: r.points, cost, startSide: p.s, endSide: p.t };
     }
     const found = best as { cost: number } | null;
-    if (found && found.cost < 100000) break;
+    if (pass >= 1 && found && found.cost < 100000) break;
   }
   return best!;
+}
+
+/** Where off-middle ports go (fraction along the side / the overlap), and what one costs. */
+const OFF_CENTER = [0.25, 0.75];
+const OFF_CENTER_COST = 12;
+/** A route costing more than this x the distance between the box centres (+ slack) is a detour worth another try. */
+const DETOUR_RATIO = 1.5;
+const DETOUR_SLACK = 120;
+
+/** Ports for a straight line between facing sides, at fraction `f` of their overlap (null: not facing). */
+function straightAt(a: Box, s: Side, b: Box, t: Side, f: number): { start: Point; end: Point } | null {
+  const facing =
+    (s === "right" && t === "left" && b.x >= a.x + a.width) ||
+    (s === "left" && t === "right" && b.x + b.width <= a.x) ||
+    (s === "bottom" && t === "top" && b.y >= a.y + a.height) ||
+    (s === "top" && t === "bottom" && b.y + b.height <= a.y);
+  if (!facing) return null;
+  const horizontal = s === "left" || s === "right";
+  const lo = horizontal ? Math.max(a.y, b.y) : Math.max(a.x, b.x);
+  const hi = horizontal ? Math.min(a.y + a.height, b.y + b.height) : Math.min(a.x + a.width, b.x + b.width);
+  if (hi - lo < 24) return null;
+  const v = lo + 8 + (hi - lo - 16) * f;
+  const sp = portPoint(a, s, 0.5, ELBOW_GAP);
+  const ep = portPoint(b, t, 0.5, ELBOW_GAP);
+  return horizontal ? { start: { x: sp.x, y: v }, end: { x: ep.x, y: v } } : { start: { x: v, y: sp.y }, end: { x: v, y: ep.y } };
 }
 
 /** routeAround's default straight run out of / into a shape. */

@@ -21,6 +21,7 @@ import { cellKey, gridZoneIds, layoutGrid, type GridEdgeIn } from "../../../shar
 import { routeDiagram } from "../../../shared/router";
 import { BADGE_OFFSET, pointAlong } from "../../../shared/stepBadges";
 import { layoutBest, qualitySummary, translateRoutes, VARIANTS, type LayoutBestResult } from "../../../shared/layoutBest";
+import { droppableEdges } from "../../../shared/softEdges";
 import { straightenLayout } from "../../../shared/straighten";
 import { qualityScene } from "../../../shared/layoutPipeline";
 import { measureQuality } from "../../../shared/diagramQuality";
@@ -412,7 +413,9 @@ function planGrid(
       for (const [id, b] of lay.nodes) nodes.set(id, mv(b));
       if (zid.outer) zonesOut.set(zid.outer, at);
       for (const c of g.columns) zonesOut.set(zid.column(c.id), mv(lay.columns.get(c.id)!));
-      for (const r of g.rows) for (const c of g.columns) zonesOut.set(zid.cell(r.id, c.id), mv(lay.cells.get(cellKey(r.id, c.id))!));
+      // Cells the spec leaves out (empty cells of a column of spanning nodes: shared/diagram.ts gridZones) are not drawn.
+      const kept = new Set((spec.zones ?? []).map((z) => z.id));
+      for (const r of g.rows) for (const c of g.columns) if (kept.has(zid.cell(r.id, c.id))) zonesOut.set(zid.cell(r.id, c.id), mv(lay.cells.get(cellKey(r.id, c.id))!));
       return { ...layout, nodes, zones: zonesOut };
     },
   };
@@ -596,6 +599,13 @@ export async function buildDiagram(
       for (const [id, w] of weights) if (w === "primary" || w === "secondary") emphasis[w].push(id);
     }
   }
+  /** How loose an arrow is for the layering (shared/softEdges.ts): dotted 3, dashed 2, secondary 1, else 0. */
+  const softness = (e: DiagramEdge): number => {
+    const w = e.weight ?? (e.kind ? spec.kinds?.[e.kind]?.weight : undefined);
+    if (w === "primary") return 0;
+    const style = String(e.style ?? (e.kind ? spec.kinds?.[e.kind]?.style : "") ?? "");
+    return /dot/.test(style) ? 3 : /dash/.test(style) ? 2 : w === "secondary" ? 1 : 0;
+  };
   // How much an arrow matters to the grid's node order and routing: main path first.
   const edgeWeight = (e: DiagramEdge): number => {
     const w = e.weight ?? (e.kind ? spec.kinds?.[e.kind]?.weight : undefined);
@@ -636,14 +646,22 @@ export async function buildDiagram(
       seenPairs.add(`${from}>${to}`);
       elkEdges.push({ id: e.id!, from, to, label: proxied ? undefined : labelSize.get(e.id!) });
     }
-    const best = await layoutBest({
-      nodes: elkNodes,
-      zones: (sp.zones ?? []).filter((z) => !grid?.zones.has(z.id)).map((z) => ({ id: z.id, parent: z.parent, ...zs.get(z.id)! })),
-      edges: elkEdges,
-      direction: sp.direction,
-      algorithm: sp.algorithm,
-      spacing: sp.spacing,
-    });
+    const elkZones = (sp.zones ?? []).filter((z) => !grid?.zones.has(z.id)).map((z) => ({ id: z.id, parent: z.parent, ...zs.get(z.id)! }));
+    const best = await layoutBest({ nodes: elkNodes, zones: elkZones, edges: elkEdges, direction: sp.direction, algorithm: sp.algorithm, spacing: sp.spacing });
+    // A looser layout: side arrows (dotted / dashed / secondary) left out of the layering, so they
+    // don't push their targets down the flow; the router still draws them (shared/softEdges.ts).
+    const edgeOf = new Map(edges.map((e) => [e.id!, e]));
+    const loose = !grid && (sp.algorithm ?? "layered") === "layered" ? droppableEdges(elkNodes, elkZones, elkEdges.map((e) => ({ id: e.id, from: e.from, to: e.to, soft: softness(edgeOf.get(e.id)!) }))) : new Set<string>();
+    const looseEdges = elkEdges.filter((e) => !loose.has(e.id));
+    const extra = async (name: string, edgeList: typeof elkEdges, nested: boolean) =>
+      (await layoutBest({ nodes: elkNodes, zones: elkZones, edges: edgeList, direction: sp.direction, algorithm: sp.algorithm, spacing: sp.spacing, nested }, { maxVariants: 2 })).all.slice(0, 2).map((c) => ({ ...c, name: `${c.name}+${name}` }));
+    // More layouts for the router to try: without the side arrows, and zone by zone (each zone one
+    // block in its parent's flow: shared/layout.ts nested), with and without the side arrows.
+    const more = [
+      ...(loose.size ? await extra("loose", looseEdges, false) : []),
+      ...(!grid && elkZones.length && (sp.algorithm ?? "layered") === "layered" ? await extra("nested", elkEdges, true) : []),
+      ...(!grid && elkZones.length && loose.size ? await extra("nested+loose", looseEdges, true) : []),
+    ];
     let layout = grid ? grid.expand(best.layout) : best.layout;
     const nodeZone = new Map(sp.nodes.map((n) => [n.id, n.zone]));
     const zoneParent = new Map((sp.zones ?? []).map((z) => [z.id, z.parent]));
@@ -678,7 +696,7 @@ export async function buildDiagram(
       const started = performance.now();
       const tries: { name: string; layout: LayoutResult; input: LayoutInput }[] = grid
         ? [{ name: best.variant, layout, input: best.all[0]?.input }]
-        : best.all.slice(0, LAYOUT_CANDIDATES).flatMap((c) => {
+        : [...best.all.slice(0, LAYOUT_CANDIDATES), ...more].flatMap((c) => {
             const out = [{ name: c.name, layout: c.layout, input: c.input }];
             const s = straightenLayout(c.layout, c.input, { weight: (id) => edgeWeight(edges.find((e) => e.id === id)!) });
             if (s.moved) out.push({ name: `${c.name}+straightened`, layout: s.layout, input: c.input });

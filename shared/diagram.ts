@@ -589,7 +589,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     };
   });
   if (grid) {
-    zones.push(...gridZones(grid));
+    zones.push(...gridZones(grid, { nodes, edges }));
     const zid = gridZoneIds(grid);
     for (const n of nodes) {
       if (!n.cell) continue;
@@ -752,16 +752,25 @@ function gridOf(v: unknown, zones: readonly DiagramZone[], claim: (id: string, w
   return grid;
 }
 
-/** The zones a grid adds: an outer zone when it has a label, a band per column, a box per cell. */
-export function gridZones(g: DiagramGrid): DiagramZone[] {
+/**
+ * The zones a grid adds: an outer zone when it has a label, a band per column, a box per cell.
+ * With the diagram's nodes, a column holding only nodes across all its rows (an ALB at "*\/public")
+ * gets no empty cells (they only left empty boxes and space), unless a cell has its own label or an
+ * arrow ends at it.
+ */
+export function gridZones(g: DiagramGrid, use?: { nodes: readonly { cell?: string }[]; edges: readonly { from: string; to: string }[] }): DiagramZone[] {
   const zid = gridZoneIds(g);
   const out: DiagramZone[] = [];
   if (zid.outer) out.push({ id: zid.outer, label: g.label, parent: g.parent, grid: g.id });
   for (const c of g.columns) out.push({ id: zid.column(c.id), label: c.label, parent: zid.outer ?? g.parent, kind: c.kind ?? "az", grid: g.id });
+  const cellsOf = (c: string) => (use?.nodes ?? []).map((n) => n.cell?.split("/")).filter((p): p is string[] => !!p && p[1] === c);
+  const bare = (c: string) => !!use && cellsOf(c).length > 0 && cellsOf(c).every((p) => p[0] === "*");
   for (const c of g.columns) {
     for (const r of g.rows) {
+      const id = zid.cell(r.id, c.id);
+      if (bare(c.id) && !g.cells?.[`${r.id}/${c.id}`] && !use!.edges.some((e) => e.from === id || e.to === id)) continue;
       const label = g.cells?.[`${r.id}/${c.id}`] || r.label;
-      out.push({ id: zid.cell(r.id, c.id), label, parent: zid.column(c.id), kind: r.kind ?? inferZoneKind(r.label) ?? "tier", grid: g.id });
+      out.push({ id, label, parent: zid.column(c.id), kind: r.kind ?? inferZoneKind(r.label) ?? "tier", grid: g.id });
     }
   }
   return out;

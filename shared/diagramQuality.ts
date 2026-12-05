@@ -65,6 +65,8 @@ export interface QualityMetrics {
   length: number;
   /** Width : height of the diagram (>= 1). */
   aspect: number;
+  /** Empty space: sqrt(diagram area / area of the nodes). 2-3 is tight; 6 is mostly empty. */
+  spread?: number;
 }
 
 export interface QualityReport {
@@ -100,6 +102,9 @@ export const QUALITY_WEIGHTS = {
   /** Per unit of aspect ratio beyond `aspectFree` (diagrams of at least `aspectMinNodes` nodes: a short chain is naturally wide). */
   aspect: 40,
   aspectFree: 3.5,
+  /** Per unit of `spread` beyond `spreadFree`. */
+  spread: 6,
+  spreadFree: 3.5,
   aspectMinNodes: 8,
 } as const;
 
@@ -408,13 +413,16 @@ export function measureQuality(input: QualityInput): QualityReport {
   const totalLength = full.reduce((n, segs) => n + segs.reduce((m, s) => m + segLength(s), 0), 0);
   const boxes = [...input.nodes.values(), ...input.zones.values()];
   let aspect = 1;
+  let spread = 0;
   if (boxes.length) {
     const w = Math.max(...boxes.map((b) => b.x + b.width)) - Math.min(...boxes.map((b) => b.x));
     const h = Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y));
     aspect = w > 0 && h > 0 ? Math.max(w / h, h / w) : 1;
+    const nodeArea = [...input.nodes.values()].reduce((n, b) => n + b.width * b.height, 0);
+    spread = nodeArea > 0 ? Math.sqrt((w * h) / nodeArea) : 0;
   }
 
-  const metrics: QualityMetrics = { nodes: input.nodes.size, edges: routes.length, edgeOverlap, throughNode, labelCollision, crossings, zoneCrossings, bends, detours, length: Math.round(totalLength), aspect: Math.round(aspect * 100) / 100 };
+  const metrics: QualityMetrics = { nodes: input.nodes.size, edges: routes.length, edgeOverlap, throughNode, labelCollision, crossings, zoneCrossings, bends, detours, length: Math.round(totalLength), aspect: Math.round(aspect * 100) / 100, spread: Math.round(spread * 100) / 100 };
   return { metrics, issues, score: scoreOf(metrics), advice: adviceFor(input, routes, metrics, full) };
 }
 
@@ -429,7 +437,8 @@ export function scoreOf(m: QualityMetrics): number {
     m.bends * w.bend +
     (m.detours ?? 0) * w.detour +
     m.length * w.lengthPerPx +
-    (m.nodes >= w.aspectMinNodes ? Math.max(0, m.aspect - w.aspectFree) * w.aspect : 0);
+    (m.nodes >= w.aspectMinNodes ? Math.max(0, m.aspect - w.aspectFree) * w.aspect : 0) +
+    Math.max(0, (m.spread ?? 0) - w.spreadFree) * w.spread;
   return Math.round(s * 10) / 10;
 }
 

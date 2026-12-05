@@ -153,3 +153,19 @@ describe("grid zones as arrow ends", () => {
     expect(() => normalizeSpec({ ...base, edges: [{ from: "grid.a", to: "db" }] })).toThrow(/rows have no zone/);
   });
 });
+
+describe("grid: a column of spanning nodes only", () => {
+  it("draws no empty cells, unless labelled or an arrow ends there", () => {
+    const base = {
+      nodes: [{ id: "alb", label: "ALB", cell: "*/public" }, { id: "w", label: "Web", cell: "a/app" }],
+      grid: { rows: [{ id: "a", label: "AZ a" }, { id: "b", label: "AZ b" }], columns: [{ id: "public", label: "Public" }, { id: "app", label: "App" }] },
+    };
+    const ids = (s: ReturnType<typeof normalizeSpec>) => (s.zones ?? []).map((z) => z.id);
+    const plain = ids(normalizeSpec(base));
+    expect(plain).not.toContain("grid.a.public");
+    expect(plain).toContain("grid.public");
+    expect(plain).toContain("grid.b.app");
+    expect(ids(normalizeSpec({ ...base, grid: { ...base.grid, cells: { "a/public": "10.0.0.0/24" } } }))).toContain("grid.a.public");
+    expect(ids(normalizeSpec({ ...base, edges: [{ from: "w", to: "grid.b.public" }] }))).toContain("grid.b.public");
+  });
+});
