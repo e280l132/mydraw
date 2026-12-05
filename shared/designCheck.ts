@@ -150,7 +150,8 @@ export function designCheck(elements: readonly DesignEl[], opts: { background?: 
   }
 
   // Legend: two or more roles or arrow kinds with no key.
-  const roles = new Set(nodes.map((n) => n.customData?.mydrawRole).filter((r) => typeof r === "string"));
+  // Icon nodes explain themselves (icon + caption): only shape nodes' role colours need a key.
+  const roles = new Set(nodes.filter((n) => n.customData?.mydrawNode !== "icon").map((n) => n.customData?.mydrawRole).filter((r) => typeof r === "string"));
   const kinds = new Set(arrows.map((a) => a.customData?.mydrawKind).filter((k) => typeof k === "string"));
   if (big && (roles.size >= 3 || kinds.size >= 2) && !live.some(isLegend)) {
     push("design-legend", [nodes[0].id], `${kinds.size >= 2 ? `${kinds.size} arrow kinds` : `${roles.size} node roles`} but no legend`, "add_legend (or build_diagram legend: true)");

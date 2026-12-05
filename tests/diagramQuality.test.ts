@@ -100,7 +100,7 @@ describe("diagram quality", () => {
   });
 
   it("scores problems far above bends and length, and an extreme aspect ratio", () => {
-    const base = { nodes: 10, edges: 1, zoneCrossings: 0, edgeOverlap: 0, throughNode: 0, labelCollision: 0, crossings: 0, bends: 0, length: 0, aspect: 1 };
+    const base = { nodes: 10, edges: 1, zoneCrossings: 0, edgeOverlap: 0, throughNode: 0, labelCollision: 0, crossings: 0, bends: 0, detours: 0, length: 0, aspect: 1 };
     expect(scoreOf({ ...base, labelCollision: 1 })).toBe(QUALITY_WEIGHTS.labelCollision);
     expect(scoreOf({ ...base, bends: 10, length: 1000 })).toBe(20);
     expect(scoreOf({ ...base, aspect: 5 })).toBe(60);
@@ -137,3 +137,13 @@ describe("diagram quality", () => {
   });
 });
 
+
+describe("detours", () => {
+  it("counts an arrow that loops far around, not a normal elbow", async () => {
+    const { measureQuality } = await import("../shared/diagramQuality");
+    const nodes = new Map([["a", { x: 0, y: 0, width: 100, height: 60 }], ["b", { x: 0, y: 300, width: 100, height: 60 }]]);
+    const q = (points: { x: number; y: number }[]) => measureQuality({ nodes, zones: new Map(), routes: [{ id: "e", from: "a", to: "b", points }] }).metrics.detours;
+    expect(q([{ x: 50, y: 60 }, { x: 50, y: 300 }])).toBe(0);
+    expect(q([{ x: 50, y: 60 }, { x: 50, y: 90 }, { x: -400, y: 90 }, { x: -400, y: 270 }, { x: 50, y: 270 }, { x: 50, y: 300 }])).toBe(1);
+  });
+});

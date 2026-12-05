@@ -29,7 +29,7 @@ import { byReadingOrder, inferDirection, nodeOverlaps, OVERLAP_WEIGHT, overlapAr
 import { anyPinned, clearOfPinned, heldBy, insideAny } from "../../../shared/pin";
 import { heldInScene } from "../pinOps";
 import { labelOffsetLimit, tidyRoutes } from "../../../shared/edgeTidy";
-import { distToPolyline } from "../../../shared/labelGuard";
+import { distToPolyline, labelAtOf, withLabelAt } from "../../../shared/labelGuard";
 import type { LibraryItem } from "../../../shared/library";
 import { resolveColor } from "../../../shared/palettes";
 import type { Routing } from "../../../shared/routing";
@@ -484,6 +484,8 @@ export async function buildDiagram(
   const defaultShadow = (n: DiagramNode) => resolveShadowInput(n.emphasis === "primary" ? look.primaryShadow : n.emphasis === "muted" ? null : look.nodeShadow) ?? null;
   const opacityOf = (n: DiagramNode) => n.opacity ?? (n.emphasis === "muted" ? look.faded : undefined);
   const strokeWidthOf = (n: DiagramNode) => n.strokeWidth ?? look.nodeStroke[n.emphasis ?? "normal"];
+  /** An icon node's caption: its label, and its subtitle as a second line. */
+  const captionOf = (n: DiagramNode) => (n.subtitle ? `${n.label ?? n.id}\n${n.subtitle}` : (n.label ?? n.id));
   const subtitleSize = (n: DiagramNode) => (n.subtitle ? measureText(n.subtitle, look.nodeSubtitle.size, fonts.nodeSub) : null);
   /** Polished look: icon nodes sit on a rounded card in their role's colours (a pale fill, a mid-tone border). */
   const cardOf = (n: DiagramNode): IconCard | null => {
@@ -509,10 +511,11 @@ export async function buildDiagram(
       try {
         const c = captionText(n);
         const icon = await loadIconImage(item, { size: spec.iconSize ?? DEFAULT_ICON_SIZE, color: n.iconColor, fontFamily: c.f, strokeColor: ink, sketch: sketchOf(n) });
-        const cap = label ? measureText(label, c.size, c.f) : null;
+        // The subtitle is the caption's second line, inside the node (an arrow leaving the bottom
+        // would otherwise run through a subtitle drawn under it).
+        const cap = label ? measureText(captionOf(n), c.size, c.f) : null;
         const size = iconNodeSize(icon.image.width, icon.image.height, cap, !!cardOf(n));
-        // A subtitle goes under the caption, inside the node's layout box.
-        plans.set(n.id, { node: n, width: Math.max(size.width, sub ? sub.width + 8 : 0), height: size.height + (sub ? sub.height + 4 : 0), icon: { ...icon, item }, sub });
+        plans.set(n.id, { node: n, width: size.width, height: size.height, icon: { ...icon, item } });
         continue;
       } catch (e) {
         warnings.push(`icon "${item.name}" for node ${n.id} failed (${e instanceof Error ? e.message : e}); drew a shape instead`);
@@ -523,9 +526,9 @@ export async function buildDiagram(
       if (CAPTION_SHAPES.has(shape)) {
         const img = CAPTION_SHAPE_SIZE[shape as "actor" | "server"];
         const c = captionText(n);
-        const cap = label ? measureText(label, c.size, c.f) : null;
+        const cap = label ? measureText(captionOf(n), c.size, c.f) : null;
         const size = iconNodeSize(img.width, img.height, cap);
-        plans.set(n.id, { node: n, width: Math.max(size.width, sub ? sub.width + 8 : 0), height: size.height + (sub ? sub.height + 4 : 0), shape: { kind: shape, captionBelow: true }, sub });
+        plans.set(n.id, { node: n, width: size.width, height: size.height, shape: { kind: shape, captionBelow: true } });
       } else {
         const t = labelText(n);
         const m = measureText(label, t.size, t.f);
@@ -873,7 +876,7 @@ export async function buildDiagram(
       const els = makeIconNode({
         id: n.id,
         image,
-        caption: n.label ?? n.id,
+        caption: captionOf(n),
         fontFamily: c.f,
         fontSize: c.size,
         strokeColor: plan.icon && cardOf(n) && n.emphasis !== "muted" ? readable(stroke, cardOf(n)!.fill) : stroke,
@@ -885,7 +888,6 @@ export async function buildDiagram(
         ...(plan.icon ? { stencil: { id: plan.icon.item.id, name: plan.icon.item.name }, card: cardOf(n) } : {}),
       });
       if (n.link) els[0] = { ...els[0], link: n.link } as El;
-      if (n.subtitle) els.push(subtitleEl(n, box.x + els[0].width / 2, box.y + els[0].height + 2, els[0].groupIds));
       nodeEls.push(...els);
       byId.set(n.id, els[0]);
     } else if (plan.shape) {
@@ -1377,18 +1379,32 @@ export function buildLegend(
   const roles = new Map<string, El>();
   for (const el of live) {
     const role = el.customData?.mydrawRole;
-    // Icons keep their own colours, so a role swatch would match nothing on them.
-    const plainIcon = el.customData?.mydrawNode === "icon" && !el.customData?.mydrawShape && !el.customData?.mydrawCard;
-    if (isNodeRole(role) && !plainIcon && !el.customData?.mydrawKind && (el.type === "rectangle" || el.type === "ellipse" || el.type === "diamond") && !isZone(el) && !roles.has(role)) roles.set(role, el);
+    // Icon nodes (cards included) say what they are with their icon and caption: the card's tint
+    // is decoration, so only shape nodes need a colour key.
+    const icon = el.customData?.mydrawNode === "icon" && !el.customData?.mydrawShape;
+    if (isNodeRole(role) && !icon && !el.customData?.mydrawKind && (el.type === "rectangle" || el.type === "ellipse" || el.type === "diamond") && !isZone(el) && !roles.has(role)) roles.set(role, el);
   }
   if (roles.size >= 2) {
+    // Roles that look alike (fill and border hard to tell apart) share a row: "Users / entry / Services".
+    const rows: { titles: string[]; role: string; el: El }[] = [];
+    const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const near = (a: string, b: string, limit: number) => /^#[0-9a-f]{6}$/i.test(a) && /^#[0-9a-f]{6}$/i.test(b) ? Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i])) < limit : a === b;
     for (const [role, el] of roles) {
       const st = ROLE_STYLES[role as keyof typeof ROLE_STYLES];
+      const row = rows.find((r) => {
+        const o = ROLE_STYLES[r.role as keyof typeof ROLE_STYLES];
+        return (o.strokeStyle ?? "") === (st.strokeStyle ?? "") && near(o.fill, st.fill, 14) && near(o.stroke, st.stroke, 55);
+      });
+      if (row) row.titles.push(st.title);
+      else rows.push({ titles: [st.title], role, el });
+    }
+    for (const { titles, role, el } of rows) {
+      const st = ROLE_STYLES[role as keyof typeof ROLE_STYLES];
       entries.set(`r:${role}`, {
-        label: st.title,
+        label: titles.join(" / "),
         sample: (x, y) =>
           convertToExcalidrawElements([
-            { type: "rectangle", x: x + 6, y: y + 8, width: 36, height: ROW - 16, strokeColor: st.stroke, backgroundColor: st.fill, fillStyle: "solid", strokeWidth: el.strokeWidth, roughness: o.roughness, roundness: { type: 3 } } as never,
+            { type: "rectangle", x: x + 6, y: y + 8, width: 36, height: ROW - 16, strokeColor: st.stroke, backgroundColor: st.fill, fillStyle: "solid", strokeWidth: el.strokeWidth, strokeStyle: st.strokeStyle ?? "solid", roughness: o.roughness, roundness: { type: 3 } } as never,
           ]),
       });
     }
@@ -1810,8 +1826,9 @@ export async function autoLayout(
     const label = boundTextOf(arrow, after);
     if (label) {
       const at = given?.label?.center;
-      const mid = at && distToPolyline(at, route) <= labelOffsetLimit(label.width) ? at : labelPoint(route);
-      changed.set(label.id, newElementWith(label, { x: mid.x - label.width / 2, y: mid.y - label.height / 2 }));
+      const placed = !!at && distToPolyline(at, route) <= labelOffsetLimit(label.width);
+      const mid = placed ? at! : labelPoint(route);
+      changed.set(label.id, newElementWith(label, { x: mid.x - label.width / 2, y: mid.y - label.height / 2, customData: withLabelAt(label.customData, placed ? labelAtOf(route, mid) : null) }));
     }
   }
   const bounds = boundsOf(listable([...after.values()]).filter((e) => owner.has(e.id) || zoneIds.has(e.id)));

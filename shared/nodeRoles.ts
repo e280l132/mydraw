@@ -26,7 +26,8 @@ const ROLE_HUES: Record<NodeRole, { hue: string; title: string; strokeStyle?: "d
   service: { hue: "sky", title: "Services" },
   data: { hue: "green", title: "Data stores" },
   queue: { hue: "orange", title: "Queues / streams" },
-  storage: { hue: "emerald", title: "Storage" },
+  // Brown, not a second green (data stores) or amber (too close to the queues' orange).
+  storage: { hue: "brown", title: "Storage" },
   security: { hue: "red", title: "Security" },
   monitoring: { hue: "slate", title: "Monitoring / management" },
   external: { hue: "gray", title: "External", strokeStyle: "dashed" },

@@ -12,6 +12,7 @@ import "./jumpRender";
 import "./flowRender";
 // Installs the arrowhead-size hook: heads grow with the stroke width (shared/arrowhead.ts).
 import "./headRender";
+import "./labelRender";
 // Registers data badges (shared/badges.ts) as an `after` stage of the pipeline.
 import "./badgeRender";
 // Installs the dash-pattern hook (extra stroke styles) Excalidraw's patched generator options call.

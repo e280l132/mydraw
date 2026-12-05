@@ -37,7 +37,7 @@ export const MAX_ATTEMPTS = 3000;
 const SHIFTS = [TRACK, -TRACK, 2 * TRACK, -2 * TRACK, 3 * TRACK, -3 * TRACK];
 const TITLE_COST = 40;
 /** A label lying across a zone's outline. */
-const OUTLINE_COST = 12;
+const OUTLINE_COST = 35;
 const insideBox = (inner: Box, outer: Box) =>
   inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 /** A label centred on a vertical stretch has the arrow through its text: worse than a small collision. */

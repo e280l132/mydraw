@@ -12,7 +12,7 @@ interface Convention {
   guide: string[];
 }
 
-const CONVENTIONS: Record<ConventionDomain, Convention> = {
+export const CONVENTIONS: Record<ConventionDomain, Convention> = {
   aws: {
     title: "AWS architecture",
     keywords: /\b(aws|amazon|ec2|s3|rds|aurora|dynamodb|lambda|vpc|route ?53|cloudfront|alb|elb|nlb|ecs|eks|fargate|sqs|sns|kinesis|api gateway|cognito|iam|nat gateway|internet gateway|availability zones?|multi-az|elasticache|redshift|bedrock)\b/i,

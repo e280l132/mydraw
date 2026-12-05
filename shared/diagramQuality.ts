@@ -38,7 +38,7 @@ export interface QualityInput {
   routes: readonly QRoute[];
 }
 
-export type QualityKind = "edge-overlap" | "edge-through-node" | "label-collision" | "zone-crossing";
+export type QualityKind = "edge-overlap" | "edge-through-node" | "label-collision" | "zone-crossing" | "detour";
 
 export interface QualityIssue {
   kind: QualityKind;
@@ -59,6 +59,8 @@ export interface QualityMetrics {
   /** Arrows cutting through zones that hold neither of their ends (one per arrow and zone). */
   zoneCrossings: number;
   bends: number;
+  /** Arrows much longer than the distance between their ends (loops around something). */
+  detours: number;
   /** Total route length in px. */
   length: number;
   /** Width : height of the diagram (>= 1). */
@@ -90,6 +92,10 @@ export const QUALITY_WEIGHTS = {
   crossing: 4,
   zoneCrossing: 15,
   bend: 1,
+  /** An arrow longer than `detourFactor` x the distance between its ends, plus `detourSlack` px. */
+  detour: 25,
+  detourFactor: 2,
+  detourSlack: 150,
   lengthPerPx: 0.01,
   /** Per unit of aspect ratio beyond `aspectFree` (diagrams of at least `aspectMinNodes` nodes: a short chain is naturally wide). */
   aspect: 40,
@@ -388,6 +394,17 @@ export function measureQuality(input: QualityInput): QualityReport {
   }
 
   const bends = routes.reduce((n, r) => n + Math.max(0, r.points.length - 2), 0);
+  let detours = 0;
+  for (let i = 0; i < routes.length; i++) {
+    const p = routes[i].points;
+    const a = p[0];
+    const b = p[p.length - 1];
+    const len = full[i].reduce((n, s) => n + segLength(s), 0);
+    if (len > QUALITY_WEIGHTS.detourFactor * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) + QUALITY_WEIGHTS.detourSlack) {
+      detours++;
+      issues.push({ kind: "detour", edge: routes[i].id, other: "", message: `arrow "${routes[i].id}" takes a long way round (${Math.round(len)} px for ends ${Math.round(Math.abs(b.x - a.x) + Math.abs(b.y - a.y))} px apart)` });
+    }
+  }
   const totalLength = full.reduce((n, segs) => n + segs.reduce((m, s) => m + segLength(s), 0), 0);
   const boxes = [...input.nodes.values(), ...input.zones.values()];
   let aspect = 1;
@@ -397,7 +414,7 @@ export function measureQuality(input: QualityInput): QualityReport {
     aspect = w > 0 && h > 0 ? Math.max(w / h, h / w) : 1;
   }
 
-  const metrics: QualityMetrics = { nodes: input.nodes.size, edges: routes.length, edgeOverlap, throughNode, labelCollision, crossings, zoneCrossings, bends, length: Math.round(totalLength), aspect: Math.round(aspect * 100) / 100 };
+  const metrics: QualityMetrics = { nodes: input.nodes.size, edges: routes.length, edgeOverlap, throughNode, labelCollision, crossings, zoneCrossings, bends, detours, length: Math.round(totalLength), aspect: Math.round(aspect * 100) / 100 };
   return { metrics, issues, score: scoreOf(metrics), advice: adviceFor(input, routes, metrics, full) };
 }
 
@@ -410,6 +427,7 @@ export function scoreOf(m: QualityMetrics): number {
     m.crossings * w.crossing +
     m.zoneCrossings * w.zoneCrossing +
     m.bends * w.bend +
+    (m.detours ?? 0) * w.detour +
     m.length * w.lengthPerPx +
     (m.nodes >= w.aspectMinNodes ? Math.max(0, m.aspect - w.aspectFree) * w.aspect : 0);
   return Math.round(s * 10) / 10;

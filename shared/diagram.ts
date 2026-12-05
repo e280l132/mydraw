@@ -547,6 +547,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     };
   });
   if (!nodes.length && !zones.length) throw new Error("diagram needs at least one node");
+  // The grid's zones (columns and cells) first, so arrows may end at a tier or a cell.
+  const grid = gridOf(r.grid, zones, claim);
   let auto = 1;
   const rawEdges = arr(r.edges, "edges");
   // Explicit edge ids first, so generated ones (e1, e2, ...) never clash with them.
@@ -554,8 +556,9 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
   const edges: DiagramEdge[] = rawEdges.map((e, i) => {
     const from = str(e.from ?? e.source, `edges[${i}].from`, true)!;
     const to = str(e.to ?? e.target, `edges[${i}].to`, true)!;
-    if (!ids.has(from)) throw new Error(`edges[${i}]: no node or zone "${from}"`);
-    if (!ids.has(to)) throw new Error(`edges[${i}]: no node or zone "${to}"`);
+    const gridHint = grid ? ` (grid zones: columns ${grid.columns.map((c) => gridZoneIds(grid).column(c.id)).join(", ")}; cells like ${gridZoneIds(grid).cell(grid.rows[0].id, grid.columns[0].id)}; rows have no zone of their own)` : "";
+    if (!ids.has(from)) throw new Error(`edges[${i}]: no node or zone "${from}"${gridHint}`);
+    if (!ids.has(to)) throw new Error(`edges[${i}]: no node or zone "${to}"${gridHint}`);
     let id = str(e.id, `edges[${i}].id`);
     if (!id) {
       do id = `e${auto++}`;
@@ -585,7 +588,6 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       labelSize: range(e.labelSize, 8, 48, `edge ${id} labelSize`),
     };
   });
-  const grid = gridOf(r.grid, zones, claim);
   if (grid) {
     zones.push(...gridZones(grid));
     const zid = gridZoneIds(grid);

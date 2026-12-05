@@ -80,3 +80,71 @@ export function detachedLabels(elements: readonly GuardEl[], arrowIds?: Readonly
   }
   return fixes;
 }
+
+// ---------- placed labels (an arrow label kept off the middle) ----------
+// Excalidraw always puts an arrow's label at `labelPoint`, wherever it was stored: its drawing, mask,
+// bounds, hit test and exports all ask LinearElementEditor.getBoundTextElementPosition. mydraw places
+// labels on free stretches of their route (edgeTidy placeLabels, lint fix), so the label's
+// customData.mydrawLabelAt keeps that spot as a fraction `t` of the route's length plus an offset,
+// and the patched getBoundTextElementPosition (scripts/excalidrawPatch.mjs) asks `placedLabelAt`.
+// The spot follows the arrow when it is moved or re-routed.
+
+/** A label's spot along its arrow: fraction of the length, and the centre's offset from that point. */
+export interface LabelAt {
+  t: number;
+  dx: number;
+  dy: number;
+}
+
+const segLen = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+
+/** The point at fraction `t` (0-1) of the polyline's length. */
+export function pointAlong(pts: readonly Point[], t: number): Point {
+  const total = pts.reduce((s, p, i) => (i ? s + segLen(pts[i - 1], p) : s), 0);
+  let left = Math.max(0, Math.min(1, t)) * total;
+  for (let i = 1; i < pts.length; i++) {
+    const l = segLen(pts[i - 1], pts[i]);
+    if (left <= l || i === pts.length - 1) {
+      const k = l === 0 ? 0 : Math.min(1, left / l);
+      return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k };
+    }
+    left -= l;
+  }
+  return pts[0];
+}
+
+/** `center` as a spot along the polyline (its nearest point, and the offset from there). */
+export function labelAtOf(pts: readonly Point[], center: Point): LabelAt {
+  let total = 0;
+  let best = { d: Infinity, along: 0, p: pts[0] };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const l = segLen(a, b);
+    const k = l === 0 ? 0 : Math.max(0, Math.min(1, ((center.x - a.x) * (b.x - a.x) + (center.y - a.y) * (b.y - a.y)) / (l * l)));
+    const p = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+    const d = Math.hypot(center.x - p.x, center.y - p.y);
+    if (d < best.d) best = { d, along: total + k * l, p };
+    total += l;
+  }
+  const r = (v: number) => Math.round(v * 1000) / 1000;
+  return { t: total ? r(best.along / total) : 0.5, dx: r(center.x - best.p.x), dy: r(center.y - best.p.y) };
+}
+
+const isLabelAt = (v: unknown): v is LabelAt => !!v && typeof v === "object" && [(v as LabelAt).t, (v as LabelAt).dx, (v as LabelAt).dy].every((n) => typeof n === "number" && Number.isFinite(n));
+
+/** Top-left of a placed label on `arrow` (null: Excalidraw's middle). */
+export function placedLabelAt(arrow: Pick<GuardEl, "x" | "y" | "points">, text: { width: number; height: number; customData?: Record<string, unknown> | null }): Point | null {
+  const at = text.customData?.mydrawLabelAt;
+  if (!isLabelAt(at)) return null;
+  const pts = absolutePoints(arrow);
+  if (pts.length < 2) return null;
+  const p = pointAlong(pts, at.t);
+  return { x: p.x + at.dx - text.width / 2, y: p.y + at.dy - text.height / 2 };
+}
+
+/** A label's customData with its placed spot set, or removed (null: Excalidraw's middle). Always an object (newElementWith ignores undefined). */
+export function withLabelAt(customData: Record<string, unknown> | null | undefined, at: LabelAt | null): Record<string, unknown> {
+  const { mydrawLabelAt: _old, ...rest } = customData ?? {};
+  return at ? { ...rest, mydrawLabelAt: at } : rest;
+}

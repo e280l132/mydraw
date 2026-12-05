@@ -7,6 +7,7 @@ import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { lintScene, type LintEl, type LintIssue, type LintOptions, type LintResult } from "../../shared/lint";
 import { resolveColor } from "../../shared/palettes";
+import { absolutePoints, labelAtOf, withLabelAt } from "../../shared/labelGuard";
 import { fontNameById } from "./fontRegistry";
 import { BIND_GAP, boundTextOf, reroute, rerouteAround, type El, type ElMap } from "./agent/sceneOps";
 import { allPresets, allThemes } from "./styleStore";
@@ -68,7 +69,8 @@ export function fixChanges(api: ExcalidrawImperativeAPI, issues: readonly LintIs
       // Put the arrow's label at its new spot (a free stretch of the arrow).
       const label = boundTextOf(el, map);
       if (!label) continue;
-      put(newElementWith(label, { x: fix.x - label.width / 2, y: fix.y - label.height / 2 }));
+      const at = labelAtOf(absolutePoints(el as never), { x: fix.x, y: fix.y });
+      put(newElementWith(label, { x: fix.x - label.width / 2, y: fix.y - label.height / 2, customData: withLabelAt(label.customData, at) }));
       fixed++;
     } else if (fix.kind === "reroute" && el.type === "arrow") {
       const routed = rerouteAround(el, map);

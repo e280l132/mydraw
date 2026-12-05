@@ -142,3 +142,14 @@ describe("grid: stacked cells and swapped grids", () => {
     expect(transposeGrid(normalizeSpec({ ...base, direction: "down" }))).toBeNull();
   });
 });
+
+describe("grid zones as arrow ends", () => {
+  it("accepts an arrow to a column band or a cell, and names the zones when one is wrong", () => {
+    const base = {
+      nodes: [{ id: "w", label: "Web", cell: "a/app" }, { id: "db", label: "DB" }],
+      grid: { rows: [{ id: "a", label: "AZ a", kind: "az" }], columns: [{ id: "app", label: "App" }] },
+    };
+    expect(() => normalizeSpec({ ...base, edges: [{ from: "grid.app", to: "db" }, { from: "grid.a.app", to: "db" }] })).not.toThrow();
+    expect(() => normalizeSpec({ ...base, edges: [{ from: "grid.a", to: "db" }] })).toThrow(/rows have no zone/);
+  });
+});

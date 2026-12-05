@@ -14,6 +14,7 @@ import { docFiles } from "../../shared/docExport";
 import { AGENT_EXPORT_FORMATS, exportFormatForPath, isPagedFormat, type AgentCommand, type AgentReply } from "../../shared/agent";
 import { normalizeSpec, type DiagramSpec } from "../../shared/diagram";
 import { autoIconFor, findStencil as lookupStencil, searchItems, type LibraryItem } from "../../shared/library";
+import { CONVENTIONS, matchConventions, type ConventionDomain } from "../../shared/conventions";
 import { findTemplate, TEMPLATES } from "../../shared/templates";
 import { csvToSpec, importFormatForPath, yamlToSpec } from "../../shared/importers";
 import { batchFileStems, ensureExtension } from "../../shared/names";
@@ -64,6 +65,20 @@ export function asUserAction<T>(fn: () => Promise<T>): Promise<T> {
 
 /** How long after the last agent command a hidden window may be throttled again. */
 const THROTTLE_AGAIN_MS = 5000;
+
+/** The icon set a diagram's words point to: a cloud whose terms appear at least twice ("API gateway" alone is not AWS). */
+function preferredIconSet(text: string): string | undefined {
+  for (const d of matchConventions(text)) {
+    const set = VENDOR_SET[d];
+    if (!set) continue;
+    const re = new RegExp(CONVENTIONS[d].keywords.source, "gi");
+    if (new Set([...text.matchAll(re)].map((m) => m[0].toLowerCase())).size >= 2) return set;
+  }
+  return undefined;
+}
+
+/** The official icon collection of a convention domain. */
+const VENDOR_SET: Partial<Record<ConventionDomain, string>> = { aws: "AWS", azure: "Azure", gcp: "Google Cloud", kubernetes: "Kubernetes" };
 
 export function setupAgent(deps: AgentDeps): (method: string, params: Record<string, unknown>) => Promise<unknown> {
   let nextId = 1;
@@ -140,11 +155,14 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     // Automatic icons: a plain node whose label is exactly an icon's name gets the icon.
     const autoIcons: Record<string, string> = {};
     if (spec.autoIcons !== false) {
+      // The icon set the diagram's words point to (AWS words -> the AWS icons), when several have one.
+      const words = [spec.title, spec.subtitle, ...spec.nodes.flatMap((n) => [n.label, n.subtitle]), ...(spec.zones ?? []).map((z) => z.label)].filter(Boolean).join(" ");
+      const prefer = preferredIconSet(words);
       spec = {
         ...spec,
         nodes: spec.nodes.map((n) => {
           if (n.icon || n.shape || n.component || n.table) return n;
-          const hit = autoIconFor(all, n.label ?? n.id);
+          const hit = autoIconFor(all, n.label ?? n.id, prefer);
           if (!hit) return n;
           autoIcons[n.id] = hit.name;
           return { ...n, icon: hit.id };

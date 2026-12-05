@@ -26,3 +26,6 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 
 ## Your templates (File → Save as template…)
 - A template of your own is a stencil of the whole drawing in the collection `MY_TEMPLATES` ("My Templates", `shared/library.ts`): `MenuCommand saveTemplate` -> `drawingForTemplate` (`web/src/library/stencilContent.ts`) -> `SaveStencilDialog` with `template` (no collection picker, "Save template"). The palette lists them as `Template: <name>` (category Insert, hint "yours", `web/src/paletteItems.ts`) instead of `Insert <name>`, so the "Template: " query of New from template / Insert → Template shows them with the built-in ones; picking one inserts it like any stencil. Rename / delete in the stencils panel. Smoke "File → Save as template".
+
+## Search ranking
+- `shared/library.ts` `scoreItem`: per query word, a name equal to the word scores 30, an exact tag 45 in an official set (`collectionRank` > 0) else 35; a whole-query match (`name === query`, or equal without the vendor prefix Amazon/AWS/Azure/Microsoft/Google Cloud) adds 100; `collectionRank` adds +15 for the official AWS / Azure / Google Cloud / Kubernetes collections and -100 for legacy sets (`(classic)`, `(legacy)`, 2017/2018, 3D). So "SQS" finds the current AWS icon before draw.io classic. `autoIconFor` (build_diagram auto icons): `docs/notes/diagrams.md` (Inference).

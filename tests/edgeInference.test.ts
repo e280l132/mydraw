@@ -47,7 +47,7 @@ describe("autoIconFor", () => {
   it("matches exact names, with vendor prefixes, and skips generic labels", async () => {
     const { autoIconFor } = await import("../shared/library");
     const items = [
-      { id: "s3", name: "Amazon S3", kind: "svg" },
+      { id: "s3", name: "Amazon S3", collection: "AWS", tags: [], kind: "svg" },
       { id: "redis", name: "Redis", kind: "svg" },
       { id: "db", name: "Database", kind: "svg" },
       { id: "x", name: "Orders", kind: "excalidraw" },
@@ -57,5 +57,48 @@ describe("autoIconFor", () => {
     expect(autoIconFor(items, "Database")).toBeNull();
     expect(autoIconFor(items, "Orders")).toBeNull();
     expect(autoIconFor(items, "Orders API")).toBeNull();
+  });
+});
+
+describe("autoIconFor parts and sets", () => {
+  it("finds the product in a qualified label, prefers official sets and the diagram's vendor", async () => {
+    const { autoIconFor } = await import("../shared/library");
+    const it = (id: string, name: string, collection: string, tags: string[] = []) => ({ id, name, collection, tags, kind: "svg" });
+    const items = [
+      it("classic-sqs", "SQS", "draw.io AWS (classic)"),
+      it("sqs", "Amazon Simple Queue Service", "AWS", ["sqs", "queue"]),
+      it("dash-s3", "S3", "Dashboard Icons"),
+      it("s3", "Amazon Simple Storage Service", "AWS", ["s3"]),
+      it("rds", "Amazon RDS", "AWS"),
+      it("redis", "Redis", "Dashboard Icons"),
+      it("ec", "Amazon ElastiCache", "AWS", ["redis"]),
+      it("lambda", "AWS Lambda", "AWS"),
+      it("ecs", "Amazon Elastic Container Service", "AWS", ["ecs"]),
+      it("cart", "Cart", "Material Design Icons"),
+    ] as never[];
+    expect(autoIconFor(items, "SQS")?.id).toBe("sqs");
+    expect(autoIconFor(items, "Order queue (SQS)")?.id).toBe("sqs");
+    expect(autoIconFor(items, "RDS primary")?.id).toBe("rds");
+    expect(autoIconFor(items, "Order email Lambda")?.id).toBe("lambda");
+    expect(autoIconFor(items, "Web (ECS)")?.id).toBe("ecs");
+    expect(autoIconFor(items, "S3 raw")?.id).toBe("dash-s3");
+    expect(autoIconFor(items, "S3 raw", "AWS")?.id).toBe("s3");
+    expect(autoIconFor(items, "Redis")?.id).toBe("redis");
+    expect(autoIconFor(items, "Cart")?.id).toBe("cart");
+    expect(autoIconFor(items, "Cart service")).toBeNull();
+    expect(autoIconFor(items, "Orders API")).toBeNull();
+  });
+});
+
+describe("autoIconFor stays out of common words", () => {
+  it("does not match brand logos by a single word or a dropped vendor", async () => {
+    const { autoIconFor } = await import("../shared/library");
+    const it = (id: string, name: string, collection: string, tags: string[] = []) => ({ id, name, collection, tags, kind: "svg" });
+    const items = [it("core", "Core", "Dashboard Icons"), it("gfi", "Google Fi", "Dashboard Icons"), it("gtv", "Google Tv", "Dashboard Icons"), it("docker", "Docker", "Dashboard Icons"), it("redis", "Redis", "Dashboard Icons")] as never[];
+    expect(autoIconFor(items, "Core switch")).toBeNull();
+    expect(autoIconFor(items, "Wi-Fi AP")).toBeNull();
+    expect(autoIconFor(items, "TV")).toBeNull();
+    expect(autoIconFor(items, "Docker host")).toBeNull();
+    expect(autoIconFor(items, "Redis cache")?.id).toBe("redis");
   });
 });

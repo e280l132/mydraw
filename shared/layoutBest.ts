@@ -105,6 +105,7 @@ export function qualitySummary(best: Pick<LayoutBestResult, "quality" | "variant
     arrowsThroughNodes: m.throughNode,
     labelsColliding: m.labelCollision,
     crossings: m.crossings,
+    ...(m.detours ? { longDetours: m.detours } : {}),
     aspect: m.aspect,
     ...(best.quality.advice.length ? { advice: best.quality.advice } : {}),
   };

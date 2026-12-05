@@ -36,7 +36,9 @@ export function specFromScene(elements: readonly SceneEl[], spec: DiagramSpec, d
   for (const n of spec.nodes) {
     const now = gn.get(n.id);
     if (!now) continue;
-    const label = textOf(n.id) ?? now.label;
+    // Icon nodes show their subtitle as the caption's second line: that line is not the label.
+    const shown = textOf(n.id);
+    const label = (n.subtitle && shown?.endsWith(`\n${n.subtitle}`) ? shown.slice(0, -n.subtitle.length - 1) : shown) ?? now.label;
     const zone = now.zone && zoneIds.has(now.zone) ? now.zone : undefined;
     const el = byId.get(n.id) as (SceneEl & Loose) | undefined;
     const out = { ...n, label: label || n.label, zone };

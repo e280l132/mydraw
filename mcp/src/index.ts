@@ -543,7 +543,7 @@ tool(
     label: z.string().optional(),
     startLabel: z.string().optional().describe("Small label beside the start (e.g. the source port, eth0)"),
     endLabel: z.string().optional().describe("Small label beside the end (e.g. the target port, 1..*)"),
-    routing: z.enum(["straight", "elbow", "curved"]).optional(),
+    routing: z.enum(["straight", "elbow", "curved"]).optional().describe("Default elbow in a drawing with a build_diagram diagram, else straight"),
     avoid: z.boolean().optional().describe("Route the arrow around the shapes in between"),
     jump: jumpArg,
     flow: flowArg,
@@ -996,8 +996,8 @@ const kindStyle = z.object({
 });
 const edge = z.object({
   id: z.string().optional(),
-  from: z.string().describe("Node or zone id"),
-  to: z.string().describe("Node or zone id"),
+  from: z.string().describe("Node or zone id; in a grid also a column band grid.<column> or a cell grid.<row>.<column> (rows have no zone of their own)"),
+  to: z.string().describe("Node or zone id (grid zones as for from)"),
   label: z.string().optional(),
   color: z.string().optional(),
   style: lineStyle.optional(),

@@ -96,6 +96,22 @@ export function patchRenderers(code) {
   return out;
 }
 
+// ---------- placed arrow labels ----------
+// Excalidraw puts an arrow's label at the arrow's middle wherever it was stored: drawing, mask, bounds,
+// hit test and both exporters ask LinearElementEditor.getBoundTextElementPosition. mydraw places labels
+// on free stretches of their route (customData.mydrawLabelAt, shared/labelGuard.ts): the function first
+// asks `globalThis.__mydrawLabelAt(arrow, text)` (web/src/labelRender.ts) and keeps its answer.
+// dev:  __publicField(_LinearElementEditor, "getBoundTextElementPosition", (element, boundTextElement, elementsMap) => {
+// prod: P(K,"getBoundTextElementPosition",(t,n,r)=>{
+const LABEL_POSITION = /"getBoundTextElementPosition",\s*\((\w+),\s*(\w+),\s*\w+\)\s*=>\s*\{/g;
+
+/** Chunk: returns the patched source, or null unless the function is found exactly once. */
+export function patchLabelPosition(code) {
+  const m = [...code.matchAll(LABEL_POSITION)];
+  if (m.length !== 1) return null;
+  return code.replace(LABEL_POSITION, (all, arrow, text) => `${all}{const __at=globalThis.__mydrawLabelAt?.(${arrow},${text});if(__at)return __at;}`);
+}
+
 // ---------- hit filter (element pipeline) ----------
 // Hidden elements (a pipeline `skip` stage) must not be clicked, hovered or marquee-selected. Two spots
 // ask `globalThis.__mydrawHitFilter(el)` (true = ignore):
@@ -317,7 +333,11 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
     if (headed === null) {
       throw new Error(`mydraw: Excalidraw's arrowhead size (getArrowheadPoints) not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Arrowhead size").`);
     }
-    const out = patchPinDrag(headed);
+    const labelled = patchLabelPosition(headed);
+    if (labelled === null) {
+      throw new Error(`mydraw: Excalidraw's LinearElementEditor.getBoundTextElementPosition not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Arrow label position").`);
+    }
+    const out = patchPinDrag(labelled);
     if (out === null) {
       throw new Error(`mydraw: Excalidraw's dragSelectedElements not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pinned units").`);
     }

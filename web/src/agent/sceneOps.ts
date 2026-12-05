@@ -27,7 +27,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { boxFromBounds, connectorEndpoints, outlinePoint, type Box, type OutlineShape, type Point } from "../../../shared/geometry";
 import { labelOffsetLimit } from "../../../shared/edgeTidy";
-import { distToPolyline, labelPoint } from "../../../shared/labelGuard";
+import { distToPolyline, labelAtOf, labelPoint, withLabelAt } from "../../../shared/labelGuard";
 import { linkProblem } from "../../../shared/links";
 import { requireColor } from "../../../shared/palettes";
 import { isPinned, withPin } from "../../../shared/pin";
@@ -626,7 +626,7 @@ export function reroute(arrow: El, map: ElMap): El[] {
     const label = boundTextOf(arrow, map);
     if (label) {
       const mid = labelPoint(route);
-      out.push(newElementWith(label, { x: mid.x - label.width / 2, y: mid.y - label.height / 2 }));
+      out.push(newElementWith(label, { x: mid.x - label.width / 2, y: mid.y - label.height / 2, customData: withLabelAt(label.customData, null) }));
     }
     return out;
   }
@@ -758,7 +758,7 @@ export function rerouteAround(arrow: El, map: ElMap): El[] {
   const out: El[] = [updated];
   if (label) {
     const mid = labelPoint(route.points);
-    out.push(newElementWith(label, { x: mid.x - label.width / 2, y: mid.y - label.height / 2 }));
+    out.push(newElementWith(label, { x: mid.x - label.width / 2, y: mid.y - label.height / 2, customData: withLabelAt(label.customData, null) }));
   }
   return out;
 }
@@ -1035,8 +1035,9 @@ export function connectorElements(sk: Loose, a: El, b: El, routing: Routing, rou
     // Re-centre the label on the route: at `labelAt` (a free stretch picked by the layout) when that
     // lies on the route, else at Excalidraw's own label point.
     if (el.type !== "text" || (el as El & Loose).containerId !== sk.id) return el;
-    const mid = labelAt && distToPolyline(labelAt, path) <= labelOffsetLimit(el.width) ? labelAt : labelPoint(path);
-    return { ...el, x: mid.x - el.width / 2, y: mid.y - el.height / 2 } as El;
+    const placed = !!labelAt && distToPolyline(labelAt, path) <= labelOffsetLimit(el.width);
+    const mid = placed ? labelAt! : labelPoint(path);
+    return { ...el, x: mid.x - el.width / 2, y: mid.y - el.height / 2, customData: withLabelAt(el.customData, placed ? labelAtOf(path, mid) : null) } as El;
   });
 }
 
