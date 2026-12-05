@@ -14,6 +14,8 @@ export interface LayoutNodeInput {
   height: number;
   /** Zone the node sits in. */
   zone?: string;
+  /** Layered only: keep the node in the first or last layer of its graph (entry points, data stores). */
+  layer?: "first" | "last";
 }
 
 export interface LayoutZoneInput {
@@ -260,7 +262,10 @@ async function layoutOnce(input: LayoutInput): Promise<LayoutResult> {
   }
   // Nested: a node beside a tall zone block sits at the start of the layer, not halfway down it.
   const align = nested ? { layoutOptions: { "elk.alignment": LAYER_START[input.direction ?? "right"] } } : {};
-  for (const n of input.nodes) byId.set(n.id, { id: n.id, width: n.width, height: n.height, ...align });
+  for (const n of input.nodes) {
+    const opts = { ...(align.layoutOptions ?? {}), ...(n.layer && layered ? { "elk.layered.layering.layerConstraint": n.layer === "first" ? "FIRST" : "LAST" } : {}) };
+    byId.set(n.id, { id: n.id, width: n.width, height: n.height, ...(Object.keys(opts).length ? { layoutOptions: opts } : {}) });
+  }
   const parentOf = (zoneOrNode?: string) => (zoneOrNode ? byId.get(zoneOrNode)! : root);
   for (const z of input.zones ?? []) parentOf(z.parent).children!.push(byId.get(z.id)!);
   for (const n of input.nodes) parentOf(n.zone).children!.push(byId.get(n.id)!);

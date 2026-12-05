@@ -1,0 +1,182 @@
+{
+ "nodes": [
+  {
+   "id": "isp",
+   "label": "ISP",
+   "shape": "cloud",
+   "role": "external"
+  },
+  {
+   "id": "fw",
+   "label": "OPNsense",
+   "icon": "Dashboard Icons/Operating Systems/Opnsense.svg",
+   "emphasis": "primary",
+   "subtitle": "firewall / router",
+   "role": "security"
+  },
+  {
+   "id": "sw",
+   "label": "Core switch",
+   "icon": "Material Design Icons/Network/Switch.svg",
+   "emphasis": "primary",
+   "role": "edge"
+  },
+  {
+   "id": "ap",
+   "label": "Wi-Fi AP",
+   "icon": "Material Design Icons/Network/Access Point.svg",
+   "role": "edge"
+  },
+  {
+   "id": "pve",
+   "label": "Proxmox",
+   "icon": "Dashboard Icons/Server Panels/Proxmox.svg",
+   "zone": "servers",
+   "role": "compute"
+  },
+  {
+   "id": "nas",
+   "label": "TrueNAS",
+   "icon": "Dashboard Icons/Operating Systems/Truenas.svg",
+   "zone": "servers",
+   "subtitle": "media storage",
+   "role": "storage"
+  },
+  {
+   "id": "plex",
+   "label": "Plex",
+   "icon": "Dashboard Icons/Other/Plex.svg",
+   "zone": "docker",
+   "role": "service"
+  },
+  {
+   "id": "ha",
+   "label": "Home Assistant",
+   "icon": "Dashboard Icons/Other/Home Assistant.svg",
+   "zone": "docker",
+   "role": "service"
+  },
+  {
+   "id": "pihole",
+   "label": "Pi-hole",
+   "icon": "Dashboard Icons/Other/Pi Hole.svg",
+   "zone": "docker",
+   "subtitle": "DNS",
+   "role": "service"
+  },
+  {
+   "id": "grafana",
+   "label": "Grafana",
+   "icon": "Dashboard Icons/Other/Grafana.svg",
+   "zone": "docker",
+   "role": "monitoring"
+  },
+  {
+   "id": "laptops",
+   "label": "Laptops",
+   "icon": "Material Design Icons/Devices/Laptop.svg",
+   "zone": "clients",
+   "role": "entry"
+  },
+  {
+   "id": "phones",
+   "label": "Phones",
+   "icon": "Material Design Icons/Devices/Phone.svg",
+   "zone": "clients",
+   "role": "entry"
+  },
+  {
+   "id": "tv",
+   "label": "TV",
+   "icon": "Material Design Icons/Devices/Remote Tv.svg",
+   "zone": "clients",
+   "role": "entry"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "isp",
+   "to": "fw",
+   "kind": "Ethernet",
+   "weight": "primary"
+  },
+  {
+   "id": "e2",
+   "from": "fw",
+   "to": "sw",
+   "kind": "Ethernet",
+   "weight": "primary"
+  },
+  {
+   "id": "e3",
+   "from": "sw",
+   "to": "servers",
+   "kind": "Ethernet"
+  },
+  {
+   "id": "e4",
+   "from": "sw",
+   "to": "ap",
+   "kind": "Ethernet"
+  },
+  {
+   "id": "e5",
+   "from": "ap",
+   "to": "clients",
+   "kind": "Wi-Fi"
+  },
+  {
+   "id": "e6",
+   "from": "plex",
+   "to": "nas",
+   "label": "NFS",
+   "kind": "NFS media"
+  },
+  {
+   "id": "e7",
+   "from": "clients",
+   "to": "pihole",
+   "kind": "DNS"
+  }
+ ],
+ "zones": [
+  {
+   "id": "servers",
+   "label": "Servers VLAN",
+   "kind": "network"
+  },
+  {
+   "id": "docker",
+   "label": "Docker host",
+   "parent": "servers",
+   "kind": "group"
+  },
+  {
+   "id": "clients",
+   "label": "Clients VLAN",
+   "kind": "network"
+  }
+ ],
+ "direction": "down",
+ "title": "Homelab network",
+ "subtitle": "ISP to OPNsense to core switch \u00b7 Servers and Clients VLANs",
+ "kinds": {
+  "Ethernet": {
+   "color": "#475569",
+   "head": "none"
+  },
+  "Wi-Fi": {
+   "color": "#7048e8",
+   "style": "dashed",
+   "head": "none"
+  },
+  "NFS media": {
+   "color": "#099268"
+  },
+  "DNS": {
+   "color": "#e8590c",
+   "style": "dotted"
+  }
+ }
+}

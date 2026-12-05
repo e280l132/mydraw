@@ -16,6 +16,9 @@ npm run typecheck && npm test && npm run smoke
 - Smoke details: temp `MYDRAW_USER_DATA` and `MYDRAW_LIBRARY`, test-only `window.__mydrawTest` hook (`web/src/App.tsx`); extend it with each feature. A run takes about 3 minutes and ends with its slowest steps (and, on failure, the step that was running). The test app never outlives the run: a watchdog per launch kills it when the test process dies, even by SIGKILL, and a run first kills copies listed in `$TMPDIR/mydraw-smoke.pids`.
 - Smoke writing rules: compare text or booleans, never Playwright handles (a failed `assert.equal` on a handle makes Node format its whole object graph, gigabytes). Toolbars cover the top ~250 px: put shapes at y >= 300. Autosave rewrites open tabs' files: copy a file first if a test needs it as it was. The first `.excalidraw` may be a hidden tab: use `.md-drawing:not([style*="display: none"]) .excalidraw`; click the canvas before keys.
 
+## Diagram evaluation (manual, costs model time)
+`npm run eval:diagrams -- specs [--judge]` builds the fixed specs in `tests/fixtures/diagram-eval/specs` (layout engine only) and records each `quality` score; `npm run eval:diagrams -- ask --judge` runs the 16 prompts of `tests/fixtures/diagram-eval/prompts.json` through Ask Claude as the app does (about $0.25 each with Sonnet), and `--judge` has Opus rate every screenshot on a fixed rubric (main path, balance, space, crossings, legibility, grouping, overall, 1-10) with fixes. `--compare old/report.json` prints the difference. It uses its own app instance (`--user-data`, default a temp folder; run `npm run build` first). Run it before and after layout, router, look or prompt changes; see `docs/notes/diagrams.md`.
+
 ## Manual checks still open
 
 These are not covered by the smoke test. Tick them off as they are done.

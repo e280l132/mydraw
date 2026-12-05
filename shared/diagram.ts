@@ -196,6 +196,10 @@ export interface DiagramSpec {
   zones?: DiagramZone[];
   /** Rows x columns of zones (tiers x availability zones), laid out as a grid; nodes join a cell with `cell`. */
   grid?: DiagramGrid;
+  /** Which of the scored layouts to use: 0 (default) the best, n the n-th next distinct one (wraps). */
+  layoutChoice?: number;
+  /** Never try the other flow direction (build_diagram switches right <-> down when that is clearly cleaner). */
+  keepDirection?: boolean;
   direction?: LayoutDirection;
   algorithm?: LayoutAlgorithm;
   /** Space between nodes, default 60. */
@@ -629,6 +633,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     ...(grid ? { grid } : {}),
     ...(views ? { views } : {}),
     direction: oneOf(r.direction, DIRECTIONS, "direction"),
+    ...(r.keepDirection === true ? { keepDirection: true } : {}),
+    ...(typeof r.layoutChoice === "number" && Number.isInteger(r.layoutChoice) && r.layoutChoice > 0 ? { layoutChoice: Math.min(r.layoutChoice, 99) } : {}),
     algorithm: oneOf(r.algorithm, ALGORITHMS, "algorithm"),
     spacing: num(r.spacing, "spacing"),
     routing: oneOf(r.routing, ROUTINGS, "routing"),

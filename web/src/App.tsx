@@ -89,7 +89,7 @@ import { DATA_STATUS_EVENT, failedSource, registerDataLinks } from "./dataLinkSy
 import { diagramsIn } from "./agent/diagram";
 import { idSetStage } from "../../shared/pipeline";
 import { setGuides } from "./drawingMeta";
-import { LayoutSection } from "./LayoutSection";
+import { LayoutSection, diagramOf } from "./LayoutSection";
 import { sc, typesCharacter } from "../../shared/shortcuts";
 import { DEFAULT_GRID, type GridSettings } from "../../shared/grid";
 import { InventoryDialog } from "./InventoryDialog";
@@ -2100,6 +2100,17 @@ export function App() {
           } catch (e) {
             fail(e);
           }
+          return;
+        }
+        case "nextLayout": {
+          const diagram = diagramOf(apis.current.get(activeRef.current));
+          bridge.nextLayout({ diagram: diagram ?? undefined }).then(
+            (r) => {
+              const q = r.quality as { layouts?: number; layoutChoice?: number; score?: number } | undefined;
+              showToast(q?.layouts && q.layouts > 1 ? `Layout ${(q.layoutChoice ?? 0) + 1} of ${q.layouts} (score ${q.score}; lower is cleaner). Undo goes back.` : "This diagram has only one layout.");
+            },
+            (e) => showToast(`Other layout failed: ${e instanceof Error ? e.message : String(e)}`, true),
+          );
           return;
         }
         case "toggleLint":

@@ -1,0 +1,207 @@
+{
+ "nodes": [
+  {
+   "id": "users",
+   "label": "Customers",
+   "shape": "actor",
+   "role": "entry"
+  },
+  {
+   "id": "ing",
+   "label": "ingress-nginx",
+   "icon": "Dashboard Icons/Web Browsers/Nginx.svg",
+   "zone": "cluster",
+   "emphasis": "primary",
+   "role": "edge"
+  },
+  {
+   "id": "frontend",
+   "label": "frontend",
+   "shape": "hexagon",
+   "zone": "shop",
+   "subtitle": "Deployment",
+   "role": "service"
+  },
+  {
+   "id": "catalog",
+   "label": "catalog",
+   "shape": "hexagon",
+   "zone": "shop",
+   "subtitle": "Deployment",
+   "role": "service"
+  },
+  {
+   "id": "cart",
+   "label": "cart",
+   "shape": "hexagon",
+   "zone": "shop",
+   "subtitle": "Deployment",
+   "role": "service"
+  },
+  {
+   "id": "checkout",
+   "label": "checkout",
+   "shape": "hexagon",
+   "zone": "shop",
+   "emphasis": "primary",
+   "subtitle": "Deployment",
+   "role": "service"
+  },
+  {
+   "id": "redis",
+   "label": "Redis",
+   "icon": "Dashboard Icons/Databases/Redis.svg",
+   "zone": "shop",
+   "role": "data"
+  },
+  {
+   "id": "pg",
+   "label": "PostgreSQL",
+   "icon": "Dashboard Icons/Other/Postgresql.svg",
+   "zone": "shop",
+   "role": "data"
+  },
+  {
+   "id": "stripe",
+   "label": "Stripe",
+   "icon": "Dashboard Icons/Finance/Stripe.svg",
+   "role": "external"
+  },
+  {
+   "id": "prom",
+   "label": "Prometheus",
+   "icon": "Dashboard Icons/Other/Prometheus.svg",
+   "zone": "monitoring",
+   "role": "monitoring"
+  },
+  {
+   "id": "graf",
+   "label": "Grafana",
+   "icon": "Dashboard Icons/Other/Grafana.svg",
+   "zone": "monitoring",
+   "role": "monitoring"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "users",
+   "to": "ing",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e2",
+   "from": "ing",
+   "to": "frontend",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e3",
+   "from": "ing",
+   "to": "catalog",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e4",
+   "from": "ing",
+   "to": "cart",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e5",
+   "from": "ing",
+   "to": "checkout",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e6",
+   "from": "cart",
+   "to": "redis",
+   "kind": "Data"
+  },
+  {
+   "id": "e7",
+   "from": "catalog",
+   "to": "pg",
+   "kind": "Data"
+  },
+  {
+   "id": "e8",
+   "from": "checkout",
+   "to": "pg",
+   "kind": "Data"
+  },
+  {
+   "id": "e9",
+   "from": "checkout",
+   "to": "stripe",
+   "label": "HTTPS",
+   "kind": "External API"
+  },
+  {
+   "id": "e10",
+   "from": "prom",
+   "to": "shop",
+   "label": "scrape",
+   "kind": "Monitoring",
+   "weight": "secondary"
+  },
+  {
+   "id": "e11",
+   "from": "prom",
+   "to": "ing",
+   "kind": "Monitoring",
+   "weight": "secondary"
+  },
+  {
+   "id": "e12",
+   "from": "graf",
+   "to": "prom",
+   "kind": "Monitoring",
+   "weight": "secondary"
+  }
+ ],
+ "zones": [
+  {
+   "id": "cluster",
+   "label": "Kubernetes cluster",
+   "kind": "cluster"
+  },
+  {
+   "id": "shop",
+   "label": "namespace: shop",
+   "parent": "cluster",
+   "kind": "namespace"
+  },
+  {
+   "id": "monitoring",
+   "label": "namespace: monitoring",
+   "parent": "cluster",
+   "kind": "namespace"
+  }
+ ],
+ "direction": "right",
+ "title": "Kubernetes shop microservices",
+ "subtitle": "ingress-nginx \u2192 shop services \u2192 Redis, PostgreSQL and Stripe \u00b7 observed by Prometheus and Grafana",
+ "kinds": {
+  "Traffic": {
+   "color": "#1971c2"
+  },
+  "Data": {
+   "color": "#2f9e44"
+  },
+  "External API": {
+   "color": "#495057",
+   "style": "dashed"
+  },
+  "Monitoring": {
+   "color": "#868e96",
+   "style": "dotted"
+  }
+ }
+}

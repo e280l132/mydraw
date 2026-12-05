@@ -1,0 +1,166 @@
+{
+ "title": "Analytics pipeline",
+ "subtitle": "Ingest \u2192 process \u2192 serve",
+ "direction": "right",
+ "nodes": [
+  {
+   "id": "web",
+   "label": "Web events"
+  },
+  {
+   "id": "mobile",
+   "label": "Mobile events"
+  },
+  {
+   "id": "crm",
+   "label": "CRM export"
+  },
+  {
+   "id": "kin",
+   "label": "Kinesis",
+   "zone": "ingest"
+  },
+  {
+   "id": "s3raw",
+   "label": "S3 raw",
+   "zone": "lake",
+   "shape": "cylinder"
+  },
+  {
+   "id": "glue",
+   "label": "Glue ETL",
+   "zone": "process"
+  },
+  {
+   "id": "emr",
+   "label": "EMR Spark",
+   "zone": "process"
+  },
+  {
+   "id": "s3cur",
+   "label": "S3 curated",
+   "zone": "lake",
+   "shape": "cylinder"
+  },
+  {
+   "id": "rs",
+   "label": "Redshift",
+   "zone": "serve"
+  },
+  {
+   "id": "athena",
+   "label": "Athena",
+   "zone": "serve"
+  },
+  {
+   "id": "qs",
+   "label": "QuickSight",
+   "zone": "serve"
+  },
+  {
+   "id": "sm",
+   "label": "SageMaker",
+   "zone": "serve"
+  },
+  {
+   "id": "airflow",
+   "label": "Airflow"
+  }
+ ],
+ "zones": [
+  {
+   "id": "ingest",
+   "label": "Ingest"
+  },
+  {
+   "id": "lake",
+   "label": "Data lake",
+   "kind": "group"
+  },
+  {
+   "id": "process",
+   "label": "Processing"
+  },
+  {
+   "id": "serve",
+   "label": "Serving"
+  }
+ ],
+ "edges": [
+  {
+   "from": "web",
+   "to": "kin"
+  },
+  {
+   "from": "mobile",
+   "to": "kin"
+  },
+  {
+   "from": "crm",
+   "to": "s3raw",
+   "label": "daily"
+  },
+  {
+   "from": "kin",
+   "to": "s3raw"
+  },
+  {
+   "from": "s3raw",
+   "to": "glue"
+  },
+  {
+   "from": "s3raw",
+   "to": "emr"
+  },
+  {
+   "from": "glue",
+   "to": "s3cur"
+  },
+  {
+   "from": "emr",
+   "to": "s3cur"
+  },
+  {
+   "from": "s3cur",
+   "to": "rs",
+   "label": "COPY"
+  },
+  {
+   "from": "s3cur",
+   "to": "athena"
+  },
+  {
+   "from": "rs",
+   "to": "qs"
+  },
+  {
+   "from": "athena",
+   "to": "qs"
+  },
+  {
+   "from": "s3cur",
+   "to": "sm"
+  },
+  {
+   "from": "airflow",
+   "to": "glue",
+   "kind": "Orchestration"
+  },
+  {
+   "from": "airflow",
+   "to": "emr",
+   "kind": "Orchestration"
+  },
+  {
+   "from": "airflow",
+   "to": "rs",
+   "kind": "Orchestration"
+  }
+ ],
+ "kinds": {
+  "Orchestration": {
+   "style": "dashed",
+   "weight": "secondary"
+  }
+ }
+}

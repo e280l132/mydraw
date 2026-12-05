@@ -1,0 +1,224 @@
+{
+ "title": "Ride-hailing platform",
+ "subtitle": "Microservices \u00b7 production",
+ "direction": "right",
+ "nodes": [
+  {
+   "id": "rider",
+   "label": "Rider app",
+   "shape": "actor"
+  },
+  {
+   "id": "driver",
+   "label": "Driver app",
+   "shape": "actor"
+  },
+  {
+   "id": "gw",
+   "label": "API gateway",
+   "zone": "edge",
+   "role": "edge"
+  },
+  {
+   "id": "auth",
+   "label": "Auth",
+   "zone": "edge",
+   "role": "security"
+  },
+  {
+   "id": "trip",
+   "label": "Trip service",
+   "zone": "core",
+   "emphasis": "primary"
+  },
+  {
+   "id": "match",
+   "label": "Matching",
+   "zone": "core"
+  },
+  {
+   "id": "price",
+   "label": "Pricing",
+   "zone": "core"
+  },
+  {
+   "id": "pay",
+   "label": "Payments",
+   "zone": "core"
+  },
+  {
+   "id": "notify",
+   "label": "Notifications",
+   "zone": "core"
+  },
+  {
+   "id": "loc",
+   "label": "Location",
+   "zone": "core"
+  },
+  {
+   "id": "kafka",
+   "label": "Kafka",
+   "zone": "data"
+  },
+  {
+   "id": "pg",
+   "label": "PostgreSQL",
+   "zone": "data"
+  },
+  {
+   "id": "redis",
+   "label": "Redis",
+   "zone": "data"
+  },
+  {
+   "id": "es",
+   "label": "Elasticsearch",
+   "zone": "data"
+  },
+  {
+   "id": "stripe",
+   "label": "Stripe",
+   "role": "external"
+  },
+  {
+   "id": "twilio",
+   "label": "Twilio",
+   "role": "external"
+  },
+  {
+   "id": "graf",
+   "label": "Grafana"
+  }
+ ],
+ "zones": [
+  {
+   "id": "edge",
+   "label": "Edge",
+   "kind": "network"
+  },
+  {
+   "id": "core",
+   "label": "Core services",
+   "kind": "tier"
+  },
+  {
+   "id": "data",
+   "label": "Data",
+   "kind": "subnet-private"
+  }
+ ],
+ "edges": [
+  {
+   "from": "rider",
+   "to": "gw",
+   "kind": "Traffic"
+  },
+  {
+   "from": "driver",
+   "to": "gw",
+   "kind": "Traffic"
+  },
+  {
+   "from": "gw",
+   "to": "auth",
+   "kind": "Traffic"
+  },
+  {
+   "from": "gw",
+   "to": "trip",
+   "kind": "Traffic"
+  },
+  {
+   "from": "gw",
+   "to": "loc",
+   "kind": "Traffic"
+  },
+  {
+   "from": "trip",
+   "to": "match",
+   "kind": "Traffic"
+  },
+  {
+   "from": "trip",
+   "to": "price",
+   "kind": "Traffic"
+  },
+  {
+   "from": "trip",
+   "to": "pay",
+   "kind": "Traffic"
+  },
+  {
+   "from": "trip",
+   "to": "pg",
+   "kind": "Traffic"
+  },
+  {
+   "from": "trip",
+   "to": "kafka",
+   "kind": "Async"
+  },
+  {
+   "from": "match",
+   "to": "loc",
+   "kind": "Traffic"
+  },
+  {
+   "from": "loc",
+   "to": "redis",
+   "kind": "Traffic"
+  },
+  {
+   "from": "match",
+   "to": "redis",
+   "kind": "Traffic"
+  },
+  {
+   "from": "price",
+   "to": "redis",
+   "kind": "Traffic"
+  },
+  {
+   "from": "pay",
+   "to": "stripe",
+   "kind": "External"
+  },
+  {
+   "from": "pay",
+   "to": "pg",
+   "kind": "Traffic"
+  },
+  {
+   "from": "kafka",
+   "to": "notify",
+   "kind": "Async"
+  },
+  {
+   "from": "notify",
+   "to": "twilio",
+   "kind": "External"
+  },
+  {
+   "from": "kafka",
+   "to": "es",
+   "kind": "Async"
+  },
+  {
+   "from": "graf",
+   "to": "core",
+   "kind": "Monitoring"
+  }
+ ],
+ "kinds": {
+  "Async": {
+   "style": "dashed"
+  },
+  "External": {
+   "style": "dotted"
+  },
+  "Monitoring": {
+   "weight": "secondary"
+  }
+ }
+}

@@ -1,0 +1,250 @@
+{
+ "nodes": [
+  {
+   "id": "users",
+   "label": "Users",
+   "icon": "AWS/Resources/General Icons/Users.svg",
+   "role": "entry"
+  },
+  {
+   "id": "cf",
+   "label": "CloudFront",
+   "icon": "AWS/Services/Networking Content Delivery/Amazon CloudFront.svg",
+   "zone": "aws",
+   "role": "edge"
+  },
+  {
+   "id": "s3",
+   "label": "S3",
+   "icon": "AWS/Services/Storage/Amazon Simple Storage Service.svg",
+   "zone": "region",
+   "subtitle": "static assets",
+   "role": "storage"
+  },
+  {
+   "id": "cw",
+   "label": "CloudWatch",
+   "icon": "AWS/Services/Management Tools/Amazon CloudWatch.svg",
+   "zone": "region",
+   "subtitle": "metrics \u00b7 logs \u00b7 alarms",
+   "role": "monitoring"
+  },
+  {
+   "id": "alb",
+   "label": "ALB",
+   "icon": "AWS/Services/Networking Content Delivery/Elastic Load Balancing.svg",
+   "cell": "*/public",
+   "emphasis": "primary",
+   "role": "edge"
+  },
+  {
+   "id": "web_a",
+   "label": "Web server A",
+   "icon": "AWS/Services/Compute/Amazon EC2.svg",
+   "cell": "a/web",
+   "subtitle": "EC2",
+   "role": "compute"
+  },
+  {
+   "id": "web_b",
+   "label": "Web server B",
+   "icon": "AWS/Services/Compute/Amazon EC2.svg",
+   "cell": "b/web",
+   "subtitle": "EC2",
+   "role": "compute"
+  },
+  {
+   "id": "cache_a",
+   "label": "Redis primary",
+   "icon": "AWS/Services/Databases/Amazon ElastiCache.svg",
+   "cell": "a/data",
+   "subtitle": "ElastiCache",
+   "role": "data"
+  },
+  {
+   "id": "db_a",
+   "label": "Postgres primary",
+   "icon": "AWS/Services/Databases/Amazon RDS.svg",
+   "cell": "a/data",
+   "emphasis": "primary",
+   "subtitle": "RDS",
+   "role": "data"
+  },
+  {
+   "id": "db_b",
+   "label": "Postgres standby",
+   "icon": "AWS/Services/Databases/Amazon RDS.svg",
+   "cell": "b/data",
+   "subtitle": "RDS Multi-AZ",
+   "role": "data"
+  },
+  {
+   "id": "cache_b",
+   "label": "Redis replica",
+   "icon": "AWS/Services/Databases/Amazon ElastiCache.svg",
+   "cell": "b/data",
+   "subtitle": "ElastiCache",
+   "role": "data"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "users",
+   "to": "cf",
+   "label": "HTTPS",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e2",
+   "from": "cf",
+   "to": "alb",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e3",
+   "from": "alb",
+   "to": "web_a",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e4",
+   "from": "alb",
+   "to": "web_b",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e5",
+   "from": "web_a",
+   "to": "db_a",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e6",
+   "from": "web_b",
+   "to": "db_a",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "id": "e7",
+   "from": "web_a",
+   "to": "cache_a",
+   "kind": "Traffic",
+   "weight": "normal"
+  },
+  {
+   "id": "e8",
+   "from": "web_b",
+   "to": "cache_a",
+   "kind": "Traffic",
+   "weight": "normal"
+  },
+  {
+   "id": "e9",
+   "from": "cf",
+   "to": "s3",
+   "kind": "Static assets",
+   "weight": "normal"
+  },
+  {
+   "id": "e10",
+   "from": "db_a",
+   "to": "db_b",
+   "kind": "Replication"
+  },
+  {
+   "id": "e11",
+   "from": "cache_a",
+   "to": "cache_b",
+   "kind": "Replication"
+  },
+  {
+   "id": "e12",
+   "from": "cw",
+   "to": "vpc",
+   "kind": "Monitoring",
+   "weight": "secondary"
+  }
+ ],
+ "zones": [
+  {
+   "id": "aws",
+   "label": "AWS Cloud",
+   "kind": "cloud"
+  },
+  {
+   "id": "region",
+   "label": "Region",
+   "parent": "aws",
+   "kind": "region"
+  },
+  {
+   "id": "vpc",
+   "label": "VPC",
+   "parent": "region",
+   "kind": "vpc"
+  }
+ ],
+ "grid": {
+  "id": "grid",
+  "parent": "vpc",
+  "rows": [
+   {
+    "id": "a",
+    "label": "Availability Zone A",
+    "kind": "az"
+   },
+   {
+    "id": "b",
+    "label": "Availability Zone B",
+    "kind": "az"
+   }
+  ],
+  "columns": [
+   {
+    "id": "public",
+    "label": "Public subnets",
+    "kind": "subnet-public"
+   },
+   {
+    "id": "web",
+    "label": "Web tier (private)",
+    "kind": "subnet-private"
+   },
+   {
+    "id": "data",
+    "label": "Data tier (private)",
+    "kind": "subnet-private"
+   }
+  ]
+ },
+ "direction": "right",
+ "title": "3-tier web app on AWS",
+ "subtitle": "Two availability zones \u00b7 CloudFront serves static assets from S3 and forwards dynamic requests to the ALB",
+ "jump": {
+  "style": "arc",
+  "size": 8
+ },
+ "kinds": {
+  "Traffic": {
+   "color": "#1971c2"
+  },
+  "Static assets": {
+   "color": "#047857"
+  },
+  "Replication": {
+   "color": "#2f9e44",
+   "style": "dashed"
+  },
+  "Monitoring": {
+   "color": "#64748b",
+   "style": "dotted"
+  }
+ }
+}

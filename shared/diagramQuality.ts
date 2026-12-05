@@ -274,6 +274,13 @@ export function zonesCrossed(r: QRoute, input: Pick<QualityInput, "nodes" | "zon
   return out;
 }
 
+/** Two arrows of one source that leave from the same point share a trunk (shared/trunks.ts). */
+export function sharesTrunk(a: QRoute, b: QRoute): boolean {
+  const p = a.points[0];
+  const q = b.points[0];
+  return a.from === b.from && Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5;
+}
+
 export function measureQuality(input: QualityInput): QualityReport {
   const issues: QualityIssue[] = [];
   const routes = input.routes.filter((r) => r.points.length >= 2);
@@ -292,7 +299,8 @@ export function measureQuality(input: QualityInput): QualityReport {
           if (runsCross(p, q)) crossings++;
         }
       }
-      if (overlapped) {
+      // Arrows of one source sharing a stem are a trunk (shared/trunks.ts), not a defect.
+      if (overlapped && !sharesTrunk(routes[i], routes[j])) {
         edgeOverlap++;
         issues.push({
           kind: "edge-overlap",

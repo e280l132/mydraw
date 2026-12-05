@@ -303,6 +303,7 @@ export type MenuCommand =
   | { type: "snapToGrid" }
   | { type: "tidyLayout" }
   | { type: "relayout" }
+  | { type: "nextLayout" }
   | { type: "versionHistory" }
   | { type: "present" }
   | { type: "checkUpdates" }
@@ -395,6 +396,8 @@ export interface MydrawBridge {
   pickInfraFile(): Promise<string | null>;
   /** Diagram-as-code pane: rebuild a diagram from code (set_diagram_code). */
   setDiagramCode(req: { code: string; format: string; diagram?: string; adopt?: string[]; drawing?: string; relayout?: boolean }): Promise<Record<string, unknown>>;
+  /** Rebuild a built diagram with its next candidate layout (build_diagram layoutChoice + 1). */
+  nextLayout(req: { diagram?: string }): Promise<Record<string, unknown>>;
   /** Run import_infra (see the MCP tool) in the active drawing. */
   importInfra(req: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** Live data (item 12): pick a CSV / JSON file (allowed from then on); its absolute path, or null. */

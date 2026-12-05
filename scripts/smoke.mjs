@@ -2924,6 +2924,29 @@ step("Diagram quality: fonts load before text is measured, zone kinds, AZ x tier
   assert.match(conv.content[0].text, /Conventions for AWS architecture[\s\S]*grid/);
 }
 
+step("Layout search: a fan-out of one kind is drawn as one trunk; quality.layouts counts the distinct layouts; layoutChoice picks another and the spec keeps it");
+{
+  await call("new_drawing", { title: "Trunk test" });
+  const spec = {
+    drawing: "Trunk test",
+    direction: "right",
+    nodes: [{ id: "tk_lb", label: "Load balancer" }, ...["a", "b", "c", "d"].map((x) => ({ id: `tk_${x}`, label: `Service ${x}` }))],
+    edges: ["a", "b", "c", "d"].map((x) => ({ from: "tk_lb", to: `tk_${x}`, kind: "Traffic" })),
+  };
+  const r = await call("build_diagram", spec);
+  const arrows = (await call("get_scene", { drawing: "Trunk test" })).elements.filter((e) => e.type === "arrow" && e.from === "tk_lb");
+  assert.equal(arrows.length, 4, "four arrows");
+  const starts = new Set(arrows.map((a) => `${Math.round(a.x)},${Math.round(a.y)}`));
+  assert.equal(starts.size, 1, `the fan-out leaves from one point (a trunk): ${[...starts].join(" ")}`);
+  assert.ok(r.quality.layouts >= 1 && r.quality.layoutChoice === 0, `layouts counted (${r.quality.layouts})`);
+  if (r.quality.layouts > 1) {
+    const r2 = await call("build_diagram", { ...spec, replace: r.diagram, layoutChoice: 1 });
+    assert.equal(r2.quality.layoutChoice, 1, "the next layout");
+    const kept = await call("get_diagram_spec", { drawing: "Trunk test" });
+    assert.equal(kept.spec.layoutChoice, 1, "the spec keeps the choice");
+  }
+}
+
 step("Zones by hand: a click on a zone title unlocks and selects the zone; drag moves it with its contents; it locks again after");
 {
   await call("new_drawing", { title: "Zone edit" });

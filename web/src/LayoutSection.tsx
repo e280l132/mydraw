@@ -22,6 +22,14 @@ interface Props {
 /** Layouts in the section's own row; all of them are in the popover. */
 const ROW: readonly LayoutKindId[] = ["flow-right", "flow-down", "grid"];
 
+/** The built diagram (build_diagram) the selection belongs to, if any. */
+export function diagramOf(api: ExcalidrawImperativeAPI | undefined): string | null {
+  if (!api) return null;
+  const ids = new Set(selectedIds(api));
+  for (const e of api.getSceneElements() as El[]) if (ids.has(e.id) && typeof e.customData?.mydrawDiagram === "string") return e.customData.mydrawDiagram as string;
+  return null;
+}
+
 /** Something to lay out: two or more units, or a zone (its contents are laid out). */
 export function canLayout(api: ExcalidrawImperativeAPI): boolean {
   const units = pinUnits(selectedIds(api), api.getSceneElements() as El[]);
@@ -167,6 +175,11 @@ export function LayoutSection({ api, tick, onCommand }: Props) {
             <button type="button" className="md-chip md-layout-relayout" title="A fresh automatic layout, applied only if it is cleaner" onClick={() => onCommand({ type: "relayout" })}>
               Auto layout
             </button>
+            {diagramOf(api) && (
+              <button type="button" className="md-chip md-layout-other" title="This diagram with the next of its scored layouts (click again for more; the first one comes back after the last)" onClick={() => onCommand({ type: "nextLayout" })}>
+                Other layout
+              </button>
+            )}
           </div>
         </MorePopover>
       )}

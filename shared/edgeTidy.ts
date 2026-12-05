@@ -12,6 +12,7 @@ import {
   QUALITY_WEIGHTS,
   runsCross,
   runsOverlap,
+  sharesTrunk,
   segLength,
   segmentHitsBox,
   segmentsOf,
@@ -63,7 +64,7 @@ export function separateParallel(input: TidyInput): QRoute[] {
   const cost = (i: number): number => {
     let c = 0;
     for (let j = 0; j < routes.length; j++) {
-      if (j === i) continue;
+      if (j === i || sharesTrunk(routes[i], routes[j])) continue;
       // Every overlapping run counts, so fixing one of two shared runs already improves the cost.
       for (const p of cores[i]) {
         for (const q of cores[j]) {
@@ -113,6 +114,7 @@ export function separateParallel(input: TidyInput): QRoute[] {
     let changed = false;
     for (let i = 0; i < routes.length; i++) {
       for (let j = i + 1; j < routes.length; j++) {
+        if (sharesTrunk(routes[i], routes[j])) continue;
         // Runs of i and j that lie on top of each other right now.
         const runs = [] as { si: number; sj: number }[];
         for (const p of cores[i]) for (const q of cores[j]) if (runsOverlap(p, q)) runs.push({ si: p.index!, sj: q.index! });

@@ -1,0 +1,253 @@
+{
+ "title": "E-commerce platform on AWS",
+ "subtitle": "Two availability zones \u00b7 requests to ECS and data, order emails sent asynchronously",
+ "direction": "right",
+ "nodes": [
+  {
+   "id": "users",
+   "label": "Customers",
+   "icon": "AWS/Resources/General Icons/Users.svg",
+   "role": "entry"
+  },
+  {
+   "id": "cf",
+   "label": "CloudFront",
+   "icon": "AWS/Services/Networking Content Delivery/Amazon CloudFront.svg",
+   "role": "edge",
+   "zone": "aws"
+  },
+  {
+   "id": "alb",
+   "label": "ALB",
+   "icon": "AWS/Services/Networking Content Delivery/Elastic Load Balancing.svg",
+   "role": "edge",
+   "cell": "*/public",
+   "emphasis": "primary"
+  },
+  {
+   "id": "web-a",
+   "label": "Web",
+   "subtitle": "ECS service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "role": "compute",
+   "cell": "az-a/app"
+  },
+  {
+   "id": "cart-a",
+   "label": "Cart",
+   "subtitle": "ECS service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "role": "compute",
+   "cell": "az-a/app"
+  },
+  {
+   "id": "co-a",
+   "label": "Checkout",
+   "subtitle": "ECS service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "role": "compute",
+   "cell": "az-a/app"
+  },
+  {
+   "id": "web-b",
+   "label": "Web",
+   "subtitle": "ECS service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "role": "compute",
+   "cell": "az-b/app"
+  },
+  {
+   "id": "cart-b",
+   "label": "Cart",
+   "subtitle": "ECS service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "role": "compute",
+   "cell": "az-b/app"
+  },
+  {
+   "id": "co-b",
+   "label": "Checkout",
+   "subtitle": "ECS service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "role": "compute",
+   "cell": "az-b/app"
+  },
+  {
+   "id": "db",
+   "label": "RDS Postgres",
+   "subtitle": "primary",
+   "icon": "AWS/Services/Databases/Amazon RDS.svg",
+   "role": "data",
+   "cell": "az-a/data",
+   "emphasis": "primary"
+  },
+  {
+   "id": "redis",
+   "label": "ElastiCache Redis",
+   "icon": "AWS/Services/Databases/Amazon ElastiCache.svg",
+   "role": "data",
+   "cell": "az-a/data"
+  },
+  {
+   "id": "db2",
+   "label": "RDS Postgres",
+   "subtitle": "standby",
+   "icon": "AWS/Services/Databases/Amazon RDS.svg",
+   "role": "data",
+   "cell": "az-b/data"
+  },
+  {
+   "id": "sqs",
+   "label": "SQS orders",
+   "icon": "AWS/Services/Application Integration/Amazon Simple Queue Service.svg",
+   "role": "queue",
+   "zone": "region"
+  },
+  {
+   "id": "fn",
+   "label": "Order email",
+   "subtitle": "Lambda",
+   "icon": "AWS/Services/Compute/AWS Lambda.svg",
+   "role": "compute",
+   "zone": "region"
+  },
+  {
+   "id": "ses",
+   "label": "Amazon SES",
+   "icon": "AWS/Services/Business Applications/Amazon Simple Email Service.svg",
+   "role": "service",
+   "zone": "region"
+  }
+ ],
+ "zones": [
+  {
+   "id": "aws",
+   "label": "AWS Cloud",
+   "kind": "cloud"
+  },
+  {
+   "id": "region",
+   "label": "Region",
+   "kind": "region",
+   "parent": "aws"
+  },
+  {
+   "id": "vpc",
+   "label": "VPC",
+   "kind": "vpc",
+   "parent": "region"
+  }
+ ],
+ "grid": {
+  "parent": "vpc",
+  "rows": [
+   {
+    "id": "az-a",
+    "label": "Availability zone A",
+    "kind": "az"
+   },
+   {
+    "id": "az-b",
+    "label": "Availability zone B",
+    "kind": "az"
+   }
+  ],
+  "columns": [
+   {
+    "id": "public",
+    "label": "Public subnets",
+    "kind": "subnet-public"
+   },
+   {
+    "id": "app",
+    "label": "App subnets (private)",
+    "kind": "subnet-private"
+   },
+   {
+    "id": "data",
+    "label": "Data subnets (private)",
+    "kind": "subnet-private"
+   }
+  ]
+ },
+ "edges": [
+  {
+   "from": "users",
+   "to": "cf",
+   "kind": "Traffic",
+   "weight": "primary",
+   "label": "HTTPS"
+  },
+  {
+   "from": "cf",
+   "to": "alb",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "from": "alb",
+   "to": "grid.az-a.app",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "from": "alb",
+   "to": "grid.az-b.app",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "from": "grid.app",
+   "to": "db",
+   "kind": "Data"
+  },
+  {
+   "from": "grid.app",
+   "to": "redis",
+   "kind": "Data"
+  },
+  {
+   "from": "db",
+   "to": "db2",
+   "kind": "Replication",
+   "label": "sync"
+  },
+  {
+   "from": "co-a",
+   "to": "sqs",
+   "kind": "Async"
+  },
+  {
+   "from": "co-b",
+   "to": "sqs",
+   "kind": "Async"
+  },
+  {
+   "from": "sqs",
+   "to": "fn",
+   "kind": "Async"
+  },
+  {
+   "from": "fn",
+   "to": "ses",
+   "kind": "Async"
+  }
+ ],
+ "kinds": {
+  "Traffic": {
+   "color": "#1971c2"
+  },
+  "Data": {
+   "color": "#2f9e44"
+  },
+  "Replication": {
+   "color": "#2f9e44",
+   "style": "dashed"
+  },
+  "Async": {
+   "color": "#e8590c",
+   "style": "dashed",
+   "head": "triangle_outline"
+  }
+ }
+}

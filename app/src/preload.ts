@@ -97,6 +97,7 @@ const bridge: MydrawBridge = {
   pickInfraFile: () => ipcRenderer.invoke("ui:pick-infra-file"),
   importInfra: (req) => ipcRenderer.invoke("ui:import-infra", req),
   setDiagramCode: (req) => ipcRenderer.invoke("ui:set-diagram-code", req),
+  nextLayout: (req) => ipcRenderer.invoke("ui:next-layout", req),
   readDataSource: (ref, base) => ipcRenderer.invoke("data:read", ref, base),
   watchDataSource: (ref, base) => ipcRenderer.invoke("data:watch", ref, base),
   unwatchDataSource: (abs) => ipcRenderer.invoke("data:unwatch", abs),

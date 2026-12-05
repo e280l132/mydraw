@@ -1,0 +1,170 @@
+{
+ "title": "Homelab",
+ "subtitle": "Network and services",
+ "direction": "down",
+ "nodes": [
+  {
+   "id": "isp",
+   "label": "ISP",
+   "shape": "cloud"
+  },
+  {
+   "id": "fw",
+   "label": "OPNsense",
+   "zone": "core"
+  },
+  {
+   "id": "sw",
+   "label": "Core switch",
+   "zone": "core"
+  },
+  {
+   "id": "ap",
+   "label": "Wi-Fi AP",
+   "zone": "core"
+  },
+  {
+   "id": "pve",
+   "label": "Proxmox",
+   "zone": "servers"
+  },
+  {
+   "id": "nas",
+   "label": "TrueNAS",
+   "zone": "servers"
+  },
+  {
+   "id": "docker",
+   "label": "Docker host",
+   "zone": "servers"
+  },
+  {
+   "id": "plex",
+   "label": "Plex",
+   "zone": "apps"
+  },
+  {
+   "id": "ha",
+   "label": "Home Assistant",
+   "zone": "apps"
+  },
+  {
+   "id": "pihole",
+   "label": "Pi-hole",
+   "zone": "apps"
+  },
+  {
+   "id": "graf",
+   "label": "Grafana",
+   "zone": "apps"
+  },
+  {
+   "id": "laptop",
+   "label": "Laptop",
+   "zone": "clients"
+  },
+  {
+   "id": "phone",
+   "label": "Phone",
+   "zone": "clients"
+  },
+  {
+   "id": "tv",
+   "label": "TV",
+   "zone": "clients"
+  }
+ ],
+ "zones": [
+  {
+   "id": "core",
+   "label": "Core network",
+   "kind": "network"
+  },
+  {
+   "id": "servers",
+   "label": "Servers VLAN 20",
+   "kind": "network"
+  },
+  {
+   "id": "apps",
+   "label": "Apps",
+   "kind": "tier",
+   "parent": "servers"
+  },
+  {
+   "id": "clients",
+   "label": "Clients VLAN 30",
+   "kind": "network"
+  }
+ ],
+ "edges": [
+  {
+   "from": "isp",
+   "to": "fw",
+   "label": "WAN"
+  },
+  {
+   "from": "fw",
+   "to": "sw"
+  },
+  {
+   "from": "sw",
+   "to": "ap"
+  },
+  {
+   "from": "sw",
+   "to": "pve"
+  },
+  {
+   "from": "sw",
+   "to": "nas"
+  },
+  {
+   "from": "sw",
+   "to": "docker"
+  },
+  {
+   "from": "docker",
+   "to": "plex"
+  },
+  {
+   "from": "docker",
+   "to": "pihole"
+  },
+  {
+   "from": "docker",
+   "to": "graf"
+  },
+  {
+   "from": "pve",
+   "to": "ha"
+  },
+  {
+   "from": "plex",
+   "to": "nas",
+   "label": "NFS"
+  },
+  {
+   "from": "ap",
+   "to": "laptop"
+  },
+  {
+   "from": "ap",
+   "to": "phone"
+  },
+  {
+   "from": "sw",
+   "to": "tv"
+  },
+  {
+   "from": "laptop",
+   "to": "pihole",
+   "label": "DNS"
+  },
+  {
+   "from": "graf",
+   "to": "pve",
+   "label": "metrics"
+  }
+ ]
+}

@@ -631,6 +631,18 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     const allowed = ["code", "format", "diagram", "adopt", "drawing", "relayout"];
     return asUserAction(() => handler("set_diagram_code", { ...Object.fromEntries(Object.entries(r).filter(([k]) => allowed.includes(k))), zoom: false }));
   });
+  // Other layout (style panel Layout section): the selected diagram rebuilt with its next candidate layout.
+  ipcMain.handle("ui:next-layout", async (e, req: unknown) => {
+    if (e.sender !== win?.webContents) throw new Error("invalid request");
+    const r = (req && typeof req === "object" ? req : {}) as Record<string, unknown>;
+    const diagram = typeof r.diagram === "string" ? r.diagram : undefined;
+    return asUserAction(async () => {
+      const got = (await handler("get_diagram_spec", { diagram })) as { diagram?: string; spec?: Record<string, unknown> };
+      if (!got.diagram || !got.spec) throw new Error("select a diagram built by Ask Claude or the code pane");
+      const choice = (typeof got.spec.layoutChoice === "number" ? got.spec.layoutChoice : 0) + 1;
+      return handler("build_diagram", { ...got.spec, layoutChoice: choice, replace: got.diagram, zoom: false });
+    });
+  });
   // An imported source read again for live status (a data source with `infra`).
   ipcMain.handle("infra:status", async (e, infra: unknown) => {
     if (e.sender !== win?.webContents) throw new Error("invalid request");

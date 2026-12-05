@@ -18,13 +18,16 @@ import { tint, transposeGrid, zoneColors, zoneDepths, type DiagramEdge, type Dia
 import type { Box, Point } from "../../../shared/geometry";
 import { translateLayout, type LayoutAlgorithm, type LayoutDirection, type LayoutInput, type LayoutResult } from "../../../shared/layout";
 import { cellKey, gridZoneIds, layoutGrid, type GridEdgeIn } from "../../../shared/gridLayout";
-import { routeDiagram } from "../../../shared/router";
+import { routeDiagram, titleWalls } from "../../../shared/router";
 import { BADGE_OFFSET, pointAlong } from "../../../shared/stepBadges";
 import { layoutBest, qualitySummary, translateRoutes, VARIANTS, type LayoutBestResult } from "../../../shared/layoutBest";
 import { droppableEdges } from "../../../shared/softEdges";
 import { straightenLayout } from "../../../shared/straighten";
+import { compactLayout } from "../../../shared/compact";
+import { bundleFanouts } from "../../../shared/trunks";
+import { freeSpot } from "../../../shared/freeSpot";
 import { qualityScene } from "../../../shared/layoutPipeline";
-import { measureQuality } from "../../../shared/diagramQuality";
+import { measureQuality, type QualityReport } from "../../../shared/diagramQuality";
 import { qualityInputOf } from "../../../shared/lintQuality";
 import { byReadingOrder, inferDirection, nodeOverlaps, OVERLAP_WEIGHT, overlapArea, tidyLayout } from "../../../shared/tidy";
 import { anyPinned, clearOfPinned, heldBy, insideAny } from "../../../shared/pin";
@@ -352,9 +355,19 @@ interface NodePlan {
  */
 /** A grid with rows and columns swapped is kept when it scores below this share of the original. */
 const GRID_SWAP_GAIN = 0.85;
+/** The other flow direction is tried for diagrams of this many nodes (with a symptom below), kept below this share. */
+const DIRECTION_MIN_NODES = 6;
+const DIRECTION_GAIN = 0.8;
+/** Symptoms the other direction can cure: a long thin diagram, arrows looping back, many crossings. */
+const needsOtherDirection = (m: QualityReport["metrics"]) => Math.max(m.aspect, 1 / Math.max(m.aspect, 0.01)) > 2.5 || m.detours > 0 || m.crossings >= 3;
 /** How many of ELK's best layouts are routed again by mydraw's router, and the time allowed. */
 const LAYOUT_CANDIDATES = 3;
 const CANDIDATE_BUDGET_MS = 2500;
+const COMPACT_CANDIDATES = 3;
+/** A trunk is kept even when it measures this much worse: it reads better than parallel lines. */
+const TRUNK_SLACK = 6;
+/** How much worse a layout with entry points first and data stores last may measure and still win. */
+const ROLE_ORDER_BONUS = 3;
 
 /** Space between a labelled grid's outer zone and the grid. */
 const GRID_OUTER_PAD = 20;
@@ -653,14 +666,27 @@ export async function buildDiagram(
     const edgeOf = new Map(edges.map((e) => [e.id!, e]));
     const loose = !grid && (sp.algorithm ?? "layered") === "layered" ? droppableEdges(elkNodes, elkZones, elkEdges.map((e) => ({ id: e.id, from: e.from, to: e.to, soft: softness(edgeOf.get(e.id)!) }))) : new Set<string>();
     const looseEdges = elkEdges.filter((e) => !loose.has(e.id));
-    const extra = async (name: string, edgeList: typeof elkEdges, nested: boolean) =>
-      (await layoutBest({ nodes: elkNodes, zones: elkZones, edges: edgeList, direction: sp.direction, algorithm: sp.algorithm, spacing: sp.spacing, nested }, { maxVariants: 2 })).all.slice(0, 2).map((c) => ({ ...c, name: `${c.name}+${name}` }));
+    const extra = async (name: string, edgeList: typeof elkEdges, nested: boolean, nodeList = elkNodes) =>
+      (await layoutBest({ nodes: nodeList, zones: elkZones, edges: edgeList, direction: sp.direction, algorithm: sp.algorithm, spacing: sp.spacing, nested }, { maxVariants: 2 })).all.slice(0, 2).map((c) => ({ ...c, name: `${c.name}+${name}` }));
+    // Roles: entry points (nothing arriving) in the first layer, data stores and storage (nothing
+    // leaving) in the last, the way architecture diagrams read: users on the left, data on the right.
+    const hasIn = new Set(elkEdges.map((e) => e.to));
+    const hasOut = new Set(elkEdges.map((e) => e.from));
+    const roleNodes = elkNodes.map((n) => {
+      const sn = sp.nodes.find((x) => x.id === n.id);
+      if (!sn) return n;
+      const role = inferRole({ ...sn, icon: sn.icon ? (items[sn.icon]?.name ?? sn.icon) : undefined });
+      const layer = role === "entry" && !hasIn.has(n.id) && hasOut.has(n.id) ? "first" : (role === "data" || role === "storage") && !hasOut.has(n.id) && hasIn.has(n.id) ? "last" : undefined;
+      return layer ? { ...n, layer: layer as "first" | "last" } : n;
+    });
+    const roled = roleNodes.some((n, i) => n !== elkNodes[i]);
     // More layouts for the router to try: without the side arrows, and zone by zone (each zone one
     // block in its parent's flow: shared/layout.ts nested), with and without the side arrows.
     const more = [
       ...(loose.size ? await extra("loose", looseEdges, false) : []),
       ...(!grid && elkZones.length && (sp.algorithm ?? "layered") === "layered" ? await extra("nested", elkEdges, true) : []),
       ...(!grid && elkZones.length && loose.size ? await extra("nested+loose", looseEdges, true) : []),
+      ...(!grid && roled && (sp.algorithm ?? "layered") === "layered" ? await extra("roles", loose.size ? looseEdges : elkEdges, false, roleNodes) : []),
     ];
     let layout = grid ? grid.expand(best.layout) : best.layout;
     const nodeZone = new Map(sp.nodes.map((n) => [n.id, n.zone]));
@@ -687,8 +713,25 @@ export async function buildDiagram(
       routes = new Map(tidyRoutes({ ...qscene, routes: [...routes.values()] }).map((r) => [r.id, r]));
     }
     let quality = measureQuality({ ...qscene, routes: [...routes.values()] });
+    const lookOf = (id: string) => {
+      const e = edgeOf.get(id);
+      const k = e?.kind ? spec.kinds?.[e.kind] : undefined;
+      return `${e?.kind ?? ""}|${e?.weight ?? k?.weight ?? ""}|${e?.style ?? k?.style ?? ""}|${e?.color ?? k?.color ?? ""}`;
+    };
+    // ELK's own routes may win outright: their fan-outs get trunks too (shared/trunks.ts).
+    {
+      const tr = bundleFanouts({ nodes: qscene.nodes, walls: [...titleWalls(qscene.zones).values()], routes: [...routes.values()], look: lookOf });
+      if (tr.trunks) {
+        const qt = measureQuality({ ...qscene, routes: tr.routes });
+        if (qt.score <= quality.score + TRUNK_SLACK) {
+          routes = new Map(tr.routes.map((r) => [r.id, r]));
+          quality = qt;
+        }
+      }
+    }
     let routing = grid ? "elk+mydraw" : "elk";
     let variant = best.variant;
+    let alternatives = 1;
     if (layout.orthogonal && edges.length) {
       // ELK's best few layouts, as placed and with nodes slid level with their neighbours, each
       // routed by mydraw's router: keep whichever measures best. ELK's ranking used its own
@@ -702,12 +745,26 @@ export async function buildDiagram(
             if (s.moved) out.push({ name: `${c.name}+straightened`, layout: s.layout, input: c.input });
             return out;
           });
-      for (const t of tries) {
-        if (performance.now() - started > CANDIDATE_BUDGET_MS && t !== tries[0]) break;
+      const scored: { t: (typeof tries)[number]; score: number; q: QualityReport; routes: ReturnType<typeof routeDiagram>; sc: ReturnType<typeof sceneOf> }[] = [];
+      let bestEff = quality.score;
+      const consider = (t: (typeof tries)[number]) => {
         const sc = sceneOf(t.layout);
-        const ours = routeDiagram({ ...sc, edges: routerEdges });
-        const q = measureQuality({ ...sc, routes: ours });
-        if (q.score < quality.score - 1e-6) {
+        let ours = routeDiagram({ ...sc, edges: routerEdges });
+        let q = measureQuality({ ...sc, routes: ours });
+        // Fan-outs as one trunk splitting (shared/trunks.ts), when that measures no worse.
+        const tr = bundleFanouts({ nodes: sc.nodes, walls: [...titleWalls(sc.zones).values()], routes: ours, look: lookOf });
+        if (tr.trunks) {
+          const qt = measureQuality({ ...sc, routes: tr.routes });
+          if (qt.score <= q.score + TRUNK_SLACK) {
+            ours = tr.routes;
+            q = qt;
+          }
+        }
+        scored.push({ t, score: q.score, q, routes: ours, sc });
+        // Conventional order (entry first, data last) wins a near tie.
+        const eff = q.score - (t.name.includes("+roles") ? ROLE_ORDER_BONUS : 0);
+        if (eff < bestEff - 1e-6) {
+          bestEff = eff;
           routes = new Map(ours.map((r) => [r.id, r]));
           quality = q;
           routing = "mydraw";
@@ -715,9 +772,46 @@ export async function buildDiagram(
           qscene = sc;
           variant = t.name;
         }
+      };
+      for (const t of tries) {
+        if (performance.now() - started > CANDIDATE_BUDGET_MS && t !== tries[0]) break;
+        consider(t);
+      }
+      // The best few with the empty space closed up (shared/compact.ts): zones shrink to what they
+      // hold, columns and rows slide together. Kept only when the router finds it cleaner too.
+      if (!grid) {
+        const gap = sp.spacing ?? 60;
+        for (const { t } of [...scored].sort((a, b) => a.score - b.score).slice(0, COMPACT_CANDIDATES)) {
+          if (performance.now() - started > CANDIDATE_BUDGET_MS) break;
+          consider({ name: `${t.name}+compact`, layout: compactLayout(t.layout, t.input, { gapAlong: Math.round(gap * 1.5), gapAcross: gap }), input: t.input });
+        }
+      }
+      // Other layout (the "Other layout" button, spec.layoutChoice n): the n-th of the distinct
+      // layouts, best first, after the chosen one; wraps around.
+      const sig = (l: LayoutResult) => [...l.nodes].map(([id, b]) => `${id}:${Math.round(b.x / 20)},${Math.round(b.y / 20)}`).sort().join("|");
+      const seen = new Set<string>([sig(layout)]);
+      const others = [...scored].sort((a, b) => a.score - b.score).filter((c) => {
+        const k = sig(c.t.layout);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      alternatives = others.length + 1;
+      const n = (sp.layoutChoice ?? 0) % alternatives;
+      if (n > 0) {
+        const c = others[n - 1];
+        routes = new Map(c.routes.map((r) => [r.id, r]));
+        quality = c.q;
+        layout = c.t.layout;
+        qscene = c.sc;
+        variant = c.t.name;
+        routing = "mydraw";
       }
     }
-    return { spec: sp, layout, routes, quality, variant, routing };
+    const choice = (sp.layoutChoice ?? 0) % alternatives;
+    const { layoutChoice: _c, ...rest } = sp;
+    void _c;
+    return { spec: choice ? { ...rest, layoutChoice: choice } : rest, layout, routes, quality, variant, routing, alternatives };
   };
 
   // The grid as given and with rows and columns swapped: the swap is kept when it is clearly cleaner.
@@ -737,6 +831,19 @@ export async function buildDiagram(
     if (alt.quality.score < chosen.quality.score * GRID_SWAP_GAIN) {
       chosen = alt;
       swappedGrid = true;
+    }
+  }
+  // The other flow direction (left-to-right <-> top-down) for a diagram that measures poorly: kept
+  // only when clearly cleaner, and reported (`directionSwitched`) so the agent knows.
+  let directionSwitched: LayoutDirection | null = null;
+  const dir = spec.direction ?? "right";
+  if (!spec.grid && (spec.algorithm ?? "layered") === "layered" && spec.nodes.length >= DIRECTION_MIN_NODES && (dir === "right" || dir === "down") && needsOtherDirection(chosen.quality.metrics) && !spec.keepDirection && !spec.layoutChoice) {
+    const flipped: LayoutDirection = dir === "right" ? "down" : "right";
+    const alt = await arrange({ ...spec, direction: flipped });
+    candidates.push({ grid: `direction ${flipped}`, score: Math.round(alt.quality.score * 10) / 10, routing: alt.routing });
+    if (alt.quality.score < chosen.quality.score * DIRECTION_GAIN) {
+      chosen = alt;
+      directionSwitched = flipped;
     }
   }
   spec = chosen.spec;
@@ -1162,7 +1269,7 @@ export async function buildDiagram(
       diagram: diagramId,
       ...(pages ? { pages: pages.names } : {}),
       bounds: boundsOf(added),
-      quality: { ...qualitySummary({ quality, variant: chosen.variant }), routing: chosen.routing, ...(candidates.length > 1 ? { candidates } : {}), ...(swappedGrid ? { gridSwapped: true } : {}) },
+      quality: { ...qualitySummary({ quality, variant: chosen.variant }), routing: chosen.routing, ...(candidates.length > 1 ? { candidates } : {}), ...(swappedGrid ? { gridSwapped: true } : {}), ...(directionSwitched ? { directionSwitched } : {}), layouts: chosen.alternatives, layoutChoice: spec.layoutChoice ?? 0 },
       ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
       timings: { icons: Math.round(tIcons - t0), layout: Math.round(tLayout - tIcons), draw: Math.round(performance.now() - tLayout) },
       design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor, familyOf: fontNameById })),
@@ -1452,8 +1559,23 @@ export function buildLegend(
   let y = o.y;
   if (x === undefined || y === undefined) {
     const b = live.length ? boundsOf(live) : { x: 0, y: 0, width: 0, height: 0 };
-    x ??= b.x + b.width - width;
-    y ??= b.y + b.height + 40;
+    // An empty corner inside the diagram when there is one (shared/freeSpot.ts), else under it.
+    const spot =
+      o.x === undefined && o.y === undefined && live.length
+        ? freeSpot({
+            bounds: b,
+            boxes: live.filter((e) => !isLinear(e)).map((e) => ({ x: e.x, y: e.y, width: e.width, height: e.height })),
+            segments: live.filter(isLinear).flatMap((e) => {
+              const pts = ((e as El & { points?: readonly (readonly [number, number])[] }).points ?? []).map(([px, py]) => ({ x: e.x + px, y: e.y + py }));
+              return pts.slice(1).map((q, i) => [pts[i], q] as const);
+            }),
+            width,
+            height,
+            margin: 32,
+          })
+        : null;
+    x ??= spot?.x ?? b.x + b.width - width;
+    y ??= spot?.y ?? b.y + b.height + 40;
   }
   const out: El[] = [];
   out.push(

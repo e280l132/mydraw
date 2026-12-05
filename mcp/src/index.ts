@@ -1017,7 +1017,9 @@ const edge = z.object({
   labelSize: z.number().min(8).max(48).optional().describe("Label font size in px"),
 });
 const layoutOpts = {
-  direction: z.enum(["right", "down", "left", "up"]).optional().describe("Flow direction, default right"),
+  direction: z.enum(["right", "down", "left", "up"]).optional().describe("Flow direction, default right. A diagram that lays out poorly is also tried the other way (right <-> down) and switched when that is clearly cleaner (result quality.directionSwitched); keepDirection: true prevents that"),
+  keepDirection: z.boolean().optional().describe("Never switch the flow direction (see direction)"),
+  layoutChoice: z.number().int().min(0).max(99).optional().describe("0 (default): the best-measuring layout; n: the n-th next distinct candidate layout (result quality.layouts says how many there are; wraps). What the Other layout button sets; kept in the spec for rebuilds"),
   algorithm: z
     .enum(["layered", "tree", "radial", "force", "grid", "circle", "orgchart"])
     .optional()

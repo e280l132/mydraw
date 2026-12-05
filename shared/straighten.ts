@@ -80,6 +80,7 @@ export function straightenLayout(layout: LayoutResult, input: LayoutInput, o: St
     return true;
   };
 
+  const degree = (id: string) => edges.filter((e) => e.from === id || e.to === id).length;
   const moved = new Set<string>();
   for (let sweep = 0; sweep < 4; sweep++) {
     let changed = false;
@@ -89,20 +90,43 @@ export function straightenLayout(layout: LayoutResult, input: LayoutInput, o: St
       const box = nodes.get(id)!;
       const now = cost(id, box);
       if (now === 0) continue;
-      let best = { box, c: now };
+      // Neighbours with no other arrow that sit level with this node ride along (a user in front of
+      // a load balancer): the node can then line up with its fan without leaving them crooked.
+      const riders = edges
+        .filter((e) => e.from === id || e.to === id)
+        .map((e) => (e.from === id ? e.to : e.from))
+        .filter((r) => !o.fixed?.has(r) && degree(r) === 1 && Math.abs(across(nodes.get(r)!) - across(box)) < ALIGNED);
+      const groupCost = () => cost(id, nodes.get(id)!) + riders.reduce((a, r) => a + cost(r, nodes.get(r)!), 0);
+      const shiftBox = (b: Box, d: number) => (horizontal ? { ...b, y: b.y + d } : { ...b, x: b.x + d });
+      let best = { shift: 0, c: now + riders.reduce((a, r) => a + cost(r, nodes.get(r)!), 0) };
       for (const e of edges) {
         if (e.from !== id && e.to !== id) continue;
         const other = nodes.get(e.from === id ? e.to : e.from)!;
         const shift = across(other) - across(box);
         if (Math.abs(shift) < ALIGNED) continue;
-        const cand = horizontal ? { ...box, y: box.y + shift } : { ...box, x: box.x + shift };
-        if (!fits(id, cand)) continue;
-        const c = cost(id, cand);
-        if (c < best.c - 1e-6) best = { box: cand, c };
+        for (const group of riders.length ? [[], riders] : [[]]) {
+          if (group.includes(e.from === id ? e.to : e.from)) continue;
+          const saved = group.map((r) => [r, nodes.get(r)!] as const);
+          for (const [r, b] of saved) nodes.set(r, shiftBox(b, shift));
+          const cand = shiftBox(box, shift);
+          const ok = fits(id, cand) && saved.every(([r]) => fits(r, nodes.get(r)!));
+          let c = Infinity;
+          if (ok) {
+            nodes.set(id, cand);
+            c = groupCost();
+            nodes.set(id, box);
+          }
+          for (const [r, b] of saved) nodes.set(r, b);
+          if (c < best.c - 1e-6) best = { shift, c, group } as typeof best & { group: string[] };
+        }
       }
-      if (best.box !== box) {
-        nodes.set(id, best.box);
+      if (best.shift) {
+        nodes.set(id, shiftBox(box, best.shift));
         moved.add(id);
+        for (const r of (best as { group?: string[] }).group ?? []) {
+          nodes.set(r, shiftBox(nodes.get(r)!, best.shift));
+          moved.add(r);
+        }
         changed = true;
       }
     }

@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "smoke": "npm run build && node scripts/smoke.mjs",
+    "eval:diagrams": "node scripts/diagram-eval.mjs",
     "build:mcp": "node scripts/build-mcp.mjs",
     "link-cli": "npm link",
     "package": "npm run build && electron-builder --mac --arm64 --publish never",
