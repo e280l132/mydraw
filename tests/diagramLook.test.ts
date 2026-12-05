@@ -72,3 +72,33 @@ describe("arrow kinds and semantics", () => {
     expect(edgeLook({ width: 5 }, look, kinds, "#1e1e1e").width).toBe(5);
   });
 });
+
+describe("polished showcase defaults", () => {
+  const p = LOOKS.polished;
+  it("cards icons, rules the title, fades zones and adds a legend", () => {
+    expect(p.iconCards && p.titleRule && p.zoneGradient && p.primaryGradient && p.autoLegend).toBe(true);
+    expect(LOOKS.professional.iconCards || LOOKS.sketch.iconCards).toBe(false);
+  });
+  it("gives arrows three clearly different weights", () => {
+    expect(p.edgeWidth.primary).toBeGreaterThanOrEqual(p.edgeWidth.normal * 1.5);
+    expect(p.edgeWidth.secondary).toBeLessThan(p.edgeWidth.normal);
+  });
+  it("dashes secondary arrows unless the edge or kind names a style", () => {
+    const kinds = kindStyles([]);
+    expect(edgeLook({ weight: "secondary" }, p, kinds, "#000000").style).toBe("dashed");
+    expect(edgeLook({ weight: "secondary", style: "solid" }, p, kinds, "#000000").style).toBe("solid");
+    expect(edgeLook({ weight: "secondary" }, LOOKS.professional, kinds, "#000000").style).toBe("solid");
+  });
+});
+
+describe("typography", () => {
+  it("overrides fonts per role and scales sizes", async () => {
+    const { withTypography } = await import("../shared/diagramLook");
+    const t = withTypography(LOOKS.polished, { title: "Merriweather Bold", body: "Lato", scale: 1.2 });
+    expect(t.title.font).toBe("Merriweather Bold");
+    expect(t.nodeLabel.font).toBe("Lato");
+    expect(t.caption.font).toBe("Lato");
+    expect(t.zoneTitle.font).toBe(LOOKS.polished.zoneTitle.font);
+    expect(t.title.size).toBe(Math.round(LOOKS.polished.title.size * 1.2));
+  });
+});

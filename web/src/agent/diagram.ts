@@ -2,6 +2,7 @@
 // mermaid_to_scene, apply_template), legends and auto layout of existing elements. Like sceneOps,
 // nothing here calls updateScene: callers commit the returned elements as one undo step.
 import { resolveShadowInput, withShadow } from "../../../shared/shadow";
+import { inferEdgeWeights } from "../../../shared/edgeInference";
 import { inferRole, isNodeRole, ROLE_STYLES, type RoleStyle } from "../../../shared/nodeRoles";
 import { DASH_KEY, dashPatch, isDashId, type StrokeStyleName } from "../../../shared/dash";
 import { canGradient, gradientPatch } from "../../../shared/gradient";
@@ -12,7 +13,7 @@ import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalid
 import { END_LABEL_KEY, endLabelRef } from "../../../shared/endLabels";
 import type { ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFileData, BinaryFiles, DataURL } from "@excalidraw/excalidraw/types";
-import { zoneColors, zoneDepths, type DiagramEdge, type DiagramNode, type DiagramSpec } from "../../../shared/diagram";
+import { tint, zoneColors, zoneDepths, type DiagramEdge, type DiagramNode, type DiagramSpec } from "../../../shared/diagram";
 import type { Box, Point } from "../../../shared/geometry";
 import { translateLayout, type LayoutAlgorithm, type LayoutDirection, type LayoutInput, type LayoutResult } from "../../../shared/layout";
 import { cellKey, gridZoneIds, layoutGrid, routeEdges } from "../../../shared/gridLayout";
@@ -35,7 +36,8 @@ import type { IconSketch } from "../../../shared/iconSketch";
 import { TRUE_COLOR_SVG_MIME, trueColorFile } from "../library/trueColor";
 import { svgToDataURL } from "../../../shared/recolor";
 import { CAPTION_SHAPES, CAPTION_SHAPE_SIZE, isSvgShape, SHAPE_PADDING, shapeSvg, type ShapeSvgOptions, type SvgShape } from "../../../shared/shapeSvgs";
-import { edgeLook, kindStyles, lookOf, type TextStyle } from "../../../shared/diagramLook";
+import { edgeLook, kindStyles, lookOf, withTypography, type TextStyle } from "../../../shared/diagramLook";
+import { withOutline } from "../../../shared/textOutline";
 import { fontIdByName } from "../fontRegistry";
 import {
   applyUpdates,
@@ -78,6 +80,7 @@ const ZONE_TITLE_X = 14;
 const ZONE_TITLE_Y = 10;
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const HEX6 = /^#[0-9a-f]{6}$/i;
 
 // ---------- icon nodes ----------
 
@@ -128,10 +131,29 @@ export interface IconNodeOptions {
   labelInside?: boolean;
   /** Opacity of icon and caption (muted nodes). */
   opacity?: number;
+  /** Draw the node as a rounded card (role tint fill, deeper border) holding icon and caption. */
+  card?: IconCard | null;
 }
 
-/** Size of an icon node for an image size and caption (without building it). */
-export function iconNodeSize(iw: number, ih: number, caption: { width: number; height: number } | null): { width: number; height: number } {
+/** The card an icon node sits on (polished look). */
+export interface IconCard {
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  strokeStyle?: "solid" | "dashed" | "dotted";
+}
+
+/** Padding inside an icon card: around the icon, and under the caption (Excalidraw keeps a bottom-aligned label 5 px above the edge; its line height adds the rest). */
+const CARD_PAD = { x: 14, top: 14, gap: 8, bottom: 6 };
+
+/** Size of an icon node for an image size and caption (without building it); `card` adds the card's padding. */
+export function iconNodeSize(iw: number, ih: number, caption: { width: number; height: number } | null, card = false): { width: number; height: number } {
+  if (card) {
+    return {
+      width: Math.max(iw + CARD_PAD.x * 2, caption ? caption.width + CARD_PAD.x * 2 : 0, 96),
+      height: CARD_PAD.top + ih + (caption ? CARD_PAD.gap + caption.height + CARD_PAD.bottom : CARD_PAD.top),
+    };
+  }
   return {
     width: Math.max(iw + 8, caption ? caption.width + 14 : 0),
     height: 4 + ih + (caption ? 6 + caption.height + 5 : 4),
@@ -145,7 +167,8 @@ export function iconNodeSize(iw: number, ih: number, caption: { width: number; h
 export function makeIconNode(o: IconNodeOptions): El[] {
   const fontSize = o.fontSize ?? CAPTION_FONT_SIZE;
   const cap = o.caption ? measureText(o.caption, fontSize, o.fontFamily) : null;
-  const natural = o.labelInside ? { width: o.image.width, height: o.image.height } : iconNodeSize(o.image.width, o.image.height, cap);
+  const card = o.labelInside ? null : (o.card ?? null);
+  const natural = o.labelInside ? { width: o.image.width, height: o.image.height } : iconNodeSize(o.image.width, o.image.height, cap, !!card);
   const width = Math.max(natural.width, o.width ?? 0);
   const height = natural.height;
   const id = o.id ?? randomId();
@@ -158,12 +181,13 @@ export function makeIconNode(o: IconNodeOptions): El[] {
         y: o.y,
         width,
         height,
-        strokeColor: "transparent",
-        backgroundColor: o.mask ?? "transparent",
+        strokeColor: card ? card.stroke : "transparent",
+        backgroundColor: card ? card.fill : (o.mask ?? "transparent"),
         fillStyle: "solid",
-        strokeWidth: 1,
+        strokeWidth: card ? card.strokeWidth : 1,
+        strokeStyle: card?.strokeStyle ?? "solid",
         roughness: 0,
-        roundness: null,
+        roundness: card ? { type: 3 } : null,
         ...(o.caption
           ? {
               label: {
@@ -184,12 +208,12 @@ export function makeIconNode(o: IconNodeOptions): El[] {
   const container = {
     ...made[0],
     groupIds: [g],
-    customData: { ...(o.customData ?? {}), mydrawNode: "icon", ...(o.stencil ? { mydrawStencil: o.stencil } : {}) },
+    customData: { ...(o.customData ?? {}), mydrawNode: "icon", ...(o.stencil ? { mydrawStencil: o.stencil } : {}), ...(card ? { mydrawCard: true } : {}) },
   } as El;
   const image = {
     ...o.image,
     x: o.x + (container.width - o.image.width) / 2,
-    y: o.labelInside ? o.y : o.y + 4,
+    y: o.labelInside ? o.y : o.y + (card ? CARD_PAD.top : 4),
     groupIds: [g],
     frameId: null,
     ...(o.opacity !== undefined ? { opacity: o.opacity } : {}),
@@ -380,7 +404,7 @@ export async function buildDiagram(
 ): Promise<DiagramBuild> {
   // The look (polished by default, professional or sketch) sets fonts, sizes, strokes, roughness
   // and, when polished, colours by node role and soft shadows.
-  const look = lookOf(spec.look);
+  const look = withTypography(lookOf(spec.look), spec.typography);
   /** Icons and drawn shapes: the node's iconStyle, else hand-drawn when the look is rough (sketch). */
   const sketchOf = (n: DiagramNode): IconSketch | null => (n.iconStyle !== undefined ? n.iconStyle : look.roughness > 0 ? { ...DEFAULT_ICON_SKETCH } : null);
   const fontFor = (t: TextStyle): number => fontIdByName(t.font) ?? fontIdByName(t.fallback) ?? (st.currentItemFontFamily as number);
@@ -398,6 +422,10 @@ export async function buildDiagram(
   const ink = st.currentItemStrokeColor;
   const roughness = look.roughness;
   const warnings: string[] = [];
+  for (const [role, name] of Object.entries(spec.typography ?? {})) {
+    if (role !== "scale" && typeof name === "string" && fontIdByName(name) === undefined) warnings.push(`typography.${role}: no font "${name}" (list_fonts); used the look's fallback`);
+  }
+  for (const n of spec.nodes) if (n.fontFamily && fontIdByName(n.fontFamily) === undefined) warnings.push(`node ${n.id}: no font "${n.fontFamily}" (list_fonts)`);
   const taken = new Set(scene.map((e) => e.id));
   // Edge ids numbered automatically (e1, e2, ...) by normalizeSpec must not collide with an earlier
   // diagram in this drawing; ids the caller chose still do.
@@ -419,8 +447,10 @@ export async function buildDiagram(
   if (clash.length) throw new Error(`ids already used in this drawing: ${clash.join(", ")} (pick other ids)`);
 
   // Text styles of a node: emphasis makes the label bold; muted nodes are grey.
-  const labelText = (n: DiagramNode) => (n.emphasis === "primary" ? { f: fonts.nodeBold, size: look.nodeLabelBold.size } : { f: fonts.node, size: look.nodeLabel.size });
-  const captionText = (n: DiagramNode) => (n.emphasis === "primary" ? { f: fonts.nodeBold, size: look.caption.size + 1 } : { f: fonts.caption, size: look.caption.size });
+  // A node's own fontFamily / fontSize win.
+  const own = (n: DiagramNode, t: { f: number; size: number }) => ({ f: (n.fontFamily && fontIdByName(n.fontFamily)) || t.f, size: n.fontSize ?? t.size });
+  const labelText = (n: DiagramNode) => own(n, n.emphasis === "primary" ? { f: fonts.nodeBold, size: look.nodeLabelBold.size } : { f: fonts.node, size: look.nodeLabel.size });
+  const captionText = (n: DiagramNode) => own(n, n.emphasis === "primary" ? { f: fonts.nodeBold, size: look.caption.size + 1 } : { f: fonts.caption, size: look.caption.size });
   /** Polished look: the node's role colours (fill tint + deeper stroke), unless the node names its own. */
   const roleOf = (n: DiagramNode): RoleStyle | null => (look.roleColors ? ROLE_STYLES[inferRole({ ...n, icon: n.icon ? (items[n.icon]?.name ?? n.icon) : undefined })] : null);
   /** Icon nodes keep their own colours: the role colours only shapes. */
@@ -428,8 +458,21 @@ export async function buildDiagram(
   const strokeOf = (n: DiagramNode) => (n.emphasis === "muted" ? look.muted : (n.color ?? (isIconPlan(n) ? undefined : roleOf(n)?.stroke) ?? ink));
   const fillOf = (n: DiagramNode) => n.fill ?? roleOf(n)?.fill ?? "#ffffff";
   const defaultShadow = (n: DiagramNode) => resolveShadowInput(n.emphasis === "primary" ? look.primaryShadow : n.emphasis === "muted" ? null : look.nodeShadow) ?? null;
-  const opacityOf = (n: DiagramNode) => (n.emphasis === "muted" ? look.faded : undefined);
+  const opacityOf = (n: DiagramNode) => n.opacity ?? (n.emphasis === "muted" ? look.faded : undefined);
+  const strokeWidthOf = (n: DiagramNode) => n.strokeWidth ?? look.nodeStroke[n.emphasis ?? "normal"];
   const subtitleSize = (n: DiagramNode) => (n.subtitle ? measureText(n.subtitle, look.nodeSubtitle.size, fonts.nodeSub) : null);
+  /** Polished look: icon nodes sit on a rounded card in their role's colours (a pale fill, a mid-tone border). */
+  const cardOf = (n: DiagramNode): IconCard | null => {
+    if (!look.iconCards) return null;
+    const role = roleOf(n);
+    if (n.emphasis === "muted") return { fill: "#f8f9fa", stroke: resolveColor("gray-300") ?? look.muted, strokeWidth: look.nodeStroke.muted };
+    return {
+      fill: n.fill ?? role?.fill ?? "#ffffff",
+      stroke: n.color ?? (role ? (resolveColor(`${role.hue}-300`) ?? role.stroke) : ink),
+      strokeWidth: n.strokeWidth ?? (n.emphasis === "primary" ? look.nodeStroke.primary : 1.5),
+      ...(n.strokeStyle === "dashed" || n.strokeStyle === "dotted" ? { strokeStyle: n.strokeStyle } : role?.strokeStyle ? { strokeStyle: role.strokeStyle } : {}),
+    };
+  };
 
   // Measure nodes; load icons; plan drawn shapes.
   const plans = new Map<string, NodePlan>();
@@ -443,7 +486,7 @@ export async function buildDiagram(
         const c = captionText(n);
         const icon = await loadIconImage(item, { size: spec.iconSize ?? DEFAULT_ICON_SIZE, color: n.iconColor, fontFamily: c.f, strokeColor: ink, sketch: sketchOf(n) });
         const cap = label ? measureText(label, c.size, c.f) : null;
-        const size = iconNodeSize(icon.image.width, icon.image.height, cap);
+        const size = iconNodeSize(icon.image.width, icon.image.height, cap, !!cardOf(n));
         // A subtitle goes under the caption, inside the node's layout box.
         plans.set(n.id, { node: n, width: Math.max(size.width, sub ? sub.width + 8 : 0), height: size.height + (sub ? sub.height + 4 : 0), icon: { ...icon, item }, sub });
         continue;
@@ -504,11 +547,28 @@ export async function buildDiagram(
     }
   }
 
-  const edges = (spec.edges ?? []).filter((e) => {
+  let edges = (spec.edges ?? []).filter((e) => {
     if (e.from !== e.to) return true;
     warnings.push(`edge ${e.id} from "${e.from}" to itself was skipped`);
     return false;
   });
+  // No weights anywhere: the main path (entry -> data) becomes primary, monitoring arrows secondary.
+  const emphasis = { primary: [] as string[], secondary: [] as string[] };
+  if (spec.autoEmphasis !== false) {
+    const nodeById = new Map(spec.nodes.map((n) => [n.id, n]));
+    const weights = inferEdgeWeights(
+      edges,
+      (id) => {
+        const n = nodeById.get(id);
+        return n ? inferRole({ ...n, icon: n.icon ? (items[n.icon]?.name ?? n.icon) : undefined }) : null;
+      },
+      spec.kinds,
+    );
+    if (weights.size) {
+      edges = edges.map((e) => (e.id && weights.has(e.id) ? { ...e, weight: weights.get(e.id) } : e));
+      for (const [id, w] of weights) if (w === "primary" || w === "secondary") emphasis[w].push(id);
+    }
+  }
   const zoneSizes = new Map((spec.zones ?? []).map((z) => [z.id, zoneTitleSize(z.label, fonts.zone, look.zoneTitle.size)]));
 
   // A grid (tiers x availability zones) is laid out on its own and enters ELK as one fixed node;
@@ -550,20 +610,44 @@ export async function buildDiagram(
   const added: El[] = [];
   const files: BinaryFileData[] = [];
   let titleId: string | null = null;
+  // Title block: title, subtitle and (polished) a hairline across the diagram under them.
+  const titleColor = spec.titleColor ?? ((look.titleColor && resolveColor(look.titleColor)) || ink);
+  const rule = (spec.titleRule ?? look.titleRule) && !!(spec.title || spec.subtitle);
+  let blockWidth = layout.bounds.width;
   if (spec.title) {
     const [t] = convertToExcalidrawElements([
-      { type: "text", x: origin.x, y: origin.y, text: spec.title, fontSize: look.title.size, fontFamily: fonts.title as never, strokeColor: ink },
+      { type: "text", x: origin.x, y: origin.y, text: spec.title, fontSize: look.title.size, fontFamily: fonts.title as never, strokeColor: titleColor },
     ]);
     added.push(t);
     titleId = t.id;
-    origin = { x: origin.x, y: origin.y + t.height + (spec.subtitle ? 6 : 24) };
+    blockWidth = Math.max(blockWidth, t.width);
+    origin = { x: origin.x, y: origin.y + t.height + (spec.subtitle ? 6 : rule ? 14 : 24) };
   }
   if (spec.subtitle) {
     const [t] = convertToExcalidrawElements([
       { type: "text", x: origin.x, y: origin.y, text: spec.subtitle, fontSize: look.diagramSubtitle.size, fontFamily: fonts.subtitle as never, strokeColor: look.muted },
     ]);
     added.push(t);
-    origin = { x: origin.x, y: origin.y + t.height + 24 };
+    blockWidth = Math.max(blockWidth, t.width);
+    origin = { x: origin.x, y: origin.y + t.height + (rule ? 14 : 24) };
+  }
+  if (rule) {
+    const [line] = convertToExcalidrawElements([
+      {
+        type: "line",
+        x: origin.x,
+        y: origin.y,
+        points: [
+          [0, 0],
+          [blockWidth, 0],
+        ],
+        strokeColor: resolveColor("slate-200") ?? "#dee2e6",
+        strokeWidth: 1.5,
+        roughness,
+      } as never,
+    ]);
+    added.push({ ...line, customData: { mydrawTitleRule: true } } as El);
+    origin = { x: origin.x, y: origin.y + 28 };
   }
   layout = translateLayout(layout, origin);
   // The tidied routes (arrows moved apart, labels on free stretches) move with the layout.
@@ -638,6 +722,14 @@ export async function buildDiagram(
           }
         : {}),
     });
+    // Polished: the zone's tint fades to a paler one at the bottom (a zone of no colour stays flat).
+    // The zone's own gradient, shadow and fill pattern win.
+    if (z.gradient) els[0] = { ...els[0], ...gradientPatch(els[0].customData as Loose | undefined, z.gradient) } as El;
+    else if (z.gradient === undefined && !z.fillStyle && look.zoneGradient && !laneIndex.has(z.id) && HEX6.test(c.fill) && c.fill.toLowerCase() !== "#ffffff") {
+      els[0] = { ...els[0], ...gradientPatch(els[0].customData as Loose | undefined, { kind: "linear", from: c.fill, to: tint(c.fill, 0.65), angle: 90 }) } as El;
+    }
+    if (z.fillStyle) els[0] = { ...els[0], fillStyle: z.fillStyle as never } as El;
+    if (z.shadow) els[0] = { ...els[0], customData: withShadow(els[0].customData as Loose | undefined, z.shadow) } as El;
     added.push(...els);
     byId.set(z.id, els[0]);
   }
@@ -670,7 +762,7 @@ export async function buildDiagram(
         files.push(...plan.icon.files);
       } else {
         const size = CAPTION_SHAPE_SIZE[plan.shape!.kind as "actor" | "server"];
-        const drawn = await sketchedShape(await shapeImage(plan.shape!.kind, { ...size, stroke, fill: fillOf(n), strokeWidth: look.nodeStroke[n.emphasis ?? "normal"] }), sketchOf(n));
+        const drawn = await sketchedShape(await shapeImage(plan.shape!.kind, { ...size, stroke, fill: fillOf(n), strokeWidth: strokeWidthOf(n) }), sketchOf(n));
         image = drawn.image;
         files.push(drawn.file);
         data.mydrawShape = plan.shape!.kind;
@@ -688,7 +780,7 @@ export async function buildDiagram(
         width: box.width,
         customData: data,
         opacity: opacityOf(n),
-        ...(plan.icon ? { stencil: { id: plan.icon.item.id, name: plan.icon.item.name } } : {}),
+        ...(plan.icon ? { stencil: { id: plan.icon.item.id, name: plan.icon.item.name }, card: cardOf(n) } : {}),
       });
       if (n.link) els[0] = { ...els[0], link: n.link } as El;
       if (n.subtitle) els.push(subtitleEl(n, box.x + els[0].width / 2, box.y + els[0].height + 2, els[0].groupIds));
@@ -697,7 +789,7 @@ export async function buildDiagram(
     } else if (plan.shape) {
       // A drawn shape with its label inside (database, cloud, queue, ...).
       data.mydrawShape = plan.shape.kind;
-      const drawn = await sketchedShape(await shapeImage(plan.shape.kind, { width: box.width, height: box.height, stroke, fill: fillOf(n), strokeWidth: look.nodeStroke[n.emphasis ?? "normal"] }), sketchOf(n));
+      const drawn = await sketchedShape(await shapeImage(plan.shape.kind, { width: box.width, height: box.height, stroke, fill: fillOf(n), strokeWidth: strokeWidthOf(n) }), sketchOf(n));
       files.push(drawn.file);
       const t = labelText(n);
       const els = makeIconNode({
@@ -736,7 +828,7 @@ export async function buildDiagram(
             strokeColor: stroke,
             backgroundColor: fillOf(n),
             fillStyle: "solid",
-            strokeWidth: look.nodeStroke[n.emphasis ?? "normal"],
+            strokeWidth: strokeWidthOf(n),
             roughness,
             roundness: shape === "ellipse" ? null : { type: 3 },
             link: n.link ?? null,
@@ -762,18 +854,38 @@ export async function buildDiagram(
 
   // Fill pattern, gradient and border style of plain shape nodes (icon and drawn-shape nodes are images).
   // (External systems in the polished look get a dashed border unless the node says otherwise.)
+  /** Polished: a primary shape node fades from its role tint to the next shade down; the node's own fill or gradient wins. */
+  const gradientOfNode = (n: DiagramNode) => {
+    if (n.gradient !== undefined) return n.gradient;
+    const role = roleOf(n);
+    if (!look.primaryGradient || n.emphasis !== "primary" || n.fill || n.fillStyle || !role) return undefined;
+    const to = resolveColor(`${role.hue}-100`);
+    return to && HEX6.test(role.fill) && HEX6.test(to) ? { kind: "linear" as const, from: role.fill, to, angle: 90 } : undefined;
+  };
   for (const n of spec.nodes) {
     const strokeStyle = n.strokeStyle ?? (n.color === undefined ? roleOf(n)?.strokeStyle : undefined);
-    if (n.gradient === undefined && n.fillStyle === undefined && n.fillPattern === undefined && strokeStyle === undefined) continue;
+    const gradient = gradientOfNode(n);
+    if (gradient === undefined && n.fillStyle === undefined && n.fillPattern === undefined && strokeStyle === undefined) continue;
     const i = nodeEls.findIndex((e) => e.id === n.id);
     if (i < 0 || nodeEls[i].customData?.mydrawNode) continue;
     let el = nodeEls[i] as El & Loose;
     if (n.fillStyle) el = { ...el, fillStyle: n.fillStyle as never };
     if (strokeStyle) el = { ...el, ...dashPatch(el.customData as Loose | undefined, isDashId(strokeStyle) ? strokeStyle : null, isDashId(strokeStyle) ? "dashed" : (strokeStyle as "solid" | "dashed" | "dotted")) };
-    if (n.gradient !== undefined && canGradient(el.type)) el = { ...el, ...gradientPatch(el.customData as Loose | undefined, n.gradient) };
+    if (gradient !== undefined && canGradient(el.type)) el = { ...el, ...gradientPatch(el.customData as Loose | undefined, gradient) };
     if (n.fillPattern && takesPattern(el.type)) el = { ...el, customData: withPattern(el.customData as Loose | undefined, { ...patternOf(el as never), ...n.fillPattern }) };
     nodeEls[i] = el as El;
     byId.set(n.id, nodeEls[i]);
+  }
+
+  // Text outlines (halo) on a node's label.
+  for (const n of spec.nodes) {
+    if (!n.textOutline) continue;
+    const container = byId.get(n.id);
+    if (!container) continue;
+    for (let i = 0; i < nodeEls.length; i++) {
+      const el = nodeEls[i] as El & { containerId?: string | null };
+      if (el.type === "text" && el.containerId === container.id) nodeEls[i] = { ...el, customData: withOutline(el.customData as Loose | undefined, n.textOutline) } as El;
+    }
   }
 
   // Shadows: a node's own, else the diagram's, else the look's (polished: soft, lifted for primary
@@ -784,7 +896,8 @@ export async function buildDiagram(
     const container = byId.get(n.id);
     if (!container) continue;
     const g = container.groupIds[0];
-    const i = container.customData?.mydrawNode === "icon" && g ? nodeEls.findIndex((e) => e.type === "image" && e.groupIds[0] === g) : nodeEls.findIndex((e) => e.id === container.id);
+    const onImage = container.customData?.mydrawNode === "icon" && !container.customData?.mydrawCard;
+    const i = onImage && g ? nodeEls.findIndex((e) => e.type === "image" && e.groupIds[0] === g) : nodeEls.findIndex((e) => e.id === container.id);
     if (i < 0) continue;
     nodeEls[i] = { ...nodeEls[i], customData: withShadow(nodeEls[i].customData as Loose | undefined, sh) } as El;
     if (nodeEls[i].id === container.id) byId.set(n.id, nodeEls[i]);
@@ -810,8 +923,9 @@ export async function buildDiagram(
       roughness,
       startArrowhead: L.startArrowhead,
       endArrowhead: L.endArrowhead,
-      ...(e.label ? { label: { text: e.label, fontSize: look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: L.color } } : {}),
+      ...(e.label ? { label: { text: e.label, fontSize: e.labelSize ?? look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: L.color } } : {}),
     };
+    if (e.shadow) sk.customData = withShadow(sk.customData as Loose | undefined, e.shadow);
     // Line jump at crossings: the edge's own, else the diagram's (item 26).
     const jump = e.jump !== undefined ? e.jump : spec.jump;
     // An edge's own null = never jump (also with line jumps at every crossing on).
@@ -858,7 +972,13 @@ export async function buildDiagram(
   }
 
   let legend: El[] = [];
-  if (spec.legend) {
+  // Polished: a legend by default once there are two or more roles or arrow kinds to explain
+  // (`legend: false` turns it off).
+  const autoLegend =
+    spec.legend === undefined &&
+    look.autoLegend &&
+    (new Set(spec.nodes.filter((n) => n.emphasis !== "muted").map((n) => roleOf(n)?.title)).size >= 2 || new Set(edges.map((e) => e.kind).filter(Boolean)).size >= 2);
+  if (spec.legend || autoLegend) {
     try {
       legend = buildLegend(added, {
         title: typeof spec.legend === "string" ? spec.legend : "Legend",
@@ -867,10 +987,12 @@ export async function buildDiagram(
         ink,
         icons: spec.legendIcons,
       });
+      const sh = resolveShadowInput(look.legendShadow);
+      if (sh && legend[0]) legend[0] = { ...legend[0], customData: withShadow(legend[0].customData as Loose | undefined, sh) } as El;
       added.push(...legend);
     } catch (e) {
-      // An empty legend must not throw away the whole diagram.
-      warnings.push(`no legend drawn: ${e instanceof Error ? e.message : String(e)}`);
+      // An empty legend must not throw away the whole diagram (and an automatic one just isn't drawn).
+      if (!autoLegend) warnings.push(`no legend drawn: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -918,6 +1040,7 @@ export async function buildDiagram(
       ...(pages ? { pages: pages.names } : {}),
       bounds: boundsOf(added),
       quality: qualitySummary(best),
+      ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
       warnings: warnings.length ? warnings : undefined,
     },
   };
@@ -1150,7 +1273,7 @@ export function buildLegend(
   for (const el of live) {
     const role = el.customData?.mydrawRole;
     // Icons keep their own colours, so a role swatch would match nothing on them.
-    const plainIcon = el.customData?.mydrawNode === "icon" && !el.customData?.mydrawShape;
+    const plainIcon = el.customData?.mydrawNode === "icon" && !el.customData?.mydrawShape && !el.customData?.mydrawCard;
     if (isNodeRole(role) && !plainIcon && !el.customData?.mydrawKind && (el.type === "rectangle" || el.type === "ellipse" || el.type === "diamond") && !isZone(el) && !roles.has(role)) roles.set(role, el);
   }
   if (roles.size >= 2) {

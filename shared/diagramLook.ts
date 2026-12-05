@@ -70,6 +70,22 @@ export interface DiagramLook {
   /** Shadow preset for every node (null = none) and for primary nodes, unless the spec or node sets one. */
   nodeShadow: string | null;
   primaryShadow: string | null;
+  /** Icon nodes sit on a rounded card in their role colours (polished), else bare icon + caption. */
+  iconCards: boolean;
+  /** Title block: "rule" = a hairline under title and subtitle across the diagram; "none". */
+  titleRule: boolean;
+  /** Title colour, a palette name or hex (null = the drawing's ink). */
+  titleColor: string | null;
+  /** Zones fade from their fill at the top to a paler tint at the bottom. */
+  zoneGradient: boolean;
+  /** Primary shape nodes get a soft gradient in their role hue. */
+  primaryGradient: boolean;
+  /** Dash of secondary arrows when neither edge nor kind names one. */
+  secondaryStyle: LineStyle;
+  /** Legend added automatically when there are two or more roles or arrow kinds (spec `legend: false` turns it off). */
+  autoLegend: boolean;
+  /** Legend card shadow preset (null = none). */
+  legendShadow: string | null;
 }
 
 const PRO = (font: string, size: number): TextStyle => ({ font, fallback: "Nunito", size });
@@ -95,6 +111,14 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     roleColors: false,
     nodeShadow: null,
     primaryShadow: null,
+    iconCards: false,
+    titleRule: false,
+    titleColor: null,
+    zoneGradient: false,
+    primaryGradient: false,
+    secondaryStyle: "solid",
+    autoLegend: false,
+    legendShadow: null,
   },
   sketch: {
     name: "sketch",
@@ -115,13 +139,21 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     roleColors: false,
     nodeShadow: null,
     primaryShadow: null,
+    iconCards: false,
+    titleRule: false,
+    titleColor: null,
+    zoneGradient: false,
+    primaryGradient: false,
+    secondaryStyle: "solid",
+    autoLegend: false,
+    legendShadow: null,
   },
   polished: {
     name: "polished",
     roughness: 0,
-    title: { font: "Montserrat Bold", fallback: "Lilita One", size: 30 },
-    diagramSubtitle: PRO("Inter", 16),
-    zoneTitle: PRO("Inter SemiBold", 15),
+    title: { font: "Montserrat Bold", fallback: "Lilita One", size: 34 },
+    diagramSubtitle: PRO("Inter", 17),
+    zoneTitle: PRO("Inter Bold", 15),
     nodeLabel: PRO("Inter SemiBold", 15),
     nodeLabelBold: PRO("Inter Bold", 16),
     caption: PRO("Inter", 13),
@@ -134,13 +166,51 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     muted: "#868e96",
     roleColors: true,
     nodeShadow: "soft",
-    primaryShadow: "lifted",
+    primaryShadow: "elevated",
+    iconCards: true,
+    titleRule: true,
+    titleColor: "slate-900",
+    zoneGradient: true,
+    primaryGradient: true,
+    secondaryStyle: "dashed",
+    autoLegend: true,
+    legendShadow: "soft",
   },
 };
 
 /** "sketch" and "professional" by name; anything else (or nothing) is the default, "polished". */
 export function lookOf(name?: string | null): DiagramLook {
   return name === "sketch" ? LOOKS.sketch : name === "professional" ? LOOKS.professional : LOOKS.polished;
+}
+
+// ---------- typography ----------
+
+/** Text roles a spec's `typography` can set a font for. */
+export const TYPE_ROLES = ["title", "subtitle", "heading", "body", "caption", "mono", "edge"] as const;
+export type TypeRole = (typeof TYPE_ROLES)[number];
+
+/** A spec's own fonts per text role (mydraw font names, see list_fonts) and a size scale. */
+export interface Typography extends Partial<Record<TypeRole, string>> {
+  /** Multiplies every text size of the look (0.75-1.5). */
+  scale?: number;
+}
+
+/** The look with the spec's fonts and size scale; a role without a font keeps the look's. */
+export function withTypography(look: DiagramLook, t: Typography | undefined): DiagramLook {
+  if (!t) return look;
+  const k = t.scale && Number.isFinite(t.scale) ? Math.min(1.5, Math.max(0.75, t.scale)) : 1;
+  const set = (s: TextStyle, font: string | undefined): TextStyle => ({ ...s, ...(font ? { font } : {}), size: Math.round(s.size * k) });
+  return {
+    ...look,
+    title: set(look.title, t.title),
+    diagramSubtitle: set(look.diagramSubtitle, t.subtitle),
+    zoneTitle: set(look.zoneTitle, t.heading),
+    nodeLabel: set(look.nodeLabel, t.body),
+    nodeLabelBold: set(look.nodeLabelBold, t.body),
+    caption: set(look.caption, t.caption ?? t.body),
+    nodeSubtitle: set(look.nodeSubtitle, t.mono),
+    edgeLabel: set(look.edgeLabel, t.edge ?? t.caption ?? t.body),
+  };
 }
 
 /** Every font name (and fallback) the looks use, so they can be loaded before text is measured. */
@@ -227,7 +297,7 @@ export function edgeLook(e: EdgeLookInput, look: DiagramLook, kinds: ReadonlyMap
   const start = startPick === undefined ? null : startPick;
   return {
     color: e.color ?? k.color ?? ink,
-    style: e.style ?? k.style ?? "solid",
+    style: e.style ?? k.style ?? (weight === "secondary" ? look.secondaryStyle : "solid"),
     width: e.width ?? look.edgeWidth[weight],
     opacity: weight === "secondary" ? look.faded : 100,
     startArrowhead: start,

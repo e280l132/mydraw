@@ -13,7 +13,7 @@ import path from "node:path";
 import { docFiles } from "../../shared/docExport";
 import { AGENT_EXPORT_FORMATS, exportFormatForPath, isPagedFormat, type AgentCommand, type AgentReply } from "../../shared/agent";
 import { normalizeSpec, type DiagramSpec } from "../../shared/diagram";
-import { findStencil as lookupStencil, searchItems, type LibraryItem } from "../../shared/library";
+import { autoIconFor, findStencil as lookupStencil, searchItems, type LibraryItem } from "../../shared/library";
 import { findTemplate, TEMPLATES } from "../../shared/templates";
 import { csvToSpec, importFormatForPath, yamlToSpec } from "../../shared/importers";
 import { batchFileStems, ensureExtension } from "../../shared/names";
@@ -113,8 +113,23 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
   function buildDiagram(spec: DiagramSpec, params: Record<string, unknown>, renameOnClash = false) {
     const items: Record<string, LibraryItem | null> = {};
     const all = deps.store.getIndex().items;
+    // Automatic icons: a plain node whose label is exactly an icon's name gets the icon.
+    const autoIcons: Record<string, string> = {};
+    if (spec.autoIcons !== false) {
+      spec = {
+        ...spec,
+        nodes: spec.nodes.map((n) => {
+          if (n.icon || n.shape || n.component || n.table) return n;
+          const hit = autoIconFor(all, n.label ?? n.id);
+          if (!hit) return n;
+          autoIcons[n.id] = hit.name;
+          return { ...n, icon: hit.id };
+        }),
+      };
+    }
     for (const n of spec.nodes) if (n.icon && !(n.icon in items)) items[n.icon] = lookupStencil(all, n.icon, true);
-    return renderer("build_diagram", { drawing: params.drawing, zoom: params.zoom, replace: params.replace, keepPositions: params.keepPositions, adopt: params.adopt, flows: params.flows, spec, items, renameOnClash });
+    const built = renderer("build_diagram", { drawing: params.drawing, zoom: params.zoom, replace: params.replace, keepPositions: params.keepPositions, adopt: params.adopt, flows: params.flows, spec, items, renameOnClash });
+    return Object.keys(autoIcons).length ? built.then((r) => (r && typeof r === "object" ? { ...(r as object), autoIcons } : r)) : built;
   }
 
   /**
@@ -266,6 +281,13 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
         const collection = typeof params.collection === "string" ? params.collection : null;
         const limit = Math.min(Math.max(Number(params.limit) || 20, 1), 200);
         const pool = collection ? index.items.filter((i) => i.collection === collection) : index.items;
+        // Several searches in one call (one per node of a diagram): the best hits per query.
+        if (Array.isArray(params.queries)) {
+          const per = Math.min(limit, 5);
+          const results: Record<string, unknown[]> = {};
+          for (const q of params.queries.slice(0, 60)) if (typeof q === "string" && q.trim()) results[q] = searchItems(pool, q, per).map(stencilSummary);
+          return { results };
+        }
         const items = query.trim() ? searchItems(pool, query, limit) : pool.slice(0, limit);
         return { total: query.trim() ? undefined : pool.length, items: items.map(stencilSummary) };
       }

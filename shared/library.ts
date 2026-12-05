@@ -167,3 +167,22 @@ export function safeSegment(name: string): string {
   const s = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/^\.+/, "").trim();
   return s.slice(0, 120) || "untitled";
 }
+
+/** Labels too generic to pick an icon for by name ("API", "Worker"): they stay shapes. */
+const GENERIC_LABELS = new Set(["api", "app", "application", "web", "web app", "service", "services", "worker", "workers", "backend", "frontend", "client", "server", "database", "db", "cache", "queue", "storage", "user", "users", "admin", "system", "node", "host", "data"]);
+
+/**
+ * build_diagram's automatic icons: the icon whose name IS the node's label (case-insensitive),
+ * also with a vendor prefix ("S3" -> "Amazon S3", "Functions" -> "Azure Functions"). Only exact
+ * names, never a fuzzy hit, so a label like "Orders API" stays a shape. Null = keep the shape.
+ */
+export function autoIconFor(items: readonly LibraryItem[], label: string | undefined): LibraryItem | null {
+  const q = (label ?? "").split("\n")[0].trim().toLowerCase();
+  if (q.length < 2 || q.length > 40 || GENERIC_LABELS.has(q)) return null;
+  const names = [q, `amazon ${q}`, `aws ${q}`, `azure ${q}`, `google cloud ${q}`, `cloud ${q}`];
+  for (const name of names) {
+    const hit = items.find((i) => (i.kind === "svg" || i.kind === "png") && i.name.toLowerCase() === name);
+    if (hit) return hit;
+  }
+  return null;
+}

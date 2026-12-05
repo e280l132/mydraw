@@ -15,7 +15,8 @@ import { linkProblem } from "./links";
 import { fillLabelTemplate } from "./placeholders";
 import { normalizeBadges, type Badge } from "./badges";
 import { requireColor, resolveColor } from "./palettes";
-import { ARROWHEADS, EDGE_WEIGHTS, LOOKS_LIST, NODE_EMPHASES, type Arrowhead, type EdgeWeight, type KindStyle, type LookName, type NodeEmphasis } from "./diagramLook";
+import { ARROWHEADS, EDGE_WEIGHTS, LOOKS_LIST, NODE_EMPHASES, TYPE_ROLES, type Arrowhead, type EdgeWeight, type KindStyle, type LookName, type NodeEmphasis, type Typography } from "./diagramLook";
+import { normalizeOutline, type TextOutline } from "./textOutline";
 import type { LayoutAlgorithm, LayoutDirection } from "./layout";
 import type { Routing } from "./routing";
 import { SVG_SHAPES, type SvgShape } from "./shapeSvgs";
@@ -98,6 +99,15 @@ export interface DiagramNode {
   layer?: string;
   /** Free-form tags (shared/layers.ts). */
   tags?: string[];
+  /** Label font (a mydraw font name, see list_fonts) and size; default: the look's. */
+  fontFamily?: string;
+  fontSize?: number;
+  /** Halo around the label's letters {color, width}. */
+  textOutline?: TextOutline | null;
+  /** Border width in px (overrides emphasis). */
+  strokeWidth?: number;
+  /** 0-100. */
+  opacity?: number;
 }
 
 export interface DiagramZone {
@@ -125,6 +135,12 @@ export interface DiagramZone {
   folded?: boolean;
   /** A swimlane pool (item 24): its lanes are the child zones of kind "lane", stacked as rows (horizontal) or columns. */
   pool?: PoolOrientation;
+  /** Shadow under the zone (none by default). */
+  shadow?: Shadow | null;
+  /** Gradient fill (overrides the polished look's soft fade; null = flat). */
+  gradient?: Gradient | null;
+  /** Fill pattern (solid default). */
+  fillStyle?: FillStyleId;
 }
 
 export interface DiagramEdge {
@@ -154,6 +170,10 @@ export interface DiagramEdge {
   jump?: Jump | null;
   /** Flow animation: dashes march toward the arrowhead (item 27); null = none even when its kind flows. */
   flow?: Flow | null;
+  /** Shadow under the arrow (e.g. "glow" on a highlighted path). */
+  shadow?: Shadow | null;
+  /** Label font size (default: the look's). */
+  labelSize?: number;
 }
 
 export interface DiagramView {
@@ -187,7 +207,7 @@ export interface DiagramSpec {
   /** Top-left corner. Default: right of the existing content. */
   x?: number;
   y?: number;
-  /** Add a legend (true, or a title). */
+  /** Add a legend (true, or a title); false = none. Default: the polished look adds one when there are two or more roles or arrow kinds. */
   legend?: boolean | string;
   /** Icon rows in the legend: auto (default: only icons with a kind or no caption), all, none. */
   legendIcons?: "auto" | "all" | "none";
@@ -213,6 +233,16 @@ export interface DiagramSpec {
   jump?: Jump | null;
   /** Style per edge kind, so every arrow of a kind looks the same; kinds without one get a colour of their own. */
   kinds?: Record<string, KindStyle>;
+  /** Fonts per text role (title, subtitle, heading = zone titles, body = node labels, caption, mono = node subtitles, edge) and a size `scale`. */
+  typography?: Typography;
+  /** Title colour (default: the look's). */
+  titleColor?: string;
+  /** Hairline under the title block (default: the look's; polished draws one). */
+  titleRule?: boolean;
+  /** Nodes without an icon or shape whose label is exactly an icon's name ("Amazon S3", "Redis") get that icon (default true). */
+  autoIcons?: boolean;
+  /** Mark the main path's arrows primary and management/monitoring arrows secondary when no edge or kind sets a weight (default true). */
+  autoEmphasis?: boolean;
 }
 
 export const DIRECTIONS: readonly LayoutDirection[] = ["right", "down", "left", "up"];
@@ -462,6 +492,9 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       pinned: flag(z.pinned, `zone ${id} pinned`),
       folded: flag(z.folded, `zone ${id} folded`),
       pool: oneOf(z.pool, POOL_ORIENTATIONS, `zone ${id} pool`),
+      shadow: shadowIn(z.shadow, `zone ${id} shadow`),
+      gradient: gradientIn(z.gradient, `zone ${id} gradient`),
+      fillStyle: z.fillStyle === undefined || z.fillStyle === null ? undefined : fillIn(z.fillStyle, `zone ${id} fillStyle`),
       ...layerTags(z, `zone ${id}`),
     };
   });
@@ -501,6 +534,11 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       strokeStyle: oneOf(n.strokeStyle, STYLES, `node ${id} strokeStyle`),
       role: oneOf(n.role, NODE_ROLES, `node ${id} role`),
       pinned: flag(n.pinned, `node ${id} pinned`),
+      fontFamily: str(n.fontFamily, `node ${id} fontFamily`),
+      fontSize: range(n.fontSize, 8, 96, `node ${id} fontSize`),
+      textOutline: outlineIn(n.textOutline, `node ${id} textOutline`),
+      strokeWidth: range(n.strokeWidth, 0.5, 12, `node ${id} strokeWidth`),
+      opacity: range(n.opacity, 5, 100, `node ${id} opacity`),
       ...layerTags(n, `node ${id}`),
       ...((): { badges?: Badge[] } => {
         const b = normalizeBadges(n.badges ?? r.badges);
@@ -543,6 +581,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       toLabel: str(e.toLabel ?? e.endLabel, `edge ${id} toLabel`),
       jump: jumpIn(e.jump, `edge ${id} jump`),
       flow: flowIn(e.flow, `edge ${id} flow`),
+      shadow: shadowIn(e.shadow, `edge ${id} shadow`),
+      labelSize: range(e.labelSize, 8, 48, `edge ${id} labelSize`),
     };
   });
   const grid = gridOf(r.grid, zones, claim);
@@ -593,7 +633,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     iconSize: num(r.iconSize, "iconSize"),
     x: num(r.x, "x"),
     y: num(r.y, "y"),
-    legend: typeof r.legend === "string" ? r.legend : r.legend === true ? true : undefined,
+    legend: typeof r.legend === "string" ? r.legend : r.legend === true ? true : r.legend === false ? false : undefined,
     legendIcons: oneOf(r.legendIcons, ["auto", "all", "none"] as const, "legendIcons"),
     title: str(r.title, "title"),
     subtitle: str(r.subtitle, "subtitle"),
@@ -602,7 +642,49 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     shadow: shadowIn(r.shadow, "shadow"),
     jump: jumpIn(r.jump, "jump"),
     kinds: kindsOf(r.kinds),
+    typography: typographyOf(r.typography),
+    titleColor: color(r.titleColor, "titleColor"),
+    autoIcons: r.autoIcons === false ? false : undefined,
+    autoEmphasis: r.autoEmphasis === false ? false : undefined,
+    titleRule: typeof r.titleRule === "boolean" ? r.titleRule : r.titleRule === undefined || r.titleRule === null ? undefined : (() => { throw new Error("titleRule must be true or false"); })(),
   };
+}
+
+/** A number within [lo, hi] (or nothing). */
+function range(v: unknown, lo: number, hi: number, what: string): number | undefined {
+  const n = num(v, what);
+  if (n === undefined) return undefined;
+  if (n < lo || n > hi) throw new Error(`${what} must be from ${lo} to ${hi}`);
+  return n;
+}
+
+/** {color, width} text outline; colour names allowed. null = none. */
+function outlineIn(v: unknown, what: string): TextOutline | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === false) return null;
+  if (typeof v !== "object") throw new Error(`${what} must be {color, width}`);
+  const o = v as Loose;
+  const out = normalizeOutline({ ...o, color: requireColor(o.color, `${what}.color`) });
+  if (!out) throw new Error(`${what} must be {color, width}`);
+  return out;
+}
+
+/** Untrusted `typography` -> font names per text role and a scale. */
+function typographyOf(v: unknown): Typography | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error(`typography must be an object: { ${TYPE_ROLES.join(", ")}, scale }`);
+  const o = v as Loose;
+  const out: Typography = {};
+  for (const [k, x] of Object.entries(o)) {
+    if (k === "scale") {
+      out.scale = range(x, 0.75, 1.5, "typography.scale");
+      continue;
+    }
+    if (!(TYPE_ROLES as readonly string[]).includes(k)) throw new Error(`typography.${k}: not a text role (${TYPE_ROLES.join(", ")}, scale)`);
+    const name = str(x, `typography.${k}`);
+    if (name) out[k as keyof Typography] = name as never;
+  }
+  return out;
 }
 
 function viewsOf(v: unknown, nodeIds: ReadonlySet<string>): DiagramView[] | undefined {

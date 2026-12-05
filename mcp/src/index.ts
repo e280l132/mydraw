@@ -943,8 +943,13 @@ const node = z
     badges: badgeList.optional().describe("Data badges from the node's data, e.g. [{kind: \"dot\", key: \"status\"}, {kind: \"text\", key: \"vlan\", position: \"top\"}]"),
     layer: z.string().optional().describe("Layer name or id (a new name creates the layer), e.g. \"Physical\" / \"Logical\""),
     tags: z.array(z.string()).optional().describe("Free-form tags, e.g. [\"prod\"]"),
+    fontFamily: z.string().optional().describe('Label font, a name from list_fonts (e.g. "Montserrat Bold"); default: the look\'s (or typography.body)'),
+    fontSize: z.number().min(8).max(96).optional().describe("Label size in px; default: the look's"),
+    textOutline: z.union([z.object({ color: z.string(), width: z.number().optional() }), z.null()]).optional().describe("Halo around the label's letters, e.g. {color: \"white\", width: 3} for text over a busy fill"),
+    strokeWidth: z.number().min(0.5).max(12).optional().describe("Border width in px (overrides emphasis)"),
+    opacity: z.number().min(5).max(100).optional().describe("0-100"),
   })
-  .describe("A node: a shape with a label, or an icon with a caption");
+  .describe("A node: a shape with a label, or an icon with a caption (polished look: icons sit on a rounded card in their role colours)");
 const zone = z.object({
   id: z.string(),
   label: z.string().optional().describe("Title shown in the zone's top-left corner"),
@@ -957,6 +962,9 @@ const zone = z.object({
   layer: z.string().optional().describe("Layer name or id (a new name creates the layer)"),
   tags: z.array(z.string()).optional(),
   folded: z.boolean().optional().describe("Build the zone folded to its title bar (contents hidden, arrows to them end on the zone); fold_zone opens it"),
+  shadow: shadowArg.describe("Shadow under the zone (none by default), e.g. \"soft\" to lift a highlighted zone"),
+  gradient: z.union([z.string(), loose, z.null()]).optional().describe("Gradient fill: a preset or {from, to, kind, angle}; null = flat. Polished zones fade softly by default"),
+  fillStyle: z.enum(["solid", "hachure", "cross-hatch", "zigzag", "zigzag-line", "dots", "dashed"]).optional().describe("Fill pattern, e.g. hachure for an untrusted or planned area"),
   pool: z.enum(["horizontal", "vertical"]).optional().describe("Make this zone a swimlane pool; its child zones of kind lane are stacked as rows (horizontal) or columns. build_diagram `lanes` is the short way"),
   kind: z
     .enum(["cloud", "region", "az", "vpc", "subnet-public", "subnet-private", "security-group", "autoscaling", "cluster", "namespace", "network", "dmz", "onprem", "trust", "tier", "group", "pool", "lane"])
@@ -993,6 +1001,8 @@ const edge = z.object({
   toLabel: z.string().optional().describe("Small label beside the arrow's end: the target port / interface or cardinality (1..*)"),
   jump: jumpArg,
   flow: flowArg.describe("Flow animation: the dashes of this arrow march toward the arrowhead (also via the edge's kind); false = none even if its kind flows"),
+  shadow: shadowArg.describe("Shadow under the arrow, e.g. \"glow\" on the one path the diagram is about"),
+  labelSize: z.number().min(8).max(48).optional().describe("Label font size in px"),
 });
 const layoutOpts = {
   direction: z.enum(["right", "down", "left", "up"]).optional().describe("Flow direction, default right"),
@@ -1010,7 +1020,24 @@ const placeOpts = {
   subtitle: z.string().optional().describe("A smaller line under the title"),
   look: z.enum(["polished", "professional", "sketch"]).optional().describe("polished (default): professional type plus colour by node role, 2 px strokes and soft shadows; professional: the same type with plain white nodes and no shadows; sketch: hand-drawn lines and handwriting fonts. Use sketch when the user asks for a sketch, whiteboard or hand-drawn look"),
   kinds: z.record(z.string(), kindStyle).optional().describe('Style per relationship kind, e.g. {"Traffic": {"color": "#1971c2", "weight": "primary"}, "Async": {"style": "dashed", "head": "triangle_outline"}}; kinds without an entry get a distinct colour'),
-  legend: z.union([z.boolean(), z.string()]).optional().describe("Add a legend (true or its title)"),
+  legend: z.union([z.boolean(), z.string()]).optional().describe("Legend: true or its title; false = none. Default: the polished look adds one when there are 2+ roles or arrow kinds"),
+  typography: z
+    .object({
+      title: z.string().optional(),
+      subtitle: z.string().optional(),
+      heading: z.string().optional().describe("Zone titles"),
+      body: z.string().optional().describe("Node labels"),
+      caption: z.string().optional().describe("Icon captions (default body)"),
+      mono: z.string().optional().describe("Node subtitles (IPs, ids)"),
+      edge: z.string().optional().describe("Arrow labels"),
+      scale: z.number().min(0.75).max(1.5).optional().describe("Multiplies every text size"),
+    })
+    .optional()
+    .describe('Fonts per text role, names from list_fonts. Default (polished): Montserrat Bold title, Inter body, IBM Plex Mono subtitles. E.g. {title: "Merriweather Bold"} for an editorial look, {title: "Bangers"} for a playful one; keep to 2-3 families'),
+  titleColor: z.string().optional().describe("Title colour (name or hex); default slate-900 in polished"),
+  titleRule: z.boolean().optional().describe("Hairline under the title block across the diagram (polished default true)"),
+  autoIcons: z.boolean().optional().describe("Default true: a node with no icon or shape whose label is exactly an icon's name (\"Amazon S3\", \"Redis\", \"nginx\") gets that icon; the result lists them in autoIcons. false = keep plain shapes"),
+  autoEmphasis: z.boolean().optional().describe("Default true: when no edge or kind sets a weight, the main path (entry points to data stores) becomes primary and monitoring/management arrows secondary; the result lists them in emphasis"),
   showData: z.array(z.string()).optional().describe('Node `data` keys shown as each node\'s subtitle when it has none, e.g. ["instanceType", "ip"]'),
   badges: badgeList.optional().describe("Badges for every node that has none of its own (e.g. a status dot on each)"),
   labelTemplate: z.string().optional().describe('Every node\'s label through a template: {label} = its label, %key% = a data value kept live (re-rendered when the property changes), e.g. "{label}\\n%ip%"'),
@@ -1037,7 +1064,7 @@ tool(
     "laid out automatically with ELK (layered by default) and connected with elbow arrows that re-route when nodes move. The main 'draw me X' tool.",
     "Ids you give become element ids. It tries several layouts, keeps the cleanest (arrows moved apart, labels on free stretches) and returns ids, bounds, warnings (e.g. icons not found) and `quality`:",
     "score (lower is better), arrowsOnTopOfEachOther, arrowsThroughNodes, labelsColliding, crossings and `advice` (what to change in the spec if it is crowded). Read `quality`, then check the result with screenshot.",
-    "Looks: look polished (default: nodes coloured by `role` (tint fill + deeper stroke of one hue per role), strokes 2 px, soft shadows, lifted on primary nodes, role rows in the legend), professional (plain white nodes) or sketch (when the user asks for hand-drawn); title + subtitle; node shapes include cylinder (database), cloud, queue, document, actor (person), server, hexagon, folder; node emphasis primary/muted and subtitle (IP, role); arrows have weight primary/normal/secondary, head/tail arrowheads (triangle, dot, diamond, crowfoot_many for ER), and a kind whose style is shared (kinds) and shown in the legend.",
+    "Looks: look polished (default, the showcase look: nodes coloured by `role` (tint fill + deeper stroke of one hue per role), icons on rounded role-coloured cards, soft shadows (elevated on primary nodes, which also get a soft gradient), zones fading softly, a title block with a hairline, secondary arrows dashed, and a legend added automatically when there are 2+ roles or kinds), professional (plain white nodes) or sketch (when the user asks for hand-drawn); title + subtitle; node shapes include cylinder (database), cloud, queue, document, actor (person), server, hexagon, folder; node emphasis primary/muted and subtitle (IP, role); arrows have weight primary/normal/secondary, head/tail arrowheads (triangle, dot, diamond, crowfoot_many for ER), and a kind whose style is shared (kinds) and shown in the legend.",
     "Drawing well: keep to about 40 arrows or fewer; mark the main path's arrows primary and management or optional ones secondary; draw one arrow to a ZONE (from/to may be a zone id) instead of one per node; give a label only to short arrows; one colour per kind of relationship (use `kind` and a legend); if `advice` says a node has many arrows or an arrow is very long, change the spec and build again rather than accepting it.",
     "Changing a built diagram: the diagram keeps its spec (result `diagram` id). To change its structure (nodes, zones, grid, edges, steps, views), get_diagram_spec, edit the spec and call build_diagram with it and `replace: <diagram id>`: a clean rebuild in the same place, one undo step. This beats many move / update / raw_update calls, which leave arrows and badges out of place.",
   ].join(" "),
@@ -1185,8 +1212,8 @@ tool(
 // stencils
 tool(
   "search_stencils",
-  'Search the stencil library (vendor icon packs + the user\'s own stencils), e.g. "ec2", "cloud run", "router", "firewall". Empty query lists a collection.',
-  { query: z.string().optional(), collection: z.string().optional(), limit: z.number().int().optional() },
+  'Search the stencil library (vendor icon packs + the user\'s own stencils), e.g. "ec2", "cloud run", "router", "firewall". Empty query lists a collection. For a diagram, pass `queries` (one per node kind) to get the best hits for all of them in one call.',
+  { query: z.string().optional(), queries: z.array(z.string()).max(60).optional().describe('Several searches at once, e.g. ["postgres", "redis", "nginx", "kafka"]: returns {results: {query: [up to 5 hits]}}'), collection: z.string().optional(), limit: z.number().int().optional() },
   call("search_stencils"),
   { readOnlyHint: true },
 );

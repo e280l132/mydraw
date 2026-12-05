@@ -639,6 +639,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       if (depth > 6 || !v || typeof v !== "object") return;
       for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
         if (k === "fontFamily" && typeof x === "string") names.push(x);
+        else if (k === "typography" && x && typeof x === "object") names.push(...Object.values(x as Record<string, unknown>).filter((f): f is string => typeof f === "string"));
         else if (k === "fontFamily" && typeof x === "number") ids.push(x);
         else walk(x, depth + 1);
       }
