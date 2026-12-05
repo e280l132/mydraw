@@ -27,7 +27,7 @@ function extraColors(api: ExcalidrawImperativeAPI): string[] {
 /** Lint the drawing. */
 export function lintDrawing(api: ExcalidrawImperativeAPI, opts: Pick<LintOptions, "rules"> = {}): LintResult {
   // Hidden elements (folded zones, hidden layers) are not checked: they are not drawn.
-  return lintScene(visibleElements(api.getSceneElements() as never) as unknown as LintEl[], { rules: opts.rules, allowedColors: extraColors(api) });
+  return lintScene(visibleElements(api.getSceneElements() as never) as unknown as LintEl[], { rules: opts.rules, allowedColors: extraColors(api), background: api.getAppState().viewBackgroundColor });
 }
 
 /** Cheap key that changes whenever any element changes (to skip re-linting on selection/scroll). */

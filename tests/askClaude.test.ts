@@ -239,3 +239,30 @@ describe("propose as draft (item 31)", () => {
     expect(askSystemPrompt(req())).not.toMatch(/PROPOSE AS DRAFT/);
   });
 });
+
+describe("check round", () => {
+  const base = { mode: "ask" as const, prompt: "x", drawing: { id: "d", title: "t" }, selection: [], keep: false, model: "sonnet" as const };
+  it("runs only after a run that changed the drawing", async () => {
+    const { changedDrawing, wantsCheck } = await import("../shared/askClaude");
+    const { READ_ONLY_TOOLS } = await import("../shared/agent");
+    expect(changedDrawing(["mcp__mydraw__get_scene", "mcp__mydraw__screenshot"], READ_ONLY_TOOLS)).toBe(false);
+    expect(changedDrawing(["mcp__mydraw__get_scene", "mcp__mydraw__build_diagram"], READ_ONLY_TOOLS)).toBe(true);
+    expect(wantsCheck(base, true, true)).toBe(true);
+    expect(wantsCheck({ ...base, plan: true }, true, true)).toBe(false);
+    expect(wantsCheck({ ...base, mode: "document" }, true, true)).toBe(false);
+    expect(wantsCheck({ ...base, followUp: "fix" }, true, true)).toBe(false);
+    expect(wantsCheck(base, true, false)).toBe(false);
+  });
+  it("sends back warnings and the main design rules, limited to the selection", async () => {
+    const { checkFindings, checkPrompt, askPrompt } = await import("../shared/askClaude");
+    const issues = [
+      { rule: "overlap", severity: "warning", id: "a", label: "A", message: "Overlaps B" },
+      { rule: "unlabeled-node", severity: "info", id: "b", message: "no label" },
+      { rule: "design-title", severity: "info", id: "c", message: "No title" },
+    ];
+    expect(checkFindings(issues, [])).toHaveLength(2);
+    expect(checkFindings(issues, ["a"])).toEqual([`- overlap on "A" (a): Overlaps B`]);
+    const text = checkPrompt(checkFindings(issues, []));
+    expect(askPrompt({ ...base, mode: "polish", followUp: text })).toBe(text);
+  });
+});

@@ -8,7 +8,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { app, type WebContents } from "electron";
-import { askStdin, claudeArgs, mcpConfigFor, normalizeAskRequest, parseStreamLine, stderrSummary, type AskEvent } from "../../shared/askClaude";
+import { askStdin, changedDrawing, checkFindings, checkPrompt, claudeArgs, mcpConfigFor, normalizeAskRequest, parseStreamLine, stderrSummary, wantsCheck, type AskEvent, type AskRequest, type CheckIssue } from "../../shared/askClaude";
+import { READ_ONLY_TOOLS } from "../../shared/agent";
 import { platform } from "./platform";
 import { claudeEnv, findClaude } from "./setup";
 
@@ -17,7 +18,7 @@ const MAX_RUN_MS = 15 * 60_000;
 
 interface Run {
   id: number;
-  child: ChildProcess;
+  child: ChildProcess | null;
   cancelled: boolean;
   finished: boolean;
   timer: NodeJS.Timeout;
@@ -33,6 +34,7 @@ function mcpScript(): string {
 
 /** Kills claude and the MCP server it started (its own process group). */
 function killRun(r: Run): void {
+  if (!r.child) return;
   if (r.child.pid) platform.killTree(r.child.pid);
   else r.child.kill("SIGTERM");
 }
@@ -41,8 +43,17 @@ export function askRunning(): boolean {
   return !!current && !current.finished;
 }
 
-/** Starts a run; events go to `target` until the run ends. Returns its id. */
-export async function askStart(raw: unknown, target: WebContents): Promise<number> {
+/** Lint + design findings on a drawing after a run (main wires it to the agent's lint_diagram). */
+export type AskCheck = (drawingId: string) => Promise<CheckIssue[]>;
+
+type Done = Extract<AskEvent, { type: "done" }>;
+
+/**
+ * Starts a run; events go to `target` until the run ends. Returns its id. When the run changed the
+ * drawing and `check` finds problems, the same session gets one more round to fix them (the
+ * check round); the user sees one run with both answers.
+ */
+export async function askStart(raw: unknown, target: WebContents, check?: AskCheck): Promise<number> {
   if (askRunning()) throw new Error("Claude is still working on the last request. Wait for it or press Cancel.");
   const req = normalizeAskRequest(raw);
   const id = nextId++;
@@ -62,8 +73,6 @@ export async function askStart(raw: unknown, target: WebContents): Promise<numbe
   }
   const workDir = path.join(app.getPath("userData"), "ask-claude");
   fs.mkdirSync(workDir, { recursive: true });
-
-  const args = claudeArgs(req, mcpConfigFor({ execPath: process.execPath, script, userData: app.getPath("userData"), readOnly: req.mode === "document" }));
   let launch: { file: string; args: string[] };
   try {
     launch = platform.claudeLaunch(claude);
@@ -71,49 +80,99 @@ export async function askStart(raw: unknown, target: WebContents): Promise<numbe
     send({ type: "error", runId: id, message: (e as Error).message });
     return id;
   }
-  // detached: its own process group (Cancel stops claude and the MCP server it started); windowsHide: no console window.
-  const child = spawn(launch.file, [...launch.args, ...args], { cwd: workDir, env: await claudeEnv(), stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
-  const run: Run = { id, child, cancelled: false, finished: false, timer: setTimeout(() => killRun(run), MAX_RUN_MS) };
+  const env = await claudeEnv();
+  const mcp = mcpConfigFor({ execPath: process.execPath, script, userData: app.getPath("userData"), readOnly: req.mode === "document" });
+
+  const run: Run = { id, child: null, cancelled: false, finished: false, timer: setTimeout(() => killRun(run), MAX_RUN_MS) };
   current = run;
   send({ type: "started", runId: id, mode: req.mode, model: req.model });
 
   let tools = 0;
-  let done: Extract<AskEvent, { type: "done" }> | null = null;
-  let buf = "";
-  let stderr = "";
-  child.stdout?.setEncoding("utf8");
-  child.stdout?.on("data", (chunk: string) => {
-    buf += chunk;
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      for (const e of parseStreamLine(line, id)) {
-        if (e.type === "tool") tools++;
-        if (e.type === "done") done = e; // sent on exit, with the tool count
-        else send(e);
-      }
-    }
-  });
-  child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-8000);
-  });
-  const finish = (code: number | null, err?: Error) => {
+  /** Answer and cost of the first round, when a check round follows. */
+  let first: Done | null = null;
+  const finishRun = (event: AskEvent) => {
     if (run.finished) return;
     run.finished = true;
     clearTimeout(run.timer);
     if (current === run) current = null;
-    const result = done as Extract<AskEvent, { type: "done" }> | null;
-    if (run.cancelled) send({ type: "cancelled", runId: id });
-    else if (result) send({ ...result, tools });
-    else send({ type: "error", runId: id, message: err?.message || stderrSummary(stderr) || `claude stopped (exit code ${code ?? "?"}) without an answer.` });
+    send(run.cancelled ? { type: "cancelled", runId: id } : event);
   };
-  child.on("error", (e) => finish(null, e));
-  child.on("close", (code) => finish(code));
-  child.stdin?.on("error", () => undefined);
-  child.stdin?.end(askStdin(req));
+
+  /** One `claude -p` round; resolves with its done event, or null after an error (already reported). */
+  const round = (r: AskRequest) =>
+    new Promise<{ done: Done | null; toolNames: string[] }>((resolve) => {
+      // detached: its own process group (Cancel stops claude and the MCP server it started); windowsHide: no console window.
+      const child = spawn(launch.file, [...launch.args, ...claudeArgs(r, mcp)], { cwd: workDir, env, stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
+      run.child = child;
+      let done: Done | null = null;
+      const toolNames: string[] = [];
+      let buf = "";
+      let stderr = "";
+      let closed = false;
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (chunk: string) => {
+        buf += chunk;
+        let nl: number;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          for (const e of parseStreamLine(line, id)) {
+            if (e.type === "tool") {
+              tools++;
+              toolNames.push(e.name);
+            }
+            if (e.type === "done") done = e; // sent at the end, with the tool count
+            else if (e.type === "init" && first) continue; // the panel already showed the session start
+            else send(e);
+          }
+        }
+      });
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => {
+        stderr = (stderr + chunk).slice(-8000);
+      });
+      const close = (code: number | null, err?: Error) => {
+        if (closed) return;
+        closed = true;
+        if (!done && !run.cancelled) finishRun({ type: "error", runId: id, message: err?.message || stderrSummary(stderr) || `claude stopped (exit code ${code ?? "?"}) without an answer.` });
+        resolve({ done, toolNames });
+      };
+      child.on("error", (e) => close(null, e));
+      child.on("close", (code) => close(code));
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end(askStdin(r));
+    });
+
+  void (async () => {
+    const one = await round(req);
+    if (run.finished) return;
+    if (run.cancelled || !one.done) return finishRun({ type: "cancelled", runId: id });
+    // The check round: lint + design rules on the drawing; problems go back to the same session once.
+    let findings: string[] = [];
+    if (check && one.done.sessionId && wantsCheck(req, one.done.ok, changedDrawing(one.toolNames, READ_ONLY_TOOLS))) {
+      try {
+        findings = checkFindings(await check(req.drawing.id), req.selection);
+      } catch {
+        findings = []; // a drawing closed meanwhile: nothing to check
+      }
+    }
+    if (!findings.length || run.cancelled) return finishRun({ ...one.done, tools });
+    first = one.done;
+    send({ type: "text", runId: id, text: `The app checked the drawing and found ${findings.length} thing${findings.length === 1 ? "" : "s"} to fix; asking Claude to fix ${findings.length === 1 ? "it" : "them"}.` });
+    const two = await round({ ...req, resume: one.done.sessionId, followUp: checkPrompt(findings), image: undefined });
+    if (run.finished) return;
+    if (run.cancelled) return finishRun({ type: "cancelled", runId: id });
+    if (!two.done) return finishRun({ ...first, tools });
+    const cost = (first.costUsd ?? 0) + (two.done.costUsd ?? 0);
+    finishRun({
+      ...two.done,
+      text: [first.text.trim(), two.done.text.trim()].filter(Boolean).join("\n\n"),
+      tools,
+      ...(first.costUsd !== undefined || two.done.costUsd !== undefined ? { costUsd: cost } : {}),
+      ...(first.seconds !== undefined && two.done.seconds !== undefined ? { seconds: first.seconds + two.done.seconds } : {}),
+    });
+  })();
   return id;
 }
 

@@ -162,6 +162,14 @@ describe("lint: ordering and summary", () => {
       "long-edge": 0,
       "zone-colors": 0,
       "legend-too-big": 0,
+      "design-title": 0,
+      "design-legend": 0,
+      "design-hierarchy": 0,
+      "design-fonts": 0,
+      "design-contrast": 0,
+      "design-tiny-text": 0,
+      "design-text-overflow": 0,
+      "design-plain": 0,
     });
   });
   it("skips deleted elements", () => {

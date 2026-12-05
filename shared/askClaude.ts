@@ -73,6 +73,11 @@ export interface AskRequest {
    * Sent as an image content block (`--input-format=stream-json`, see shared/imageInput.ts).
    */
   image?: AskImage;
+  /**
+   * Set by main for the app's check round (never from the renderer): the user message is this text
+   * instead of the mode's recipe, in the resumed session.
+   */
+  followUp?: string;
 }
 
 /** Session ids as claude prints them (uuids); anything else is ignored. */
@@ -173,6 +178,7 @@ function domainLines(req: AskRequest): string[] {
 
 /** The user message for `claude -p`. */
 export function askPrompt(req: AskRequest): string {
+  if (req.followUp) return req.followUp;
   if (req.mode === "ask") return req.prompt;
   if (req.mode === "image") {
     const focus = req.prompt ? `, with the focus on: ${req.prompt}` : "";
@@ -369,4 +375,54 @@ export function parseStreamLine(line: string, runId: number): AskEvent[] {
 export function stderrSummary(stderr: string): string {
   const lines = stderr.split("\n").map((l) => l.trim()).filter(Boolean);
   return lines.slice(-3).join(" ").slice(0, 400);
+}
+
+// ---------- the app's check round ----------
+
+/** Lint / design rules whose findings the check round sends back (besides every warning). */
+export const CHECK_INFO_RULES: readonly string[] = ["design-title", "design-legend", "design-hierarchy", "design-plain"];
+/** At most this many findings go back to Claude. */
+export const MAX_CHECK_ISSUES = 8;
+
+/** Did a run change the drawing? (a tool outside the read-only list was called). */
+export function changedDrawing(toolNames: readonly string[], readOnly: readonly string[]): boolean {
+  return toolNames.some((n) => {
+    const t = n.replace(/^mcp__mydraw__/, "");
+    return n.startsWith("mcp__mydraw__") && !readOnly.includes(t) && t !== "zoom_to_fit" && t !== "select";
+  });
+}
+
+/** Whether a finished run gets the app's check round. */
+export function wantsCheck(req: AskRequest, ok: boolean, changed: boolean): boolean {
+  return ok && changed && !req.followUp && !req.plan && req.mode !== "document";
+}
+
+export interface CheckIssue {
+  rule: string;
+  severity: string;
+  id: string;
+  label?: string;
+  message: string;
+}
+
+/**
+ * The findings worth another round: every warning and the design rules above; with a selection,
+ * only findings on selected elements. Messages, one per line.
+ */
+export function checkFindings(issues: readonly CheckIssue[], selection: readonly string[]): string[] {
+  const sel = new Set(selection);
+  return issues
+    .filter((i) => i.severity === "warning" || CHECK_INFO_RULES.includes(i.rule))
+    .filter((i) => !sel.size || sel.has(i.id))
+    .slice(0, MAX_CHECK_ISSUES)
+    .map((i) => `- ${i.rule} on ${i.label ? `"${i.label}" ` : ""}(${i.id}): ${i.message}`);
+}
+
+/** The check round's message to Claude. */
+export function checkPrompt(findings: readonly string[]): string {
+  return [
+    "The mydraw app checked the drawing after your changes (lint_diagram with its design rules) and found:",
+    ...findings,
+    "Fix these now within what the request allows (a rebuild from the spec with build_diagram {replace} is fine for a diagram you built), then take a screenshot to confirm. If one should stay as it is, say why in a few words. Finish with one short sentence on what you fixed.",
+  ].join("\n");
 }

@@ -35,6 +35,7 @@ import { getStyleLibrary, saveStyleLibrary } from "./styles-store";
 import { quitCancelled, setupUpdater, updateAction, updateStatus } from "./updater";
 import { findClaude, setupAction, setupSetup, setupStatus } from "./setup";
 import { askCancel, askShutdown, askStart } from "./askClaude";
+import type { CheckIssue } from "../../shared/askClaude";
 import { INSTALL_TARGETS, SETUP_ACTIONS, type InstallTarget, type SetupAction } from "../../shared/setup";
 import { UPDATE_ACTIONS, type UpdateAction } from "../../shared/update";
 import { APP_VERSION_LABEL } from "../../shared/appVersion";
@@ -59,6 +60,8 @@ const pendingPaths: string[] = [];
 /** Paths the renderer may write to: ones the user opened or picked in a dialog. */
 const allowedPaths = new Set<string>();
 let dataSources: ReturnType<typeof setupDataSources> | null = null;
+/** The agent's command handler (MCP methods), once agent control is up: Ask Claude's check round lints through it. */
+let agentCall: ((method: string, params: Record<string, unknown>) => Promise<unknown>) | null = null;
 /** Infrastructure files the user picked or the agent named this session (item 13). */
 const infraFiles = new Set<string>();
 
@@ -473,7 +476,12 @@ function registerIpc(): void {
 
   ipcMain.handle("ask:start", (e, req: unknown) => {
     if (e.sender !== win?.webContents) throw new Error("invalid request");
-    return askStart(req, e.sender);
+    // Check round: lint_diagram (with its design rules) on the drawing after Claude's changes.
+    return askStart(req, e.sender, async (drawing) => {
+      if (!agentCall) return [];
+      const r = (await agentCall("lint_diagram", { drawing })) as { issues?: CheckIssue[] };
+      return r.issues ?? [];
+    });
   });
   ipcMain.handle("ask:available", async () => !!(await findClaude()));
   ipcMain.handle("ask:cancel", (e) => {
@@ -552,6 +560,7 @@ async function startAgentControl(store: ReturnType<typeof setupLibrary>): Promis
     allowData: (ref, base) => dataSources!.allow(ref, base && allowedPaths.has(base) ? base : null),
     allowInfraFile: (abs) => infraFiles.add(abs),
   });
+  agentCall = agent;
   // Internal methods without an MCP tool, used by scripts/verify-package.mjs and the smoke test.
   const handler = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
     if (method === "update_status") return updateStatus();

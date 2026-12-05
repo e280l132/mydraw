@@ -10,8 +10,9 @@ import { qualityLint, type QEl } from "./lintQuality";
 import { PALETTES, resolveColor } from "./palettes";
 import { extractGraph, type SceneEl } from "./sceneGraph";
 import { BUILTIN_PRESETS, BUILTIN_THEMES } from "./styles";
+import { DESIGN_RULES, DESIGN_SEVERITY, designCheck, type DesignEl } from "./designCheck";
 
-export const LINT_RULES = ["overlap", "unconnected-arrow", "unlabeled-node", "missing-ip", "off-palette-color", "edge-overlap", "label-collision", "edge-through-node", "crowded-node", "long-edge", "zone-colors", "legend-too-big"] as const;
+export const LINT_RULES = ["overlap", "unconnected-arrow", "unlabeled-node", "missing-ip", "off-palette-color", "edge-overlap", "label-collision", "edge-through-node", "crowded-node", "long-edge", "zone-colors", "legend-too-big", ...DESIGN_RULES] as const;
 export type LintRule = (typeof LINT_RULES)[number];
 export type LintSeverity = "warning" | "info";
 
@@ -28,6 +29,7 @@ export const LINT_SEVERITY: Record<LintRule, LintSeverity> = {
   "long-edge": "info",
   "zone-colors": "info",
   "legend-too-big": "info",
+  ...DESIGN_SEVERITY,
 };
 
 /** More distinct zone border colours than this, with zones that have no kind, reads as a rainbow. */
@@ -81,6 +83,8 @@ export interface LintOptions {
   rules?: readonly string[];
   /** More colors that count as on-palette (user themes and presets, the canvas color, ...). */
   allowedColors?: readonly string[];
+  /** Canvas colour, for text contrast (default white). */
+  background?: string;
 }
 
 /** Boxes must overlap by more than this (both ways) to count. */
@@ -390,6 +394,14 @@ export function lintScene(elements: readonly LintEl[], opts: LintOptions = {}): 
   for (const q of qualityLint(live as unknown as QEl[], want)) {
     const el = map.get(q.id);
     if (el) push(q.rule, el, q.message, { ...(q.other ? { other: q.other } : {}), ...(q.fix ? { fix: q.fix } : {}) });
+  }
+
+  // Design (shared/designCheck.ts): title, legend, arrow hierarchy, fonts, contrast, text size and fit.
+  if (DESIGN_RULES.some((r) => on(r))) {
+    for (const d of designCheck(live as unknown as DesignEl[], { background: opts.background }).issues) {
+      const el = map.get(d.ids[0]);
+      if (el && on(d.rule)) push(d.rule, el, `${d.message} (fix: ${d.fix})`, d.ids[1] ? { other: d.ids[1] } : {});
+    }
   }
 
   const order = (i: LintIssue) => LINT_RULES.indexOf(i.rule);

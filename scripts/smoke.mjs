@@ -109,8 +109,14 @@ if (args.includes("--input-format=stream-json")) {
   image = img ? { mediaType: img.source.media_type, bytes: img.source.data.length } : null;
   prompt = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\\n");
 }
-fs.writeFileSync(${JSON.stringify(fakeClaudeLog)}, JSON.stringify({ args, prompt, image }));
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+// The app's check round (lint + design findings sent back to the session): logged apart, answered at once.
+if (prompt.startsWith("The mydraw app checked the drawing")) {
+  fs.appendFileSync(${JSON.stringify(fakeClaudeLog + ".check")}, JSON.stringify({ resume: opt("--resume"), prompt }) + "\\n");
+  out({ type: "result", subtype: "success", is_error: false, session_id: opt("--resume"), result: "Fixed what the check found.", duration_ms: 100, total_cost_usd: 0.001 });
+  process.exit(0);
+}
+fs.writeFileSync(${JSON.stringify(fakeClaudeLog)}, JSON.stringify({ args, prompt, image }));
 const server = JSON.parse(opt("--mcp-config")).mcpServers.mydraw;
 const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ["pipe", "pipe", "inherit"] });
 let buf = "";

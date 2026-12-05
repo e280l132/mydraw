@@ -3,6 +3,7 @@
 // nothing here calls updateScene: callers commit the returned elements as one undo step.
 import { resolveShadowInput, withShadow } from "../../../shared/shadow";
 import { inferEdgeWeights } from "../../../shared/edgeInference";
+import { contrastRatio, designCheck, type DesignEl, type DesignResult } from "../../../shared/designCheck";
 import { inferRole, isNodeRole, ROLE_STYLES, type RoleStyle } from "../../../shared/nodeRoles";
 import { DASH_KEY, dashPatch, isDashId, type StrokeStyleName } from "../../../shared/dash";
 import { canGradient, gradientPatch } from "../../../shared/gradient";
@@ -923,7 +924,8 @@ export async function buildDiagram(
       roughness,
       startArrowhead: L.startArrowhead,
       endArrowhead: L.endArrowhead,
-      ...(e.label ? { label: { text: e.label, fontSize: e.labelSize ?? look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: L.color } } : {}),
+      // Labels in the arrow's colour, unless that colour is too light to read (orange, lime): then ink.
+      ...(e.label ? { label: { text: e.label, fontSize: e.labelSize ?? look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: (contrastRatio(L.color, st.viewBackgroundColor) ?? 21) >= 4.5 ? L.color : ink } } : {}),
     };
     if (e.shadow) sk.customData = withShadow(sk.customData as Loose | undefined, e.shadow);
     // Line jump at crossings: the edge's own, else the diagram's (item 26).
@@ -1041,6 +1043,7 @@ export async function buildDiagram(
       bounds: boundsOf(added),
       quality: qualitySummary(best),
       ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
+      design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor })),
       warnings: warnings.length ? warnings : undefined,
     },
   };
@@ -1815,4 +1818,9 @@ function isInside(el: El, zoneId: string, map: ElMap): boolean {
     seen.add(z);
   }
   return false;
+}
+
+/** The design check as build_diagram reports it: the score and each issue's message and fix. */
+function designSummary(d: DesignResult): { score: number; issues: { rule: string; message: string; fix: string }[] } {
+  return { score: d.score, issues: d.issues.map((i) => ({ rule: i.rule, message: i.message, fix: i.fix })) };
 }
