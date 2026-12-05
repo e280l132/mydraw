@@ -18,6 +18,23 @@ const DY = [0, 1, 0, -1];
 /** Travel direction straight out of a side. */
 const OUT: Record<Side, Dir> = { right: 0, bottom: 1, left: 2, top: 3 };
 
+/**
+ * Something a route may cross or run along at a price instead of avoiding outright: an arrow already
+ * drawn (crossing it costs a little, lying on top of it a lot) or a zone outline (crossing it when
+ * the zone holds neither end). Prices: `cross` per crossing, `along` per px run within a few px.
+ */
+export interface SoftSegment {
+  a: Point;
+  b: Point;
+  cross: number;
+  along: number;
+}
+
+/** Runs closer than this to a soft segment count as lying along it. */
+const ALONG_BAND = 7;
+/** Parallel lanes this far either side of a soft segment are added to the search grid. */
+export const LANE = 14;
+
 export interface AvoidRouteInput {
   /** Port on the source (on or just outside its outline) and the side it leaves through. */
   start: Point;
@@ -29,6 +46,8 @@ export interface AvoidRouteInput {
   obstacles: readonly Box[];
   /** Boxes to keep clear of at a small distance (zone titles: arrows may pass close by). */
   walls?: readonly Box[];
+  /** Arrows and outlines the route pays for crossing or running along (see SoftSegment). */
+  soft?: readonly SoftSegment[];
   /** The source / target outlines: the route may not cross them, except for the stubs. */
   startBox?: Box;
   endBox?: Box;
@@ -154,6 +173,8 @@ let parentBuf = new Int32Array(0);
 let blockedBuf = new Uint8Array(0);
 let hBuf = new Uint8Array(0);
 let vBuf = new Uint8Array(0);
+let hPenBuf = new Float32Array(0);
+let vPenBuf = new Float32Array(0);
 function buffers(cells: number) {
   const states = cells * 4;
   if (states > bufN) {
@@ -163,24 +184,41 @@ function buffers(cells: number) {
     blockedBuf = new Uint8Array(bufN / 4 + 1);
     hBuf = new Uint8Array(bufN / 4 + 1);
     vBuf = new Uint8Array(bufN / 4 + 1);
+    hPenBuf = new Float32Array(bufN / 4 + 1);
+    vPenBuf = new Float32Array(bufN / 4 + 1);
   }
   gBuf.fill(Infinity, 0, states);
   parentBuf.fill(-1, 0, states);
   blockedBuf.fill(0, 0, cells);
   hBuf.fill(0, 0, cells);
   vBuf.fill(0, 0, cells);
-  return { g: gBuf, parent: parentBuf, blocked: blockedBuf, hBlock: hBuf, vBlock: vBuf };
+  hPenBuf.fill(0, 0, cells);
+  vPenBuf.fill(0, 0, cells);
+  return { g: gBuf, parent: parentBuf, blocked: blockedBuf, hBlock: hBuf, vBlock: vBuf, hPen: hPenBuf, vPen: vPenBuf };
 }
 
-function gridLeg(from: Point, to: Point, rects: readonly Rect[], startDirs: ReadonlyMap<Dir, number>, endDir: Dir | null, bendCost: number): Leg | null {
+function gridLeg(
+  from: Point,
+  to: Point,
+  rects: readonly Rect[],
+  startDirs: ReadonlyMap<Dir, number>,
+  endDir: Dir | null,
+  bendCost: number,
+  soft: readonly SoftSegment[] = [],
+): Leg | null {
   if (rects.some((r) => strictlyInside(from, r) || strictlyInside(to, r))) return null;
-  const xs = [...new Set([from.x, to.x, ...rects.flatMap((r) => [r.l, r.r])])].sort((a, b) => a - b);
-  const ys = [...new Set([from.y, to.y, ...rects.flatMap((r) => [r.t, r.b])])].sort((a, b) => a - b);
+  // Lanes beside soft segments let the route run parallel to an arrow instead of on top of it.
+  // Lanes beside soft segments, and just past their ends (to go round a short one).
+  const laneX = soft.flatMap((q) => (Math.abs(q.a.x - q.b.x) < 0.5 ? [q.a.x - LANE, q.a.x + LANE] : [Math.min(q.a.x, q.b.x) - LANE, Math.max(q.a.x, q.b.x) + LANE]));
+  const laneY = soft.flatMap((q) => (Math.abs(q.a.y - q.b.y) < 0.5 ? [q.a.y - LANE, q.a.y + LANE] : [Math.min(q.a.y, q.b.y) - LANE, Math.max(q.a.y, q.b.y) + LANE]));
+  const xs = [...new Set([from.x, to.x, ...rects.flatMap((r) => [r.l, r.r]), ...laneX.map(round2)])].sort((a, b) => a - b);
+  const ys = [...new Set([from.y, to.y, ...rects.flatMap((r) => [r.t, r.b]), ...laneY.map(round2)])].sort((a, b) => a - b);
   const nx = xs.length;
   const ny = ys.length;
   const id = (i: number, j: number) => i * ny + j;
   // hBlock[id(i,j)]: the edge (i,j)-(i+1,j) runs through an obstacle; vBlock: (i,j)-(i,j+1).
-  const { g, parent, blocked, hBlock, vBlock } = buffers(nx * ny);
+  const { g, parent, blocked, hBlock, vBlock, hPen, vPen } = buffers(nx * ny);
+  if (soft.length) markSoft(soft, xs, ys, hPen, vPen);
   for (const r of rects) {
     const i0 = lowerBound(xs, r.l);
     const i1 = lowerBound(xs, r.r); // xs[i1] >= r.r
@@ -251,7 +289,9 @@ function gridLeg(from: Point, to: Point, rects: readonly Rect[], startDirs: Read
       }
       const nn = id(ni, nj);
       if (blocked[nn]) continue;
-      const step = Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j]) + (nd === d ? 0 : bendCost);
+      // Price of the grid edge for crossing / running along soft segments.
+      const pen = nd === 0 ? hPen[id(i, j)] : nd === 2 ? hPen[id(ni, j)] : nd === 1 ? vPen[id(i, j)] : vPen[id(i, nj)];
+      const step = Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j]) + (nd === d ? 0 : bendCost) + pen;
       const ns = nn * 4 + nd;
       const ng = g[s] + step;
       if (ng < g[ns] - 1e-6) {
@@ -269,6 +309,81 @@ function gridLeg(from: Point, to: Point, rects: readonly Rect[], startDirs: Read
   }
   cells.reverse();
   return { points: compress(cells), cost: foundCost, dir: (found & 3) as Dir };
+}
+
+/** Whether the straight segment a-b would pay for a soft segment (crossing it or lying along it). */
+function softHits(a: Point, b: Point, soft: readonly SoftSegment[]): boolean {
+  const h = Math.abs(a.y - b.y) < 0.5;
+  for (const q of soft) {
+    const qh = Math.abs(q.a.y - q.b.y) < 0.5;
+    if (h === qh) {
+      if (!q.along) continue;
+      const off = h ? Math.abs(a.y - q.a.y) : Math.abs(a.x - q.a.x);
+      const lo = Math.max(h ? Math.min(a.x, b.x) : Math.min(a.y, b.y), h ? Math.min(q.a.x, q.b.x) : Math.min(q.a.y, q.b.y));
+      const hi = Math.min(h ? Math.max(a.x, b.x) : Math.max(a.y, b.y), h ? Math.max(q.a.x, q.b.x) : Math.max(q.a.y, q.b.y));
+      if (off < ALONG_BAND && hi - lo > 1) return true;
+    } else if (q.cross) {
+      const v = h ? q : { a, b };
+      const w = h ? { a, b } : q;
+      const x = v.a.x;
+      const y = w.a.y;
+      if (x > Math.min(w.a.x, w.b.x) && x < Math.max(w.a.x, w.b.x) && y > Math.min(v.a.y, v.b.y) && y < Math.max(v.a.y, v.b.y)) return true;
+    }
+  }
+  return false;
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Prices of the search grid's edges from the soft segments: hPen[i*ny+j] for the edge
+ * (i,j)-(i+1,j), vPen for (i,j)-(i,j+1). A horizontal grid edge crosses a vertical segment whose x
+ * lies in (x_i, x_i+1] and whose span holds y_j; it runs along a horizontal segment within
+ * ALONG_BAND, priced by the length they share. Likewise for vertical edges.
+ */
+function markSoft(soft: readonly SoftSegment[], xs: readonly number[], ys: readonly number[], hPen: Float32Array, vPen: Float32Array) {
+  const ny = ys.length;
+  const nx = xs.length;
+  for (const q of soft) {
+    const vertical = Math.abs(q.a.x - q.b.x) < 0.5;
+    const horizontal = Math.abs(q.a.y - q.b.y) < 0.5;
+    if (vertical === horizontal) continue;
+    if (vertical) {
+      const x = q.a.x;
+      const y0 = Math.min(q.a.y, q.b.y);
+      const y1 = Math.max(q.a.y, q.b.y);
+      // Crossings: horizontal edges spanning x, at a y strictly inside the segment.
+      if (q.cross) {
+        const i = lowerBound(xs, x) - 1; // xs[i] < x <= xs[i+1]
+        if (i >= 0 && i + 1 < nx) for (let j = lowerBound(ys, y0); j < ny && ys[j] < y1; j++) if (ys[j] > y0 + 0.5) hPen[i * ny + j] += q.cross;
+      }
+      // Along: vertical edges at about the same x.
+      if (q.along) {
+        for (let i = lowerBound(xs, x - ALONG_BAND); i < nx && xs[i] < x + ALONG_BAND; i++) {
+          for (let j = Math.max(0, lowerBound(ys, y0) - 1); j + 1 < ny && ys[j] < y1; j++) {
+            const len = Math.min(ys[j + 1], y1) - Math.max(ys[j], y0);
+            if (len > 0) vPen[i * ny + j] += q.along * len;
+          }
+        }
+      }
+    } else {
+      const y = q.a.y;
+      const x0 = Math.min(q.a.x, q.b.x);
+      const x1 = Math.max(q.a.x, q.b.x);
+      if (q.cross) {
+        const j = lowerBound(ys, y) - 1;
+        if (j >= 0 && j + 1 < ny) for (let i = lowerBound(xs, x0); i < nx && xs[i] < x1; i++) if (xs[i] > x0 + 0.5) vPen[i * ny + j] += q.cross;
+      }
+      if (q.along) {
+        for (let j = lowerBound(ys, y - ALONG_BAND); j < ny && ys[j] < y + ALONG_BAND; j++) {
+          for (let i = Math.max(0, lowerBound(xs, x0) - 1); i + 1 < nx && xs[i] < x1; i++) {
+            const len = Math.min(xs[i + 1], x1) - Math.max(xs[i], x0);
+            if (len > 0) hPen[i * ny + j] += q.along * len;
+          }
+        }
+      }
+    }
+  }
 }
 
 const step = (p: Point, d: Dir, len: number): Point => ({ x: p.x + DX[d] * len, y: p.y + DY[d] * len });
@@ -310,7 +425,7 @@ export function routeAround(o: AvoidRouteInput): AvoidRoute {
     if (ahead > 0) {
       const across = DX[startDir] !== 0 ? Math.abs(o.end.y - o.start.y) : Math.abs(o.end.x - o.start.x);
       // Lined up with nothing in between: one straight segment.
-      if (across < 0.5 && !(o.waypoints ?? []).length && ![...o.obstacles, ...(o.walls ?? [])].some((b) => crossesBox([o.start, o.end], b))) {
+      if (across < 0.5 && !(o.waypoints ?? []).length && ![...o.obstacles, ...(o.walls ?? [])].some((b) => crossesBox([o.start, o.end], b)) && !softHits(o.start, o.end, o.soft ?? [])) {
         return { points: [o.start, o.end], cost: ahead, ok: true };
       }
       // A short gap: the straight runs out of / into the shapes must not overshoot each other
@@ -374,7 +489,8 @@ function tryRoute(
         else if (d !== (prevDir + 2) % 4) dirs.set(d, d === prevDir ? 0 : bendCost);
       }
       const last = k + 2 === stops.length;
-      const leg = gridLeg(a, b, rects, dirs, last ? endDir : null, bendCost);
+      const near = (o.soft ?? []).filter((q) => Math.max(q.a.x, q.b.x) > l && Math.min(q.a.x, q.b.x) < r && Math.max(q.a.y, q.b.y) > t && Math.min(q.a.y, q.b.y) < bt);
+      const leg = gridLeg(a, b, rects, dirs, last ? endDir : null, bendCost, near);
       if (!leg) {
         ok = false;
         break;

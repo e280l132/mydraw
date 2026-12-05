@@ -2814,6 +2814,7 @@ step("Diagram quality: fonts load before text is measured, zone kinds, AZ x tier
     drawing: "Grid test",
     title: "3-Tier Web Application on AWS",
     subtitle: "Route 53 → ALB → web → app → RDS Multi-AZ",
+    direction: "down",
     zones: [{ id: "gt_region", label: "AWS Cloud — Region us-east-1" }, { id: "gt_vpc", label: "VPC 10.0.0.0/16", parent: "gt_region" }],
     grid: {
       id: "gt",
@@ -2842,6 +2843,7 @@ step("Diagram quality: fonts load before text is measured, zone kinds, AZ x tier
     legend: true,
   });
   assert.deepEqual(r.pages, ["3-Tier Web Application on AWS", "Request flow"]);
+  assert.ok(!r.quality.gridSwapped, "a grid that follows the flow keeps its rows and columns");
   const els = await page.evaluate(() => window.__mydrawTest.api().getSceneElements().map((e) => ({ id: e.id, type: e.type, x: e.x, y: e.y, width: e.width, height: e.height, text: e.text, fontSize: e.fontSize, fontFamily: e.fontFamily, frameId: e.frameId, opacity: e.opacity, cd: e.customData ?? null })));
   const byId = new Map(els.map((e) => [e.id, e]));
   // The title's box is as wide as the title drawn in its real font.

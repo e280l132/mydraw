@@ -735,6 +735,7 @@ function gridOf(v: unknown, zones: readonly DiagramZone[], claim: (id: string, w
     parent: str(g.parent, "grid parent"),
     rows: bands(g.rows, "rows"),
     columns: bands(g.columns, "columns"),
+    ...(g.fixed === true ? { fixed: true } : {}),
   };
   if (grid.parent && !zones.some((z) => z.id === grid.parent)) throw new Error(`grid: no parent zone "${grid.parent}"`);
   if (g.cells && typeof g.cells === "object" && !Array.isArray(g.cells)) {
@@ -851,4 +852,38 @@ export function uniquifySpec(spec: DiagramSpec, taken: ReadonlySet<string>): Dia
     zones: (spec.zones ?? []).map((z) => ({ ...z, id: r(z.id), parent: ro(z.parent) })),
     edges: (spec.edges ?? []).map((e) => ({ ...e, id: ro(e.id), from: r(e.from), to: r(e.to) })),
   };
+}
+
+/**
+ * The same diagram with its grid's rows and columns swapped (AZs as rows instead of columns, or
+ * the other way round), normalized; null when there is no grid, it is `fixed`, or something refers
+ * to the grid's zones (an arrow to a cell, a zone inside one) that would not survive the swap.
+ * Band kinds are made explicit so the swap keeps each band's look: the old columns (AZ bands by
+ * default) become rows of cells, the old rows (tiers) become column bands.
+ */
+export function transposeGrid(spec: DiagramSpec): DiagramSpec | null {
+  const g = spec.grid;
+  if (!g || g.fixed) return null;
+  const gridZoneIds = new Set((spec.zones ?? []).filter((z) => z.grid === g.id).map((z) => z.id));
+  const outer = g.label ? g.id : null;
+  const inner = new Set([...gridZoneIds].filter((id) => id !== outer));
+  if ((spec.edges ?? []).some((e) => inner.has(e.from) || inner.has(e.to))) return null;
+  if ((spec.zones ?? []).some((z) => !z.grid && z.parent && inner.has(z.parent))) return null;
+  // Only a grid that runs against the flow is swapped: the convention is tiers along the flow (AZ
+  // columns in a top-down diagram, AZ rows in a left-to-right one), and a grid that follows it
+  // stays as drawn whatever the score says (its zone ids stay what the caller wrote).
+  const horizontal = (spec.direction ?? "right") === "right" || spec.direction === "left";
+  const azColumns = g.columns.every((c) => (c.kind ?? "az") === "az");
+  const azRows = g.rows.every((r) => (r.kind ?? inferZoneKind(r.label)) === "az");
+  if (!(horizontal ? azColumns : azRows)) return null;
+  const rows = g.columns.map((c) => ({ ...c, kind: c.kind ?? ("az" as const) }));
+  const columns = g.rows.map((r) => ({ ...r, kind: r.kind ?? inferZoneKind(r.label) ?? ("tier" as const) }));
+  const cells = g.cells ? Object.fromEntries(Object.entries(g.cells).map(([k, v]) => [k.split("/").reverse().join("/"), v])) : undefined;
+  const swapped = {
+    ...spec,
+    zones: (spec.zones ?? []).filter((z) => z.grid !== g.id),
+    grid: { ...g, rows, columns, ...(cells ? { cells } : {}) },
+    nodes: spec.nodes.map((n) => (n.cell ? { ...n, cell: n.cell.split("/").reverse().join("/"), zone: undefined } : n)),
+  };
+  return normalizeSpec(swapped as unknown as Record<string, unknown>);
 }

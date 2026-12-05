@@ -53,6 +53,8 @@ export interface LayoutBestResult {
   /** The variant that won, and every one tried. */
   variant: string;
   tried: { name: string; score: number; ms: number }[];
+  /** Every layout tried, best ELK score first (callers that route again pick among the top few). */
+  all: { name: string; layout: LayoutResult; routes: QRoute[]; quality: QualityReport; input: LayoutInput }[];
 }
 
 const SMALL_GRAPH = 12;
@@ -68,6 +70,7 @@ export async function layoutBest(input: LayoutInput, opts: LayoutBestOptions = {
 
   let best: LayoutBestResult | null = null;
   const tried: LayoutBestResult["tried"] = [];
+  const all: LayoutBestResult["all"] = [];
   const variants = algorithm === "layered" ? VARIANTS.filter((v) => !v.direction || directionOpen).slice(0, max) : VARIANTS.slice(0, 1);
   for (const v of variants) {
     if (best && now() - start > budget) break;
@@ -82,11 +85,13 @@ export async function layoutBest(input: LayoutInput, opts: LayoutBestOptions = {
     const routes = tidiedRoutes(layout, variantInput);
     const quality = qualityOfLayout(layout, variantInput, routes);
     tried.push({ name: v.name, score: quality.score, ms: now() - t0 });
-    if (!best || quality.score < best.quality.score - 1e-9) best = { layout, routes, quality, variant: v.name, tried };
+    all.push({ name: v.name, layout, routes, quality, input: variantInput });
+    if (!best || quality.score < best.quality.score - 1e-9) best = { layout, routes, quality, variant: v.name, tried, all };
     // Nothing left to improve: no problems and a sensible shape.
     const m = quality.metrics;
     if (m.edgeOverlap + m.throughNode + m.labelCollision === 0 && (m.nodes < QUALITY_WEIGHTS.aspectMinNodes || m.aspect <= QUALITY_WEIGHTS.aspectFree) && (small || m.crossings === 0)) break;
   }
+  all.sort((a, b) => a.quality.score - b.quality.score);
   return best!;
 }
 

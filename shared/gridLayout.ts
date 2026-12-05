@@ -1,10 +1,8 @@
 // Grid zones: rows x columns, e.g. tiers (public / web / app / data subnets) x availability zones.
 // ELK can nest zones but cannot line up rows across columns, so a grid is laid out here and enters
 // the ELK graph as one fixed-size node. Pure (no DOM), used by build_diagram (web/src/agent/diagram.ts).
-import { alignedPorts, routeAround, portPoint } from "./avoidRoute";
-import { coreSegments, runsCross, runsOverlap, type Seg } from "./diagramQuality";
 import type { Box, Point } from "./geometry";
-import { ELBOW_GAP, type Side } from "./routing";
+import { routeDiagram } from "./router";
 import type { ZoneKind } from "./zoneKinds";
 
 export interface GridBand {
@@ -25,6 +23,8 @@ export interface DiagramGrid {
   columns: GridBand[];
   /** Cell titles that differ from the row label, by "row/column" (e.g. "Public subnet 10.0.1.0/24"). */
   cells?: Record<string, string>;
+  /** Keep rows and columns as given (default: build_diagram may swap them when that draws cleaner). */
+  fixed?: boolean;
 }
 
 /**
@@ -112,8 +112,12 @@ export function parseCell(cell: string, g: DiagramGrid): { row: string | null; c
 export function layoutGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOptions): GridLayout {
   const edges = (o.edges ?? []).filter((e) => e.from !== e.to);
   if (!edges.length || nodes.length < 3) return placeGrid(g, nodes, o);
-  return placeGrid(g, orderNodes(g, nodes, o, edges), o);
+  const { order, stack } = orderNodes(g, nodes, o, edges);
+  return placeGrid(g, order, o, stack);
 }
+
+/** Price of grid area in the order cost: stacking a cell only pays when it saves a detour. */
+const AREA_COST = 0.0004;
 
 /** How costly a grid's arrows look with straight lines between node centres (lower is better). */
 export function gridOrderCost(lay: GridLayout, edges: readonly GridEdgeIn[]): number {
@@ -146,32 +150,70 @@ export function gridOrderCost(lay: GridLayout, edges: readonly GridEdgeIn[]): nu
 
 const MAX_PERMUTE = 5;
 
-/** Reorder the nodes of each cell (and of each spanning line) for the cheapest arrows; a few sweeps. */
-function orderNodes(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOptions, edges: readonly GridEdgeIn[]): GridNodeIn[] {
+const MAX_STACK = 4;
+
+/**
+ * Reorder the nodes of each cell (and of each spanning line) for the cheapest arrows, and choose
+ * per cell between a row of nodes and a stack (one above the other: a source feeding two nodes of
+ * a cell reaches both without passing the first); a few sweeps.
+ */
+function orderNodes(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOptions, edges: readonly GridEdgeIn[]): { order: GridNodeIn[]; stack: Set<string> } {
   let order = [...nodes];
+  let stack = new Set<string>();
   const groupKey = (n: GridNodeIn) => `${n.row ?? "*"}/${n.col ?? "*"}`;
   const keys = [...new Set(order.map(groupKey))].filter((k) => order.filter((n) => groupKey(n) === k).length > 1);
-  if (!keys.length) return order;
-  let best = gridOrderCost(placeGrid(g, order, o), edges);
+  if (!keys.length) return { order, stack };
+  const costOf = (ord: readonly GridNodeIn[], st: ReadonlySet<string>) => {
+    const lay = placeGrid(g, ord, o, st);
+    return gridOrderCost(lay, edges) + AREA_COST * lay.width * lay.height;
+  };
+  let best = costOf(order, stack);
   for (let sweep = 0; sweep < 4; sweep++) {
     let improved = false;
     for (const k of keys) {
       const slots = order.map((n, i) => (groupKey(n) === k ? i : -1)).filter((i) => i >= 0);
       const members = slots.map((i) => order[i]);
-      for (const perm of orderings(members.length)) {
-        const next = [...order];
-        perm.forEach((m, si) => (next[slots[si]] = members[m]));
-        const c = gridOrderCost(placeGrid(g, next, o), edges);
-        if (c < best - 1e-6) {
-          best = c;
-          order = next;
-          improved = true;
+      // Cells (not spanning lines) may stack a few nodes.
+      const canStack = !k.includes("*") && members.length <= MAX_STACK;
+      for (const stacked of canStack ? [false, true] : [false]) {
+        const st = new Set(stack);
+        if (stacked) st.add(k);
+        else st.delete(k);
+        for (const perm of orderings(members.length)) {
+          const next = [...order];
+          perm.forEach((m, si) => (next[slots[si]] = members[m]));
+          const c = costOf(next, st);
+          if (c < best - 1e-6) {
+            best = c;
+            order = next;
+            stack = st;
+            improved = true;
+          }
         }
+      }
+    }
+    // Counterpart cells (one per AZ) read best arranged alike: try stacking a whole column, or a
+    // whole row, at once.
+    const multi = (r: string, c: string) => order.filter((n) => n.row === r && n.col === c).length > 1;
+    const bands: string[][] = [
+      ...g.columns.map((c) => g.rows.filter((r) => multi(r.id, c.id)).map((r) => cellKey(r.id, c.id))),
+      ...g.rows.map((r) => g.columns.filter((c) => multi(r.id, c.id)).map((c) => cellKey(r.id, c.id))),
+    ].filter((b) => b.length > 1 && b.every((k) => order.filter((n) => groupKey(n) === k).length <= MAX_STACK));
+    for (const band of bands) {
+      const on = band.every((k) => stack.has(k));
+      const st = new Set(stack);
+      for (const k of band) if (on) st.delete(k);
+      else st.add(k);
+      const c = costOf(order, st);
+      if (c < best - 1e-6) {
+        best = c;
+        stack = st;
+        improved = true;
       }
     }
     if (!improved) break;
   }
-  return order;
+  return { order, stack };
 }
 
 /** Orderings of n items to try: every permutation for a few, else each single swap. */
@@ -211,7 +253,9 @@ function linesCross(p1: Point, p2: Point, q1: Point, q2: Point): boolean {
   return ((d1 > 1e-6 && d2 < -1e-6) || (d1 < -1e-6 && d2 > 1e-6)) && ((d3 > 1e-6 && d4 < -1e-6) || (d3 < -1e-6 && d4 > 1e-6));
 }
 
-function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOptions): GridLayout {
+/** `stack`: cells ("row/col") whose nodes sit one above the other instead of in a row. */
+export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOptions, stack: ReadonlySet<string> = new Set()): GridLayout {
+  const vgap = 36; // between stacked nodes
   const gap = o.gap ?? 48;
   const pad = o.pad ?? 20;
   const inset = 14; // cell inside its column band
@@ -230,6 +274,16 @@ function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOp
   const colSpan = (c: string) => nodes.filter((n) => n.col === c && n.row === null);
   const lineWidth = (list: readonly GridNodeIn[]) => list.reduce((s, n) => s + n.width, 0) + gap * Math.max(0, list.length - 1);
   const lineHeight = (list: readonly GridNodeIn[]) => Math.max(0, ...list.map((n) => n.height));
+  // A cell's content: a row of nodes, or a stack.
+  const stacked = (r: string, c: string) => stack.has(cellKey(r, c));
+  const contentW = (r: string, c: string) => {
+    const list = inCell(r, c);
+    return stacked(r, c) ? Math.max(0, ...list.map((n) => n.width)) : lineWidth(list);
+  };
+  const contentH = (r: string, c: string) => {
+    const list = inCell(r, c);
+    return stacked(r, c) ? list.reduce((s, n) => s + n.height, 0) + vgap * Math.max(0, list.length - 1) : lineHeight(list);
+  };
   // A row / column with spanning nodes and nothing in its cells: its cells are drawn short.
   const emptyRow = (r: string) => rowSpan(r).length > 0 && g.columns.every((c) => !inCell(r, c.id).length);
   const emptyCol = (c: string) => colSpan(c).length > 0 && g.rows.every((r) => !inCell(r.id, c).length);
@@ -242,8 +296,8 @@ function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOp
     for (const c of g.columns) {
       const list = inCell(r.id, c.id);
       const title = cellTitle(r, c);
-      cellW.set(cellKey(r.id, c.id), Math.max(140, lineWidth(list) + pad * 2, o.titleWidth(title)));
-      cellH.set(cellKey(r.id, c.id), o.titleHeight(title) + (list.length ? lineHeight(list) + pad * 2 : pad * 2));
+      cellW.set(cellKey(r.id, c.id), Math.max(140, contentW(r.id, c.id) + pad * 2, o.titleWidth(title)));
+      cellH.set(cellKey(r.id, c.id), o.titleHeight(title) + (list.length ? contentH(r.id, c.id) + pad * 2 : pad * 2));
     }
   }
   const rowTitleH = (r: GridBand) => Math.max(...g.columns.map((c) => o.titleHeight(cellTitle(r, c))));
@@ -268,13 +322,13 @@ function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOp
       let start = 0;
       for (const r of g.rows) {
         const list = inCell(r.id, c.id);
-        if (list.length) start = Math.max(start, o.titleTextEnd!(cellTitle(r, c)) + 18 - list[0].width / 2);
+        if (list.length) start = Math.max(start, o.titleTextEnd!(cellTitle(r, c)) + 18 - (stacked(r.id, c.id) ? contentW(r.id, c.id) : list[0].width) / 2);
       }
       if (start <= 0) return;
       laneStart.set(c.id, start);
       const cw = colW[ci] - inset * 2;
       for (const r of g.rows) {
-        const L = lineWidth(inCell(r.id, c.id));
+        const L = contentW(r.id, c.id);
         if (L && start > (cw - L) / 2) colW[ci] = Math.max(colW[ci], start + L + (cw - L) / 2 + inset * 2);
       }
     });
@@ -349,9 +403,16 @@ function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOp
       }
       cells.set(cellKey(r.id, c.id), box);
       const list = inCell(r.id, c.id);
-      const L = lineWidth(list);
+      const L = contentW(r.id, c.id);
       const start = Math.max((box.width - L) / 2, laneStart.get(c.id) ?? 0);
-      placeLine(list, box.x + start + L / 2, box.y + th + (box.height - th) / 2);
+      const cy = box.y + th + (box.height - th) / 2;
+      if (stacked(r.id, c.id)) {
+        let ny = cy - contentH(r.id, c.id) / 2;
+        for (const n of list) {
+          out.set(n.id, { x: box.x + start + L / 2 - n.width / 2, y: ny, width: n.width, height: n.height });
+          ny += n.height + vgap;
+        }
+      } else placeLine(list, box.x + start + L / 2, cy);
     });
     if (midCol >= 0 && rowSpan(r.id).length) placeLine(rowSpan(r.id), colX[midCol] + colW[midCol] + colGaps[midCol] / 2, lineY);
     y = top + h;
@@ -372,60 +433,9 @@ function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOp
   return { width, height, nodes: out, columns, cells };
 }
 
-const SIDES: readonly Side[] = ["right", "left", "bottom", "top"];
-/** Positions along a side, used in turn so arrows leaving one side don't share a port. */
-const SLOTS = [0.5, 0.3, 0.7, 0.18, 0.82];
+export { routeBetweenBoxes } from "./router";
 
-/** What a route costs against routes already drawn: crossing one, and running along one (worse). */
-const CROSS_COST = 60;
-const ALONG_COST = 400;
-
-function softCost(points: readonly Point[], others: readonly (readonly Seg[])[]): number {
-  const mine = coreSegments(points);
-  let c = 0;
-  for (const segs of others) {
-    for (const p of mine) {
-      for (const q of segs) {
-        if (runsOverlap(p, q)) c += ALONG_COST;
-        else if (runsCross(p, q)) c += CROSS_COST;
-      }
-    }
-  }
-  return c;
-}
-
-/**
- * An orthogonal route from box `a` to box `b` that keeps clear of `obstacles` (and, more tightly,
- * of `walls`): every pair of sides is tried, with straight ports when the sides face each other,
- * and the cheapest clear route wins; `others` (routes already drawn) make crossing or running along
- * them cost extra. `slot(box id, side)` gives the port position along a side (default the middle).
- */
-export function routeBetweenBoxes(
-  a: Box,
-  b: Box,
-  obstacles: readonly Box[],
-  slot: (end: "a" | "b", side: Side) => number = () => 0.5,
-  opts: { walls?: readonly Box[]; others?: readonly (readonly Seg[])[] } = {},
-): { points: Point[]; startSide: Side; endSide: Side; cost: number; soft: number } {
-  let best: { points: Point[]; cost: number; soft: number; startSide: Side; endSide: Side } | null = null;
-  const others = opts.others ?? [];
-  for (const s of SIDES) {
-    for (const t of SIDES) {
-      const ports = [{ start: portPoint(a, s, slot("a", s), ELBOW_GAP), end: portPoint(b, t, slot("b", t), ELBOW_GAP) }];
-      const al = alignedPorts(a, s, b, t, 0.5, { explicit: false, gap: ELBOW_GAP });
-      if (al.straight) ports.unshift({ start: al.start, end: al.end });
-      for (const p of ports) {
-        const r = routeAround({ start: p.start, startSide: s, end: p.end, endSide: t, startBox: a, endBox: b, obstacles, walls: opts.walls });
-        const soft = others.length ? softCost(r.points, others) : 0;
-        const cost = r.cost + (r.ok ? 0 : 100000) + soft;
-        if (!best || cost < best.cost) best = { points: r.points, cost, soft, startSide: s, endSide: t };
-      }
-    }
-  }
-  return best!;
-}
-
-/** An arrow to route; `weight` orders them (main path first) and scales what it costs. */
+/** An arrow to route; `weight` orders them (main path first). */
 export interface GridRouteEdge {
   id: string;
   from: string;
@@ -434,66 +444,11 @@ export interface GridRouteEdge {
 }
 
 /**
- * Routes for arrows the ELK layout could not route (those touching a grid). Main-path arrows go
- * first, then shorter ones; each avoids every other node and the `walls` (zone titles), and is
- * charged for crossing or running along arrows already routed. Ends take the next free port
- * position on a side so arrows leaving one side fan out. Then each arrow is taken up and routed
- * again against all the others (twice), and kept when that is cheaper.
+ * Routes between boxes with mydraw's router (shared/router.ts), no zones: main-path arrows first,
+ * each charged for crossing or running along the others, then rip-up and reroute. `walls` are kept
+ * a small distance from.
  */
 export function routeEdges(edges: readonly GridRouteEdge[], boxes: ReadonlyMap<string, Box>, walls: readonly Box[] = []): Map<string, Point[]> {
-  const mid = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
-  const span = (e: GridRouteEdge) => {
-    const a = boxes.get(e.from);
-    const b = boxes.get(e.to);
-    return a && b ? Math.abs(mid(a).x - mid(b).x) + Math.abs(mid(a).y - mid(b).y) : 0;
-  };
-  const list = edges.filter((e) => boxes.has(e.from) && boxes.has(e.to)).sort((p, q) => (q.weight ?? 1) - (p.weight ?? 1) || span(p) - span(q));
-  const used = new Map<string, number>();
-  const key = (id: string, side: Side) => `${id}|${side}`;
-  const routes = new Map<string, { points: Point[]; segs: Seg[]; cost: number; soft: number; sides: [Side, Side] }>();
-
-  const route = (e: GridRouteEdge) => {
-    const a = boxes.get(e.from)!;
-    const b = boxes.get(e.to)!;
-    const obstacles = [...boxes].filter(([id]) => id !== e.from && id !== e.to).map(([, box]) => box);
-    const ws = walls.filter((w) => !overlaps(w, a) && !overlaps(w, b));
-    const slot = (end: "a" | "b", side: Side) => SLOTS[Math.min(used.get(key(end === "a" ? e.from : e.to, side)) ?? 0, SLOTS.length - 1)];
-    const others = [...routes].filter(([id]) => id !== e.id).map(([, r]) => r.segs);
-    const r = routeBetweenBoxes(a, b, obstacles, slot, { walls: ws, others });
-    return { points: r.points, segs: coreSegments(r.points), cost: r.cost, soft: r.soft, sides: [r.startSide, r.endSide] as [Side, Side] };
-  };
-  const take = (e: GridRouteEdge, r: { sides: [Side, Side] }, d: number) => {
-    used.set(key(e.from, r.sides[0]), (used.get(key(e.from, r.sides[0])) ?? 0) + d);
-    used.set(key(e.to, r.sides[1]), (used.get(key(e.to, r.sides[1])) ?? 0) + d);
-  };
-
-  for (const e of list) {
-    const r = route(e);
-    routes.set(e.id, r);
-    take(e, r, 1);
-  }
-  // Rip up and reroute: an early arrow did not know about the ones routed after it.
-  for (let pass = 0; pass < 2; pass++) {
-    let changed = false;
-    for (const e of list) {
-      const old = routes.get(e.id)!;
-      routes.delete(e.id);
-      take(e, old, -1);
-      const others = [...routes.values()].map((r) => r.segs);
-      const now = route(e);
-      // The old route, costed against today's neighbours.
-      const soft = softCost(old.points, others);
-      const before = old.cost - old.soft + soft;
-      const keep = now.cost < before - 1 ? now : { ...old, cost: before, soft };
-      if (keep === now) changed = true;
-      routes.set(e.id, keep);
-      take(e, keep, 1);
-    }
-    if (!changed) break;
-  }
-  return new Map([...routes].map(([id, r]) => [id, r.points]));
-}
-
-function overlaps(p: Box, q: Box): boolean {
-  return p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
+  const routes = routeDiagram({ nodes: new Map([...boxes].map(([id, b]) => [id, { ...b }])), zones: new Map(), edges, walls }, { tidy: false });
+  return new Map(routes.map((r) => [r.id, r.points]));
 }

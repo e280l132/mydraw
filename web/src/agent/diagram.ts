@@ -14,18 +14,21 @@ import { convertToExcalidrawElements, newElementWith } from "@excalidraw/excalid
 import { END_LABEL_KEY, endLabelRef } from "../../../shared/endLabels";
 import type { ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFileData, BinaryFiles, DataURL } from "@excalidraw/excalidraw/types";
-import { tint, zoneColors, zoneDepths, type DiagramEdge, type DiagramNode, type DiagramSpec } from "../../../shared/diagram";
+import { tint, transposeGrid, zoneColors, zoneDepths, type DiagramEdge, type DiagramNode, type DiagramSpec } from "../../../shared/diagram";
 import type { Box, Point } from "../../../shared/geometry";
 import { translateLayout, type LayoutAlgorithm, type LayoutDirection, type LayoutInput, type LayoutResult } from "../../../shared/layout";
-import { cellKey, gridZoneIds, layoutGrid, routeEdges, type GridEdgeIn } from "../../../shared/gridLayout";
+import { cellKey, gridZoneIds, layoutGrid, type GridEdgeIn } from "../../../shared/gridLayout";
+import { routeDiagram } from "../../../shared/router";
 import { BADGE_OFFSET, pointAlong } from "../../../shared/stepBadges";
-import { layoutBest, qualitySummary, translateRoutes, VARIANTS } from "../../../shared/layoutBest";
+import { layoutBest, qualitySummary, translateRoutes, VARIANTS, type LayoutBestResult } from "../../../shared/layoutBest";
+import { straightenLayout } from "../../../shared/straighten";
+import { qualityScene } from "../../../shared/layoutPipeline";
 import { measureQuality } from "../../../shared/diagramQuality";
 import { qualityInputOf } from "../../../shared/lintQuality";
 import { byReadingOrder, inferDirection, nodeOverlaps, OVERLAP_WEIGHT, overlapArea, tidyLayout } from "../../../shared/tidy";
 import { anyPinned, clearOfPinned, heldBy, insideAny } from "../../../shared/pin";
 import { heldInScene } from "../pinOps";
-import { labelOffsetLimit, separateParallel } from "../../../shared/edgeTidy";
+import { labelOffsetLimit, tidyRoutes } from "../../../shared/edgeTidy";
 import { distToPolyline } from "../../../shared/labelGuard";
 import type { LibraryItem } from "../../../shared/library";
 import { resolveColor } from "../../../shared/palettes";
@@ -346,6 +349,12 @@ interface NodePlan {
  * Lay out a diagram with ELK and turn it into elements: zones (behind), arrows, then nodes.
  * `items` maps each node's `icon` reference to a library item (null: not found -> plain shape).
  */
+/** A grid with rows and columns swapped is kept when it scores below this share of the original. */
+const GRID_SWAP_GAIN = 0.85;
+/** How many of ELK's best layouts are routed again by mydraw's router, and the time allowed. */
+const LAYOUT_CANDIDATES = 3;
+const CANDIDATE_BUDGET_MS = 2500;
+
 /** Space between a labelled grid's outer zone and the grid. */
 const GRID_OUTER_PAD = 20;
 
@@ -583,46 +592,131 @@ export async function buildDiagram(
       for (const [id, w] of weights) if (w === "primary" || w === "secondary") emphasis[w].push(id);
     }
   }
-  const zoneSizes = new Map((spec.zones ?? []).map((z) => [z.id, zoneTitleSize(z.label, fonts.zone, look.zoneTitle.size)]));
-
-  // A grid (tiers x availability zones) is laid out on its own and enters ELK as one fixed node;
-  // its nodes and zones are put back after the layout, and arrows touching it are routed afterwards.
   // How much an arrow matters to the grid's node order and routing: main path first.
   const edgeWeight = (e: DiagramEdge): number => {
     const w = e.weight ?? (e.kind ? spec.kinds?.[e.kind]?.weight : undefined);
     return w === "primary" ? 2 : w === "secondary" ? 0.5 : 1;
   };
-  const grid = spec.grid
-    ? planGrid(
-        spec,
-        plans,
-        (l) => zoneTitleSize(l, fonts.zone, look.zoneTitle.size),
-        edges.map((e) => ({ from: e.from, to: e.to, weight: edgeWeight(e) })),
-      )
-    : null;
-  const elkNodes = spec.nodes.filter((n) => !grid?.members.has(n.id)).map((n) => ({ id: n.id, width: plans.get(n.id)!.width, height: plans.get(n.id)!.height, zone: n.zone }));
-  if (grid) elkNodes.push({ id: grid.placeholder, width: grid.box.width, height: grid.box.height, zone: grid.parent });
-  const elkEdges: LayoutInput["edges"] = [];
-  const seenPairs = new Set<string>();
-  for (const e of edges) {
-    const from = grid?.inside(e.from) ? grid.placeholder : e.from;
-    const to = grid?.inside(e.to) ? grid.placeholder : e.to;
-    if (from === to) continue;
-    const proxied = from !== e.from || to !== e.to;
-    if (proxied && seenPairs.has(`${from}>${to}`)) continue;
-    seenPairs.add(`${from}>${to}`);
-    const m = e.label && !proxied ? measureText(e.label, look.edgeLabel.size, fonts.edge) : null;
-    elkEdges.push({ id: e.id!, from, to, label: m ? { width: m.width + 8, height: m.height + 4 } : undefined });
+  // Label sizes: ELK leaves room for them, the router and the label placement keep them clear.
+  const labelSize = new Map(
+    edges
+      .filter((e) => e.label)
+      .map((e) => {
+        const m = measureText(e.label!, e.labelSize ?? look.edgeLabel.size, fonts.edge);
+        return [e.id!, { width: m.width + 8, height: m.height + 4 }] as const;
+      }),
+  );
+  const titleSizeOf = (l: string | undefined) => zoneTitleSize(l, fonts.zone, look.zoneTitle.size);
+
+  /**
+   * Lay out one version of the spec and route its arrows: ELK (best of a few option sets), the
+   * grid laid out apart and its arrows routed by mydraw's router against ELK's, then the whole
+   * diagram routed by mydraw's router alone; whichever routing measures better is kept. The score
+   * is measured on the routes as drawn.
+   */
+  const arrange = async (sp: DiagramSpec) => {
+    const zs = new Map((sp.zones ?? []).map((z) => [z.id, titleSizeOf(z.label)]));
+    // A grid (tiers x availability zones) is laid out on its own and enters ELK as one fixed node;
+    // its nodes and zones are put back after the layout.
+    const grid = sp.grid ? planGrid(sp, plans, titleSizeOf, edges.map((e) => ({ from: e.from, to: e.to, weight: edgeWeight(e) }))) : null;
+    const elkNodes = sp.nodes.filter((n) => !grid?.members.has(n.id)).map((n) => ({ id: n.id, width: plans.get(n.id)!.width, height: plans.get(n.id)!.height, zone: n.zone }));
+    if (grid) elkNodes.push({ id: grid.placeholder, width: grid.box.width, height: grid.box.height, zone: grid.parent });
+    const elkEdges: LayoutInput["edges"] = [];
+    const seenPairs = new Set<string>();
+    for (const e of edges) {
+      const from = grid?.inside(e.from) ? grid.placeholder : e.from;
+      const to = grid?.inside(e.to) ? grid.placeholder : e.to;
+      if (from === to) continue;
+      const proxied = from !== e.from || to !== e.to;
+      if (proxied && seenPairs.has(`${from}>${to}`)) continue;
+      seenPairs.add(`${from}>${to}`);
+      elkEdges.push({ id: e.id!, from, to, label: proxied ? undefined : labelSize.get(e.id!) });
+    }
+    const best = await layoutBest({
+      nodes: elkNodes,
+      zones: (sp.zones ?? []).filter((z) => !grid?.zones.has(z.id)).map((z) => ({ id: z.id, parent: z.parent, ...zs.get(z.id)! })),
+      edges: elkEdges,
+      direction: sp.direction,
+      algorithm: sp.algorithm,
+      spacing: sp.spacing,
+    });
+    let layout = grid ? grid.expand(best.layout) : best.layout;
+    const nodeZone = new Map(sp.nodes.map((n) => [n.id, n.zone]));
+    const zoneParent = new Map((sp.zones ?? []).map((z) => [z.id, z.parent]));
+    const sceneOf = (l: LayoutResult) => ({
+      nodes: new Map([...l.nodes].map(([id, b]) => [id, { ...b, zone: nodeZone.get(id) }])),
+      zones: new Map(
+        [...l.zones].map(([id, b]) => {
+          const t = zs.get(id);
+          return [id, { ...b, parent: zoneParent.get(id), titleWidth: t ? Math.min(b.width, t.minWidth - ZONE_TITLE_X * 2 - 16) + 14 : 0, titleHeight: t ? t.titleHeight : 0 }] as const;
+        }),
+      ),
+    });
+    let qscene = sceneOf(layout);
+    const routerEdges = edges.map((e) => ({ id: e.id!, from: e.from, to: e.to, weight: edgeWeight(e), label: labelSize.get(e.id!) }));
+    let routes = new Map(best.routes.map((r) => [r.id, r]));
+    if (grid) {
+      // Arrows to or inside the grid: routed now that everything is placed, against ELK's others.
+      const touching = new Set(edges.filter((e) => grid.inside(e.from) || grid.inside(e.to)).map((e) => e.id!));
+      for (const id of touching) routes.delete(id);
+      const fixed = [...routes.values()];
+      for (const r of routeDiagram({ ...qscene, edges: routerEdges.filter((e) => touching.has(e.id)), fixed }, { tidy: false })) routes.set(r.id, r);
+      routes = new Map(tidyRoutes({ ...qscene, routes: [...routes.values()] }).map((r) => [r.id, r]));
+    }
+    let quality = measureQuality({ ...qscene, routes: [...routes.values()] });
+    let routing = grid ? "elk+mydraw" : "elk";
+    let variant = best.variant;
+    if (layout.orthogonal && edges.length) {
+      // ELK's best few layouts, as placed and with nodes slid level with their neighbours, each
+      // routed by mydraw's router: keep whichever measures best. ELK's ranking used its own
+      // routes, so its runner-up often routes better. Grids keep their cells (no sliding).
+      const started = performance.now();
+      const tries: { name: string; layout: LayoutResult; input: LayoutInput }[] = grid
+        ? [{ name: best.variant, layout, input: best.all[0]?.input }]
+        : best.all.slice(0, LAYOUT_CANDIDATES).flatMap((c) => {
+            const out = [{ name: c.name, layout: c.layout, input: c.input }];
+            const s = straightenLayout(c.layout, c.input, { weight: (id) => edgeWeight(edges.find((e) => e.id === id)!) });
+            if (s.moved) out.push({ name: `${c.name}+straightened`, layout: s.layout, input: c.input });
+            return out;
+          });
+      for (const t of tries) {
+        if (performance.now() - started > CANDIDATE_BUDGET_MS && t !== tries[0]) break;
+        const sc = sceneOf(t.layout);
+        const ours = routeDiagram({ ...sc, edges: routerEdges });
+        const q = measureQuality({ ...sc, routes: ours });
+        if (q.score < quality.score - 1e-6) {
+          routes = new Map(ours.map((r) => [r.id, r]));
+          quality = q;
+          routing = "mydraw";
+          layout = t.layout;
+          qscene = sc;
+          variant = t.name;
+        }
+      }
+    }
+    return { spec: sp, layout, routes, quality, variant, routing };
+  };
+
+  // The grid as given and with rows and columns swapped: the swap is kept when it is clearly cleaner.
+  let chosen = await arrange(spec);
+  let swappedGrid = false;
+  let swapped: DiagramSpec | null = null;
+  try {
+    swapped = transposeGrid(spec);
+  } catch {
+    swapped = null;
   }
-  const best = await layoutBest({
-    nodes: elkNodes,
-    zones: (spec.zones ?? []).filter((z) => !grid?.zones.has(z.id)).map((z) => ({ id: z.id, parent: z.parent, ...zoneSizes.get(z.id)! })),
-    edges: elkEdges,
-    direction: spec.direction,
-    algorithm: spec.algorithm,
-    spacing: spec.spacing,
-  });
-  let layout: LayoutResult = best.layout;
+  const candidates = [{ grid: "as given", score: Math.round(chosen.quality.score * 10) / 10, routing: chosen.routing }];
+  if (swapped) {
+    const alt = await arrange(swapped);
+    candidates.push({ grid: "rows and columns swapped", score: Math.round(alt.quality.score * 10) / 10, routing: alt.routing });
+    if (alt.quality.score < chosen.quality.score * GRID_SWAP_GAIN) {
+      chosen = alt;
+      swappedGrid = true;
+    }
+  }
+  spec = chosen.spec;
+  let layout: LayoutResult = chosen.layout;
 
   // Where: given, else right of the existing content, top-aligned.
   const live = scene.filter((e) => !e.isDeleted);
@@ -675,55 +769,11 @@ export async function buildDiagram(
     added.push({ ...line, customData: { mydrawTitleRule: true } } as El);
     origin = { x: origin.x, y: origin.y + 28 };
   }
+  const before = layout.bounds;
   layout = translateLayout(layout, origin);
-  let quality = best.quality;
-  // The tidied routes (arrows moved apart, labels on free stretches) move with the layout.
-  const tidied = new Map(translateRoutes(best.routes, layout.bounds.x - best.layout.bounds.x, layout.bounds.y - best.layout.bounds.y).map((r) => [r.id, r]));
-  if (grid) {
-    layout = grid.expand(layout);
-    // Arrows to or inside the grid: routed around every node and zone title now that all are
-    // placed; arrows leaving one side of a node take different ports. Zone ends route to the zone box.
-    const touching = edges.filter((e) => grid.inside(e.from) || grid.inside(e.to)).map((e) => ({ id: e.id!, from: e.from, to: e.to, weight: edgeWeight(e) }));
-    const ends = new Map(layout.nodes);
-    for (const e of touching) for (const id of [e.from, e.to]) if (!ends.has(id) && layout.zones.has(id)) ends.set(id, layout.zones.get(id)!);
-    const walls = (spec.zones ?? []).flatMap((z) => {
-      const b = layout.zones.get(z.id);
-      const t = zoneSizes.get(z.id);
-      // The title text itself (arrows may pass close by it, not through it).
-      return b && t && z.label ? [{ x: b.x + ZONE_TITLE_X - 4, y: b.y + ZONE_TITLE_Y - 4, width: Math.min(b.width, t.minWidth - ZONE_TITLE_X * 2 - 16) + 8, height: t.titleHeight - ZONE_TITLE_Y + 4 }] : [];
-    });
-    for (const [id, points] of routeEdges(touching, ends, walls)) {
-      const e = touching.find((x) => x.id === id)!;
-      tidied.set(id, { id, from: e.from, to: e.to, points });
-    }
-    // Runs that share a track (two arrows out of the ALB, an SQL arrow along a Traffic one) are
-    // slid apart like the ELK routes are; only the grid's arrows are taken from the result.
-    const nodeZone = new Map(spec.nodes.map((n) => [n.id, n.zone]));
-    const zoneParent = new Map((spec.zones ?? []).map((z) => [z.id, z.parent]));
-    const separated = separateParallel({
-      nodes: new Map([...layout.nodes].map(([id, b]) => [id, { ...b, zone: nodeZone.get(id) }])),
-      zones: new Map(
-        [...layout.zones].map(([id, b]) => {
-          const t = zoneSizes.get(id);
-          return [id, { ...b, parent: zoneParent.get(id), titleWidth: t ? t.minWidth : 0, titleHeight: t ? t.titleHeight : 0 }];
-        }),
-      ),
-      routes: [...tidied.values()],
-    });
-    const gridIds = new Set(touching.map((e) => e.id));
-    for (const r of separated) if (gridIds.has(r.id)) tidied.set(r.id, r);
-    // The layout's score left the grid's arrows out: score what will be drawn.
-    quality = measureQuality({
-      nodes: new Map([...layout.nodes].map(([id, b]) => [id, { ...b, zone: nodeZone.get(id) }])),
-      zones: new Map(
-        [...layout.zones].map(([id, b]) => {
-          const t = zoneSizes.get(id);
-          return [id, { ...b, parent: zoneParent.get(id), titleWidth: t ? Math.min(b.width, t.minWidth - ZONE_TITLE_X * 2 - 16) + 14 : 0, titleHeight: t ? t.titleHeight : 0 }];
-        }),
-      ),
-      routes: [...tidied.values()],
-    });
-  }
+  const quality = chosen.quality;
+  // The routes (arrows moved apart, labels on free stretches) move with the layout.
+  const tidied = new Map(translateRoutes([...chosen.routes.values()], layout.bounds.x - before.x, layout.bounds.y - before.y).map((r) => [r.id, r]));
 
   const byId: ElMap = new Map();
   // Zones, outermost first so inner ones draw on top.
@@ -1088,7 +1138,7 @@ export async function buildDiagram(
       diagram: diagramId,
       ...(pages ? { pages: pages.names } : {}),
       bounds: boundsOf(added),
-      quality: qualitySummary({ quality, variant: best.variant }),
+      quality: { ...qualitySummary({ quality, variant: chosen.variant }), routing: chosen.routing, ...(candidates.length > 1 ? { candidates } : {}), ...(swappedGrid ? { gridSwapped: true } : {}) },
       ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
       design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor, familyOf: fontNameById })),
       warnings: warnings.length ? warnings : undefined,
@@ -1573,6 +1623,15 @@ function makeRoom(c: Collected, scene: readonly El[], scopeIds: Set<string>, bef
   return updates;
 }
 
+/** ELK's best layout with its arrows routed again by mydraw's router (shared/router.ts), when that measures better. */
+function rerouted(best: LayoutBestResult, input: LayoutInput): LayoutBestResult & { routing: string } {
+  if (!best.layout.orthogonal || !(input.edges ?? []).length) return { ...best, routing: "elk" };
+  const scene = qualityScene(best.layout, input);
+  const routes = routeDiagram({ ...scene, edges: (input.edges ?? []).map((e) => ({ id: e.id, from: e.from, to: e.to, label: e.label })) });
+  const quality = measureQuality({ ...scene, routes });
+  return quality.score < best.quality.score - 1e-6 ? { ...best, routes, quality, routing: "mydraw" } : { ...best, routing: "elk" };
+}
+
 /** Excalidraw's own selection ids, widened to whole units by collectUnits. */
 export async function autoLayout(
   scene: readonly El[],
@@ -1614,8 +1673,7 @@ export async function autoLayout(
   const units = p.chainIsolated ? [...ordered.filter((u) => linked.has(u.id)), ...byReadingOrder(ordered.filter((u) => !linked.has(u.id)), "down")] : ordered;
   const font = st.currentItemFontFamily as number;
   const startBox = boundsOf([...units.flatMap((u) => u.members), ...zones]);
-  const best = await layoutBest(
-    {
+  const layoutIn: LayoutInput = {
       nodes: units.map((u) => ({ id: u.id, width: u.box.width, height: u.box.height, zone: u.zone })),
       zones: zones.map((z) => {
         const title = zoneTitleOf(z, map) as (El & { text: string }) | undefined;
@@ -1632,10 +1690,11 @@ export async function autoLayout(
       algorithm: p.algorithm,
       spacing: p.spacing,
       chainIsolated: p.chainIsolated,
-    },
-    // A re-layout of existing work is worth a bit more search than a fresh build: all variants.
-    { maxVariants: VARIANTS.length },
-  );
+    };
+  // A re-layout of existing work is worth a bit more search than a fresh build: all variants.
+  const elkBest = await layoutBest(layoutIn, { maxVariants: VARIANTS.length });
+  // mydraw's router on ELK's positions, kept when its routes measure better.
+  const best = rerouted(elkBest, layoutIn);
   // Never replace a drawing with a layout that measures worse (the user asked for tidier, not different).
   const better = (before: number, score: number) => score < before - Math.max(5, before * 0.05);
   const before = p.onlyIfBetter ? currentScore(c) : undefined;

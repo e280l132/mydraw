@@ -1103,6 +1103,7 @@ tool(
         rows: z.array(z.union([z.string(), z.object({ id: z.string(), label: z.string().optional(), kind: zone.shape.kind })])).describe("Top to bottom. Usually tiers (public / web / app / data subnets; kind subnet-public / subnet-private is read from the label); or the AZs when the tiers are the columns"),
         columns: z.array(z.union([z.string(), z.object({ id: z.string(), label: z.string().optional(), kind: zone.shape.kind })])).describe("Left to right, drawn as full-height bands. Usually availability zones (kind az: dashed); for a left-to-right flow make the tiers the columns and the AZs the rows"),
         cells: z.record(z.string(), z.string()).optional().describe('Cell titles that differ from the row label, by "row/column", e.g. {"public/az-a": "Public 10.0.1.0/24"}'),
+        fixed: z.boolean().optional().describe("Keep rows and columns as given. By default a grid that runs against the flow (AZ columns in a left-to-right diagram, AZ rows in a top-down one) is also tried swapped, and the swap is kept when it scores clearly better (quality.gridSwapped; zone ids then follow the swapped grid)"),
       })
       .optional()
       .describe(
