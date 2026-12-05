@@ -143,3 +143,67 @@ describe("grid spec normalizing", () => {
     expect(twice.nodes).toEqual(once.nodes);
   });
 });
+
+describe("grid layout: order, short cells, title lanes, routing against other arrows", () => {
+  // AZs as rows, tiers as columns (the way Claude drew it): two data nodes per AZ, replication between AZs.
+  const g: DiagramGrid = {
+    id: "g",
+    rows: [
+      { id: "a", label: "Availability Zone A" },
+      { id: "b", label: "Availability Zone B" },
+    ],
+    columns: [
+      { id: "pub", label: "Public" },
+      { id: "web", label: "Web" },
+      { id: "data", label: "Data" },
+    ],
+  };
+  const n = (id: string, row: string | null, col: string | null) => ({ id, width: 100, height: 90, row, col });
+  const nodes = [n("alb", null, "pub"), n("web-a", "a", "web"), n("web-b", "b", "web"), n("cache-a", "a", "data"), n("db-a", "a", "data"), n("db-b", "b", "data"), n("cache-b", "b", "data")];
+  const edges = [
+    { from: "web-a", to: "db-a", weight: 2 },
+    { from: "web-a", to: "cache-a" },
+    { from: "db-a", to: "db-b" },
+    { from: "cache-a", to: "cache-b" },
+  ];
+  const textEnd = (l?: string) => (l ? 14 + l.length * 8 : 0);
+  const lay = layoutGrid(g, nodes, { ...opts, edges, titleTextEnd: textEnd });
+  const cx = (id: string) => lay.nodes.get(id)!.x + lay.nodes.get(id)!.width / 2;
+
+  it("orders a cell's nodes so main-path targets come first and counterparts line up across AZs", () => {
+    expect(cx("db-a")).toBeLessThan(cx("cache-a"));
+    expect(cx("db-a")).toBeCloseTo(cx("db-b"), 0);
+    expect(cx("cache-a")).toBeCloseTo(cx("cache-b"), 0);
+  });
+  it("draws the empty cells of a column that only holds a spanning node short, with the node between them", () => {
+    const up = lay.cells.get("a/pub")!;
+    const low = lay.cells.get("b/pub")!;
+    expect(up.height).toBeLessThan(lay.cells.get("a/web")!.height);
+    const alb = lay.nodes.get("alb")!;
+    expect(alb.y).toBeGreaterThanOrEqual(up.y + up.height);
+    expect(alb.y + alb.height).toBeLessThanOrEqual(low.y);
+  });
+  it("keeps the vertical lane into a node clear of the cell's title text", () => {
+    const cell = lay.cells.get("b/data")!;
+    expect(lay.nodes.get("db-b")!.x + 50 - cell.x).toBeGreaterThan(textEnd("Availability Zone B"));
+  });
+  it("routes every arrow, the main-path one first and straight", () => {
+    const boxes = new Map([
+      ["a", { x: 0, y: 0, width: 80, height: 60 }],
+      ["b", { x: 400, y: 0, width: 80, height: 60 }],
+      ["c", { x: 0, y: 200, width: 80, height: 60 }],
+      ["d", { x: 400, y: 200, width: 80, height: 60 }],
+    ]);
+    const r = routeEdges(
+      [
+        { id: "ab", from: "a", to: "b", weight: 2 },
+        { id: "cb", from: "c", to: "b" },
+        { id: "ad", from: "a", to: "d" },
+      ],
+      boxes,
+    );
+    expect(r.size).toBe(3);
+    // The main-path arrow is straight.
+    expect(r.get("ab")!.length).toBe(2);
+  });
+});

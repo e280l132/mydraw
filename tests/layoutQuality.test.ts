@@ -6,9 +6,10 @@ import { aws, homelab } from "./fixtures/diagrams";
 
 // The two diagrams that looked sloppy: ELK's own layout had arrows on top of each other, labels under
 // arrows and nodes. layoutBest must beat the plain layout by a wide margin (numbers recorded when the
-// quality pass was built: homelab 1257 -> 447, aws 3286 -> 958).
+// quality pass was built: homelab 1257 -> 447, aws 3286 -> 958). Since zones get the root's
+// spacing the plain aws layout is far better already (1233), so for it only "better" is asked.
 describe("layout quality: the big diagrams", () => {
-  for (const [name, make, maxScore] of [["homelab", homelab, 520], ["aws", aws, 1100]] as const) {
+  for (const [name, make, maxScore, factor] of [["homelab", homelab, 520, 0.6], ["aws", aws, 1100, 0.9]] as const) {
     it(`${name}: far cleaner than the plain layout, within the time budget`, async () => {
       const input = make();
       const plain = qualityOfLayout(await layoutGraph(input), input);
@@ -16,14 +17,14 @@ describe("layout quality: the big diagrams", () => {
       const best = await layoutBest(input);
       const ms = Date.now() - t0;
 
-      expect(best.quality.score).toBeLessThan(plain.score * 0.6);
+      expect(best.quality.score).toBeLessThan(plain.score * factor);
       expect(best.quality.score).toBeLessThan(maxScore);
       // never worse than the plain layout, whatever variant won
       expect(best.quality.score).toBeLessThanOrEqual(Math.min(...best.tried.map((t) => t.score)) + 1e-9);
       expect(best.quality.metrics.labelCollision).toBeLessThanOrEqual(1);
       expect(best.quality.metrics.throughNode).toBe(0);
       expect(best.quality.metrics.edgeOverlap).toBeLessThanOrEqual(2);
-      expect(plain.metrics.labelCollision).toBeGreaterThanOrEqual(5);
+      expect(plain.metrics.labelCollision).toBeGreaterThanOrEqual(3);
       expect(ms).toBeLessThan(4000);
       expect(best.routes).toHaveLength(input.edges!.length);
     }, 60000);

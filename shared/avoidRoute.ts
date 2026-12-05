@@ -27,6 +27,8 @@ export interface AvoidRouteInput {
   endSide?: Side;
   /** Boxes to keep clear of (not the source and target: give those as startBox / endBox). */
   obstacles: readonly Box[];
+  /** Boxes to keep clear of at a small distance (zone titles: arrows may pass close by). */
+  walls?: readonly Box[];
   /** The source / target outlines: the route may not cross them, except for the stubs. */
   startBox?: Box;
   endBox?: Box;
@@ -308,7 +310,7 @@ export function routeAround(o: AvoidRouteInput): AvoidRoute {
     if (ahead > 0) {
       const across = DX[startDir] !== 0 ? Math.abs(o.end.y - o.start.y) : Math.abs(o.end.x - o.start.x);
       // Lined up with nothing in between: one straight segment.
-      if (across < 0.5 && !(o.waypoints ?? []).length && !o.obstacles.some((b) => crossesBox([o.start, o.end], b))) {
+      if (across < 0.5 && !(o.waypoints ?? []).length && ![...o.obstacles, ...(o.walls ?? [])].some((b) => crossesBox([o.start, o.end], b))) {
         return { points: [o.start, o.end], cost: ahead, ok: true };
       }
       // A short gap: the straight runs out of / into the shapes must not overshoot each other
@@ -351,7 +353,7 @@ function tryRoute(
   {
     // The source and target themselves are avoided less widely, so their stubs end outside.
     const own = Math.min(clearance, Math.max(0, stub - 4));
-    const all: Rect[] = [...obstacles.map((b) => inflate(b, clearance)), ...(o.startBox ? [inflate(o.startBox, own)] : []), ...(o.endBox ? [inflate(o.endBox, own)] : [])];
+    const all: Rect[] = [...obstacles.map((b) => inflate(b, clearance)), ...(o.walls ?? []).map((b) => inflate(b, Math.min(4, clearance))), ...(o.startBox ? [inflate(o.startBox, own)] : []), ...(o.endBox ? [inflate(o.endBox, own)] : [])];
     const legs: Leg[] = [];
     let prevDir: Dir | null = startDir;
     let ok = true;

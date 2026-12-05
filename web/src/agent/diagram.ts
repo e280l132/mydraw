@@ -17,7 +17,7 @@ import type { AppState, BinaryFileData, BinaryFiles, DataURL } from "@excalidraw
 import { tint, zoneColors, zoneDepths, type DiagramEdge, type DiagramNode, type DiagramSpec } from "../../../shared/diagram";
 import type { Box, Point } from "../../../shared/geometry";
 import { translateLayout, type LayoutAlgorithm, type LayoutDirection, type LayoutInput, type LayoutResult } from "../../../shared/layout";
-import { cellKey, gridZoneIds, layoutGrid, routeEdges } from "../../../shared/gridLayout";
+import { cellKey, gridZoneIds, layoutGrid, routeEdges, type GridEdgeIn } from "../../../shared/gridLayout";
 import { BADGE_OFFSET, pointAlong } from "../../../shared/stepBadges";
 import { layoutBest, qualitySummary, translateRoutes, VARIANTS } from "../../../shared/layoutBest";
 import { measureQuality } from "../../../shared/diagramQuality";
@@ -354,7 +354,12 @@ const GRID_OUTER_PAD = 20;
  * placeholder node of the grid's size, the node and zone ids it holds, and `expand` to put its
  * nodes and zones back at the placeholder's final position.
  */
-function planGrid(spec: DiagramSpec, plans: Map<string, { width: number; height: number }>, titleSize: (label: string | undefined) => { titleHeight: number; minWidth: number }) {
+function planGrid(
+  spec: DiagramSpec,
+  plans: Map<string, { width: number; height: number }>,
+  titleSize: (label: string | undefined) => { titleHeight: number; minWidth: number },
+  edges: readonly GridEdgeIn[],
+) {
   const g = spec.grid!;
   const zid = gridZoneIds(g);
   const members = new Set(spec.nodes.filter((n) => n.cell).map((n) => n.id));
@@ -368,7 +373,12 @@ function planGrid(spec: DiagramSpec, plans: Map<string, { width: number; height:
         const p = plans.get(n.id)!;
         return { id: n.id, width: p.width, height: p.height, row: row === "*" ? null : row, col: col === "*" ? null : col };
       }),
-    { titleHeight: (l) => (l ? titleSize(l).titleHeight : 4), titleWidth: (l) => (l ? titleSize(l).minWidth : 0) },
+    {
+      titleHeight: (l) => (l ? titleSize(l).titleHeight : 4),
+      titleWidth: (l) => (l ? titleSize(l).minWidth : 0),
+      titleTextEnd: (l) => (l ? titleSize(l).minWidth - ZONE_TITLE_X - 16 : 0),
+      edges,
+    },
   );
   const outerTitle = zid.outer ? titleSize(g.label).titleHeight : 0;
   const pad = zid.outer ? GRID_OUTER_PAD : 0;
@@ -577,7 +587,19 @@ export async function buildDiagram(
 
   // A grid (tiers x availability zones) is laid out on its own and enters ELK as one fixed node;
   // its nodes and zones are put back after the layout, and arrows touching it are routed afterwards.
-  const grid = spec.grid ? planGrid(spec, plans, (l) => zoneTitleSize(l, fonts.zone, look.zoneTitle.size)) : null;
+  // How much an arrow matters to the grid's node order and routing: main path first.
+  const edgeWeight = (e: DiagramEdge): number => {
+    const w = e.weight ?? (e.kind ? spec.kinds?.[e.kind]?.weight : undefined);
+    return w === "primary" ? 2 : w === "secondary" ? 0.5 : 1;
+  };
+  const grid = spec.grid
+    ? planGrid(
+        spec,
+        plans,
+        (l) => zoneTitleSize(l, fonts.zone, look.zoneTitle.size),
+        edges.map((e) => ({ from: e.from, to: e.to, weight: edgeWeight(e) })),
+      )
+    : null;
   const elkNodes = spec.nodes.filter((n) => !grid?.members.has(n.id)).map((n) => ({ id: n.id, width: plans.get(n.id)!.width, height: plans.get(n.id)!.height, zone: n.zone }));
   if (grid) elkNodes.push({ id: grid.placeholder, width: grid.box.width, height: grid.box.height, zone: grid.parent });
   const elkEdges: LayoutInput["edges"] = [];
@@ -654,19 +676,21 @@ export async function buildDiagram(
     origin = { x: origin.x, y: origin.y + 28 };
   }
   layout = translateLayout(layout, origin);
+  let quality = best.quality;
   // The tidied routes (arrows moved apart, labels on free stretches) move with the layout.
   const tidied = new Map(translateRoutes(best.routes, layout.bounds.x - best.layout.bounds.x, layout.bounds.y - best.layout.bounds.y).map((r) => [r.id, r]));
   if (grid) {
     layout = grid.expand(layout);
     // Arrows to or inside the grid: routed around every node and zone title now that all are
     // placed; arrows leaving one side of a node take different ports. Zone ends route to the zone box.
-    const touching = edges.filter((e) => grid.inside(e.from) || grid.inside(e.to)).map((e) => ({ id: e.id!, from: e.from, to: e.to }));
+    const touching = edges.filter((e) => grid.inside(e.from) || grid.inside(e.to)).map((e) => ({ id: e.id!, from: e.from, to: e.to, weight: edgeWeight(e) }));
     const ends = new Map(layout.nodes);
     for (const e of touching) for (const id of [e.from, e.to]) if (!ends.has(id) && layout.zones.has(id)) ends.set(id, layout.zones.get(id)!);
     const walls = (spec.zones ?? []).flatMap((z) => {
       const b = layout.zones.get(z.id);
       const t = zoneSizes.get(z.id);
-      return b && t && z.label ? [{ x: b.x, y: b.y, width: Math.min(b.width, t.minWidth), height: t.titleHeight }] : [];
+      // The title text itself (arrows may pass close by it, not through it).
+      return b && t && z.label ? [{ x: b.x + ZONE_TITLE_X - 4, y: b.y + ZONE_TITLE_Y - 4, width: Math.min(b.width, t.minWidth - ZONE_TITLE_X * 2 - 16) + 8, height: t.titleHeight - ZONE_TITLE_Y + 4 }] : [];
     });
     for (const [id, points] of routeEdges(touching, ends, walls)) {
       const e = touching.find((x) => x.id === id)!;
@@ -688,6 +712,17 @@ export async function buildDiagram(
     });
     const gridIds = new Set(touching.map((e) => e.id));
     for (const r of separated) if (gridIds.has(r.id)) tidied.set(r.id, r);
+    // The layout's score left the grid's arrows out: score what will be drawn.
+    quality = measureQuality({
+      nodes: new Map([...layout.nodes].map(([id, b]) => [id, { ...b, zone: nodeZone.get(id) }])),
+      zones: new Map(
+        [...layout.zones].map(([id, b]) => {
+          const t = zoneSizes.get(id);
+          return [id, { ...b, parent: zoneParent.get(id), titleWidth: t ? Math.min(b.width, t.minWidth - ZONE_TITLE_X * 2 - 16) + 14 : 0, titleHeight: t ? t.titleHeight : 0 }];
+        }),
+      ),
+      routes: [...tidied.values()],
+    });
   }
 
   const byId: ElMap = new Map();
@@ -750,7 +785,7 @@ export async function buildDiagram(
   /** The grey second line of a node, centred at `cx` with its top at `y`, in the node's group. */
   const subtitleEl = (n: DiagramNode, cx: number, y: number, groupIds: readonly string[]): El => {
     const [t] = convertToExcalidrawElements([
-      { type: "text", x: cx, y, text: n.subtitle!, fontSize: look.nodeSubtitle.size, fontFamily: fonts.nodeSub as never, strokeColor: readable(look.muted, plans.get(n.id)?.shape?.captionBelow || plans.get(n.id)?.icon ? st.viewBackgroundColor : fillOf(n)), textAlign: "center" } as never,
+      { type: "text", x: cx, y, text: n.subtitle!, fontSize: look.nodeSubtitle.size, fontFamily: fonts.nodeSub as never, strokeColor: readable(look.muted, plans.get(n.id)?.shape?.captionBelow || plans.get(n.id)?.icon ? zoneBackdrop(n.zone) : fillOf(n)), textAlign: "center" } as never,
     ]);
     return { ...t, x: cx - t.width / 2, groupIds: [...groupIds], customData: { mydrawSubtitleOf: n.id }, ...(opacityOf(n) !== undefined ? { opacity: opacityOf(n) } : {}) } as El;
   };
@@ -1053,7 +1088,7 @@ export async function buildDiagram(
       diagram: diagramId,
       ...(pages ? { pages: pages.names } : {}),
       bounds: boundsOf(added),
-      quality: qualitySummary(best),
+      quality: qualitySummary({ quality, variant: best.variant }),
       ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
       design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor, familyOf: fontNameById })),
       warnings: warnings.length ? warnings : undefined,

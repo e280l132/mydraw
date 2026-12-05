@@ -137,6 +137,12 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
     ...(layered ? input.elkOptions : {}),
   };
 
+  // Spacing is read per compound node: zones get the root's,
+  // else everything inside a zone is laid out with ELK's tight defaults (20 px between layers).
+  const inherited = Object.fromEntries(
+    Object.entries(layoutOptions).filter(([k]) => k.startsWith("elk.spacing.") || k.startsWith("elk.layered.spacing.")),
+  );
+
   // Build the nested ELK graph: zones are compound nodes.
   const byId = new Map<string, ElkNode>();
   const root: ElkNode = { id: "__root", layoutOptions, children: [], edges: [] };
@@ -147,6 +153,7 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
       width: z.minWidth,
       height: z.titleHeight + pad * 2,
       layoutOptions: {
+        ...(layered ? inherited : {}),
         "elk.padding": `[top=${z.titleHeight + pad},left=${pad},bottom=${pad},right=${pad}]`,
         "elk.nodeSize.constraints": "[MINIMUM_SIZE]",
         "elk.nodeSize.minimum": `(${z.minWidth},${z.titleHeight + pad * 2})`,
