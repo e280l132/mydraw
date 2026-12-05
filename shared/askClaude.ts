@@ -3,6 +3,7 @@
 // `--output-format stream-json` lines. The process itself runs in app/src/askClaude.ts, the panel is
 // web/src/AskClaude.tsx. Tested in tests/askClaude.test.ts.
 import { conventionsFor } from "./conventions";
+import { exemplarFor, exemplarText } from "./exemplars";
 import { helpForQuestion, isHowToQuestion } from "./helpTopics";
 import { READ_ONLY_TOOLS } from "./agent";
 import { DESIGN_GUIDE, DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "./recipes";
@@ -147,8 +148,9 @@ export function askSystemPrompt(req: AskRequest): string {
     "Look before you change: get_scene (and screenshot when the layout matters). Each tool call is one undo step for the user, so prefer a few well-aimed calls over many tiny ones.",
     "Do not save, export, copy to the clipboard, open or create drawings, or change the stencil library, themes or presets unless the user asked for exactly that.",
     "If the request is unclear, make the smallest reasonable change and say what you assumed. Finish with 1-3 short plain sentences for the user (no headings, no lists): what you changed, or why you changed nothing.",
-    "When you build or add to a diagram, make it look good: build_diagram's default look (polished) colours nodes by role, give nodes a `role` when the guess from label/icon would be wrong, set arrow `kind`s and `weight` primary on the main path, give zones a `kind`, and follow this guide:",
+    "Make every diagram you build or touch look like a showcase piece, however simple: build_diagram's default look (polished) already gives role colours, icon cards, shadows, a title block and a legend; your job is the meaning behind it: a title and subtitle, icons for every named product, `role`s where the guess would be wrong, arrow `kind`s, the hero path's edges weight primary, zone `kind`s. Follow this guide:",
     DESIGN_GUIDE,
+    ...exampleLines(req),
     ...domainLines(req),
     ...howToLines(req),
     ...(req.resume ? ["This continues the conversation in the Ask box: the user's new message refers to what you did or proposed before. Look at the drawing again (get_scene) before changing it: the user may have edited it meanwhile."] : []),
@@ -158,6 +160,12 @@ export function askSystemPrompt(req: AskRequest): string {
         ]
       : []),
   ].join("\n");
+}
+
+/** Ask and image runs: the example spec closest to the request (shared/exemplars.ts); more from get_examples. */
+function exampleLines(req: AskRequest): string[] {
+  if (req.mode !== "ask" && req.mode !== "image") return [];
+  return ["", exemplarText(exemplarFor(`${req.prompt}\n${req.drawing.title}`)), "(More examples: the get_examples tool.)"];
 }
 
 /** A "how do I …?" question: mydraw's own help on it, so Claude explains the app (menus, keys) and can offer to do it. */
@@ -425,4 +433,25 @@ export function checkPrompt(findings: readonly string[]): string {
     ...findings,
     "Fix these now within what the request allows (a rebuild from the spec with build_diagram {replace} is fine for a diagram you built), then take a screenshot to confirm. If one should stay as it is, say why in a few words. Finish with one short sentence on what you fixed.",
   ].join("\n");
+}
+
+// ---------- model advice ----------
+
+const BIG_TOPIC = /\b(architecture|aws|azure|gcp|google cloud|kubernetes|k8s|multi[- ]?az|infrastructure|microservices?|vpc|topology|data ?center|network map|platform)\b/i;
+const BUILDS = /\b(draw|build|create|make|design|diagram|redo|redraw|rebuild|map out|lay ?out|visuali[sz]e)\b/i;
+
+/**
+ * Whether Opus is worth suggesting for a request (the Ask box shows a hint; Sonnet stays the
+ * default). Opus judges layout and looks better on big or open-ended diagram work: rebuilding a
+ * picture, polishing or tidying a big drawing, and building an architecture from a description.
+ */
+export function suggestModel(o: { mode: AskRequest["mode"]; prompt: string; nodeCount: number; hasImage?: boolean }): AskModel | null {
+  if (o.mode === "document") return null;
+  if (o.mode === "image" || (o.mode === "ask" && o.hasImage && BUILDS.test(o.prompt))) return "opus";
+  if ((o.mode === "tidy" || o.mode === "polish") && o.nodeCount > 15) return "opus";
+  if (o.mode !== "ask") return null;
+  const words = o.prompt.trim().split(/\s+/).filter(Boolean).length;
+  if (BUILDS.test(o.prompt) && (BIG_TOPIC.test(o.prompt) || words > 40)) return "opus";
+  if (o.nodeCount > 25 && /\b(polish|redesign|restyle|clean ?up|improve|better|nicer|prettier|beautiful|amazing)\b/i.test(o.prompt)) return "opus";
+  return null;
 }

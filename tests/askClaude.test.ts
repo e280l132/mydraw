@@ -266,3 +266,16 @@ describe("check round", () => {
     expect(askPrompt({ ...base, mode: "polish", followUp: text })).toBe(text);
   });
 });
+
+describe("suggestModel", () => {
+  it("suggests Opus for big or open-ended diagram work only", async () => {
+    const { suggestModel } = await import("../shared/askClaude");
+    expect(suggestModel({ mode: "ask", prompt: "draw our AWS architecture with RDS and SQS", nodeCount: 0 })).toBe("opus");
+    expect(suggestModel({ mode: "ask", prompt: "make the title bigger", nodeCount: 40 })).toBeNull();
+    expect(suggestModel({ mode: "ask", prompt: "make this look amazing", nodeCount: 30 })).toBe("opus");
+    expect(suggestModel({ mode: "image", prompt: "", nodeCount: 0 })).toBe("opus");
+    expect(suggestModel({ mode: "polish", prompt: "", nodeCount: 5 })).toBeNull();
+    expect(suggestModel({ mode: "polish", prompt: "", nodeCount: 20 })).toBe("opus");
+    expect(suggestModel({ mode: "document", prompt: "", nodeCount: 100 })).toBeNull();
+  });
+});

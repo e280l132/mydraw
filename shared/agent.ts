@@ -96,6 +96,7 @@ export const READ_ONLY_TOOLS = [
   "screenshot",
   "lint_diagram",
   "get_conventions",
+  "get_examples",
   "list_rules",
   "list_data_sources",
   "list_versions",

@@ -4,7 +4,7 @@
 // checks find that, so build_diagram can report it (`design`), lint_diagram can list it
 // (design-* rules) and Ask Claude can send it back for one more round of fixes.
 import { hexToRgb } from "./colorMath";
-import { resolveColor } from "./palettes";
+import { PALETTES, resolveColor } from "./palettes";
 
 export const DESIGN_RULES = ["design-title", "design-legend", "design-hierarchy", "design-fonts", "design-contrast", "design-tiny-text", "design-text-overflow", "design-plain"] as const;
 export type DesignRule = (typeof DESIGN_RULES)[number];
@@ -95,10 +95,39 @@ export function contrastRatio(a: string | undefined, b: string | undefined): num
   return (l1 + 0.05) / (l2 + 0.05);
 }
 
+/** Every palette colour once, for `readable`. */
+let paletteHexes: string[] | null = null;
+const allPaletteHexes = () => (paletteHexes ??= [...new Set(PALETTES.flatMap((p) => Object.values(p.colors)).map((c) => c.toLowerCase()).filter((c) => /^#[0-9a-f]{6}$/.test(c)))]);
+
+/**
+ * `fg` if it reaches `min` contrast on `bg`, else the palette colour nearest to it that does (a
+ * darker shade of the same hue on a light background), so lint's palette snap keeps it readable.
+ * Non-colours pass through.
+ */
+export function readable(fg: string, bg: string | undefined, min = 4.5): string {
+  const f = resolveColor(fg);
+  const b = bg && bg !== "transparent" ? resolveColor(bg) : "#ffffff";
+  if (!f || !b || !/^#[0-9a-f]{6}$/i.test(f) || !/^#[0-9a-f]{6}$/i.test(b)) return fg;
+  if ((contrastRatio(f, b) ?? 21) >= min) return f;
+  const [r, g, bl] = hexToRgb(f);
+  let best: string | null = null;
+  let bestD = Infinity;
+  for (const c of allPaletteHexes()) {
+    if ((contrastRatio(c, b) ?? 0) < min) continue;
+    const [cr, cg, cb] = hexToRgb(c);
+    const d = (cr - r) ** 2 + (cg - g) ** 2 + (cb - bl) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best ?? (luminance(b) < 0.4 ? "#ffffff" : "#000000");
+}
+
 const short = (s: string) => (s.length > 30 ? `${s.slice(0, 29)}…` : s);
 
 /** Check how a diagram looks. `background` is the canvas colour (default white). */
-export function designCheck(elements: readonly DesignEl[], opts: { background?: string } = {}): DesignResult {
+export function designCheck(elements: readonly DesignEl[], opts: { background?: string; familyOf?: (fontFamily: number) => string | undefined } = {}): DesignResult {
   const live = elements.filter((e) => !e.isDeleted);
   const map = new Map(live.map((e) => [e.id, e]));
   const issues: DesignIssue[] = [];
@@ -106,11 +135,11 @@ export function designCheck(elements: readonly DesignEl[], opts: { background?: 
   const bg = opts.background && opts.background !== "transparent" ? opts.background : "#ffffff";
   const isLegend = (e: DesignEl) => !!e.customData?.mydrawLegend;
   const isZone = (e: DesignEl) => !!e.customData?.mydrawZone;
-  const isDecor = (e: DesignEl) => isLegend(e) || !!e.customData?.mydrawStep || !!e.customData?.mydrawSteps || !!e.customData?.mydrawBadgeOf;
+  const isDecor = (e: DesignEl) => isLegend(e) || !!e.customData?.mydrawStep || !!e.customData?.mydrawStepOf || !!e.customData?.mydrawSteps || !!e.customData?.mydrawBadgeOf || !!e.customData?.mydrawBadge;
 
   const nodes = live.filter((e) => !isZone(e) && !isDecor(e) && (e.customData?.mydrawNode === "icon" || ((e.type === "rectangle" || e.type === "ellipse" || e.type === "diamond") && (e.boundElements ?? []).some((b) => b.type === "text"))));
   const arrows = live.filter((e) => e.type === "arrow" && !isDecor(e));
-  const texts = live.filter((e) => e.type === "text" && (e.text ?? "").trim() && !e.customData?.mydrawLegend);
+  const texts = live.filter((e) => e.type === "text" && (e.text ?? "").trim() && !isDecor(e));
   const big = nodes.length >= MIN_NODES;
 
   // Title: a free text clearly larger than the labels, above the diagram.
@@ -136,20 +165,34 @@ export function designCheck(elements: readonly DesignEl[], opts: { background?: 
     }
   }
 
-  // Fonts: more than three families reads as noise.
-  const families = new Map<number, string>();
-  for (const t of texts) if (t.fontFamily !== undefined && !families.has(t.fontFamily)) families.set(t.fontFamily, t.id);
+  // Fonts: more than three families reads as noise (weights of one typeface are one family).
+  const familyName = (id: number) => (opts.familyOf?.(id) ?? String(id)).replace(/\s+(thin|extralight|light|regular|medium|semibold|bold|extrabold|black|italic)\b/gi, "").trim();
+  const families = new Map<string, string>();
+  for (const t of texts) if (t.fontFamily !== undefined && !families.has(familyName(t.fontFamily))) families.set(familyName(t.fontFamily), t.id);
   if (families.size > MAX_FONTS) {
     push("design-fonts", [...families.values()], `${families.size} font families: keep to 2-3 (a title font, a body font, a mono for IPs)`, "update_elements fontFamily on the odd ones out, or build_diagram typography");
   }
+
+  const filled = (e: DesignEl) => (e.backgroundColor && e.backgroundColor !== "transparent" ? e.backgroundColor : undefined);
+  const shapesBehind = live.filter((e) => (e.type === "rectangle" || e.type === "ellipse" || e.type === "diamond") && filled(e));
+  /** The fill under a free text's centre: the last filled shape there (zones, cards), else the canvas. */
+  const backdrop = (t: DesignEl): string => {
+    const cx = (t.x ?? 0) + (t.width ?? 0) / 2;
+    const cy = (t.y ?? 0) + (t.height ?? 0) / 2;
+    let fill = bg;
+    for (const e of shapesBehind) if (cx >= (e.x ?? 0) && cx <= (e.x ?? 0) + (e.width ?? 0) && cy >= (e.y ?? 0) && cy <= (e.y ?? 0) + (e.height ?? 0)) fill = filled(e)!;
+    return fill;
+  };
 
   // Contrast and size of every text against what is behind it.
   for (const t of texts) {
     const size = t.fontSize ?? 16;
     if (size < MIN_FONT_SIZE) push("design-tiny-text", [t.id], `${short((t.text ?? "").trim())} is ${size} px: too small to read`, `update_elements fontSize ${MIN_FONT_SIZE + 1} or more`);
     const container = t.containerId ? map.get(t.containerId) : undefined;
-    const behind = container && container.type !== "arrow" && container.backgroundColor && container.backgroundColor !== "transparent" ? container.backgroundColor : bg;
-    const ratio = contrastRatio(t.strokeColor, behind);
+    const behind = container && container.type !== "arrow" ? filled(container) ?? backdrop(t) : container ? bg : backdrop(t);
+    // Text on a drawn shape (database, hexagon, ...): its fill is inside the shape's SVG, unknown here.
+    const owner = container ?? (typeof t.customData?.mydrawSubtitleOf === "string" ? map.get(t.customData.mydrawSubtitleOf) : undefined);
+    const ratio = owner?.customData?.mydrawShape ? null : contrastRatio(t.strokeColor, behind);
     // Faded (muted) text is meant to recede.
     if (ratio !== null && (t.opacity ?? 100) >= 90 && ratio < (size >= 18 ? MIN_CONTRAST_LARGE : MIN_CONTRAST)) {
       push("design-contrast", [t.id, ...(container ? [container.id] : [])], `${short((t.text ?? "").trim())}: text ${t.strokeColor} on ${behind} has contrast ${ratio.toFixed(1)}:1`, "darken the text (a 700-900 shade) or lighten the fill (a 50-100 tint)");

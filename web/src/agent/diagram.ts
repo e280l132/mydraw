@@ -3,7 +3,7 @@
 // nothing here calls updateScene: callers commit the returned elements as one undo step.
 import { resolveShadowInput, withShadow } from "../../../shared/shadow";
 import { inferEdgeWeights } from "../../../shared/edgeInference";
-import { contrastRatio, designCheck, type DesignEl, type DesignResult } from "../../../shared/designCheck";
+import { designCheck, readable, type DesignEl, type DesignResult } from "../../../shared/designCheck";
 import { inferRole, isNodeRole, ROLE_STYLES, type RoleStyle } from "../../../shared/nodeRoles";
 import { DASH_KEY, dashPatch, isDashId, type StrokeStyleName } from "../../../shared/dash";
 import { canGradient, gradientPatch } from "../../../shared/gradient";
@@ -39,7 +39,7 @@ import { svgToDataURL } from "../../../shared/recolor";
 import { CAPTION_SHAPES, CAPTION_SHAPE_SIZE, isSvgShape, SHAPE_PADDING, shapeSvg, type ShapeSvgOptions, type SvgShape } from "../../../shared/shapeSvgs";
 import { edgeLook, kindStyles, lookOf, withTypography, type TextStyle } from "../../../shared/diagramLook";
 import { withOutline } from "../../../shared/textOutline";
-import { fontIdByName } from "../fontRegistry";
+import { fontIdByName, fontNameById } from "../fontRegistry";
 import {
   applyUpdates,
   boundsOf,
@@ -267,6 +267,8 @@ export interface ZoneOptions {
   locked?: boolean;
   parent?: string | null;
   customData?: Loose;
+  /** What the title sits on when the zone's own fill is transparent (the parent zone's fill). */
+  backdrop?: string;
 }
 
 /** A zone: tinted rectangle + title text (grouped, locked by default). Returns [rect, title?]. */
@@ -305,7 +307,8 @@ export function makeZone(o: ZoneOptions): El[] {
         text: o.label,
         fontSize: o.fontSize ?? ZONE_FONT_SIZE,
         fontFamily: o.fontFamily as never,
-        strokeColor: o.stroke,
+        // The border colour, darkened if it is too light to read on the zone's tint.
+        strokeColor: readable(o.stroke, o.fill && o.fill !== "transparent" ? o.fill : o.backdrop),
       } as never,
     ], { regenerateIds: false });
     out.push({ ...title, locked, groupIds: [g], customData: { mydrawZoneTitle: id } } as El);
@@ -626,7 +629,7 @@ export async function buildDiagram(
   }
   if (spec.subtitle) {
     const [t] = convertToExcalidrawElements([
-      { type: "text", x: origin.x, y: origin.y, text: spec.subtitle, fontSize: look.diagramSubtitle.size, fontFamily: fonts.subtitle as never, strokeColor: look.muted },
+      { type: "text", x: origin.x, y: origin.y, text: spec.subtitle, fontSize: look.diagramSubtitle.size, fontFamily: fonts.subtitle as never, strokeColor: readable(look.muted, st.viewBackgroundColor) },
     ]);
     added.push(t);
     blockWidth = Math.max(blockWidth, t.width);
@@ -695,6 +698,14 @@ export async function buildDiagram(
   const poolIds = new Set((spec.zones ?? []).filter((z) => z.pool).map((z) => z.id));
   const laneIndex = new Map<string, number>();
   for (const pid of poolIds) (spec.zones ?? []).filter((z) => z.parent === pid && z.kind === "lane").forEach((z, i) => laneIndex.set(z.id, i));
+  /** The nearest solid fill behind a zone: its parent's, or the parent's parent's, ..., else the canvas. */
+  const zoneBackdrop = (parent: string | undefined): string => {
+    for (let p = parent; p; p = (spec.zones ?? []).find((z) => z.id === p)?.parent) {
+      const f = colors.get(p)?.fill;
+      if (f && f !== "transparent") return f;
+    }
+    return st.viewBackgroundColor;
+  };
   for (const z of [...(spec.zones ?? [])].sort((a, b) => depths.get(a.id)! - depths.get(b.id)!)) {
     const c0 = colors.get(z.id)!;
     const c = laneIndex.has(z.id) && !z.fill && !z.color ? { ...c0, fill: laneIndex.get(z.id)! % 2 ? "#ffffff" : "#f8f9fa" } : c0;
@@ -709,6 +720,7 @@ export async function buildDiagram(
       roughness,
       fontFamily: fonts.zone,
       fontSize: look.zoneTitle.size,
+      backdrop: zoneBackdrop(z.parent),
       locked: z.locked,
       parent: z.parent,
       ...(c.kind || z.grid || z.pool || laneIndex.has(z.id)
@@ -738,7 +750,7 @@ export async function buildDiagram(
   /** The grey second line of a node, centred at `cx` with its top at `y`, in the node's group. */
   const subtitleEl = (n: DiagramNode, cx: number, y: number, groupIds: readonly string[]): El => {
     const [t] = convertToExcalidrawElements([
-      { type: "text", x: cx, y, text: n.subtitle!, fontSize: look.nodeSubtitle.size, fontFamily: fonts.nodeSub as never, strokeColor: look.muted, textAlign: "center" } as never,
+      { type: "text", x: cx, y, text: n.subtitle!, fontSize: look.nodeSubtitle.size, fontFamily: fonts.nodeSub as never, strokeColor: readable(look.muted, plans.get(n.id)?.shape?.captionBelow || plans.get(n.id)?.icon ? st.viewBackgroundColor : fillOf(n)), textAlign: "center" } as never,
     ]);
     return { ...t, x: cx - t.width / 2, groupIds: [...groupIds], customData: { mydrawSubtitleOf: n.id }, ...(opacityOf(n) !== undefined ? { opacity: opacityOf(n) } : {}) } as El;
   };
@@ -775,7 +787,7 @@ export async function buildDiagram(
         caption: n.label ?? n.id,
         fontFamily: c.f,
         fontSize: c.size,
-        strokeColor: stroke,
+        strokeColor: plan.icon && cardOf(n) && n.emphasis !== "muted" ? readable(stroke, cardOf(n)!.fill) : stroke,
         x: box.x,
         y: box.y,
         width: box.width,
@@ -799,7 +811,7 @@ export async function buildDiagram(
         caption: n.label ?? n.id,
         fontFamily: t.f,
         fontSize: t.size,
-        strokeColor: stroke,
+        strokeColor: n.emphasis === "muted" ? stroke : readable(stroke, fillOf(n)),
         x: box.x,
         y: box.y,
         labelInside: true,
@@ -834,7 +846,7 @@ export async function buildDiagram(
             roundness: shape === "ellipse" ? null : { type: 3 },
             link: n.link ?? null,
             ...(opacityOf(n) !== undefined ? { opacity: opacityOf(n) } : {}),
-            label: { text: n.label ?? n.id, fontSize: t.size, fontFamily: t.f as never, strokeColor: stroke },
+            label: { text: n.label ?? n.id, fontSize: t.size, fontFamily: t.f as never, strokeColor: n.emphasis === "muted" ? stroke : readable(stroke, fillOf(n)) },
           } as never,
         ],
         { regenerateIds: false },
@@ -924,8 +936,8 @@ export async function buildDiagram(
       roughness,
       startArrowhead: L.startArrowhead,
       endArrowhead: L.endArrowhead,
-      // Labels in the arrow's colour, unless that colour is too light to read (orange, lime): then ink.
-      ...(e.label ? { label: { text: e.label, fontSize: e.labelSize ?? look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: (contrastRatio(L.color, st.viewBackgroundColor) ?? 21) >= 4.5 ? L.color : ink } } : {}),
+      // Labels in the arrow's colour, darkened when it is too light to read (orange, lime).
+      ...(e.label ? { label: { text: e.label, fontSize: e.labelSize ?? look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: readable(L.color, st.viewBackgroundColor) } } : {}),
     };
     if (e.shadow) sk.customData = withShadow(sk.customData as Loose | undefined, e.shadow);
     // Line jump at crossings: the edge's own, else the diagram's (item 26).
@@ -1043,7 +1055,7 @@ export async function buildDiagram(
       bounds: boundsOf(added),
       quality: qualitySummary(best),
       ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
-      design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor })),
+      design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor, familyOf: fontNameById })),
       warnings: warnings.length ? warnings : undefined,
     },
   };

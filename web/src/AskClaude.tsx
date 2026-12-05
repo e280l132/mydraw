@@ -6,7 +6,7 @@
 // step, so the user can step back through Claude's changes.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { ASK_MODEL_LABELS, ASK_MODELS, type AskModel, type AskRequest } from "../../shared/askClaude";
+import { ASK_MODEL_LABELS, ASK_MODELS, suggestModel, type AskModel, type AskRequest } from "../../shared/askClaude";
 import { askBusy, cancelAsk, clearAsk, followUpSession, startAsk, useAskState, type AskStep } from "./askRun";
 import { selectedIds } from "./uiActions";
 import { revealElements } from "./AgentActivity";
@@ -122,7 +122,10 @@ function DocResult({ answer, canSave, save }: { answer: string; canSave: boolean
   );
 }
 
-export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFollow, onSetup, onClose, onToast, onDraft }: Props) {
+export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel, follow, onFollow, onSetup, onClose, onToast, onDraft }: Props) {
+  // "Use Opus for this request" (the model hint): one run on Opus, Preferences unchanged.
+  const [oneOff, setOneOff] = useState<AskModel | null>(null);
+  const model = oneOff ?? chosenModel;
   const s = useAskState();
   // Claude Code missing: say so when the box opens, not after the first Ask (null = still checking).
   const [hasClaude, setHasClaude] = useState<boolean | null>(null);
@@ -135,6 +138,7 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
   const [plan, setPlan] = useState(() => localStorage.getItem(PLAN_STORE) === "1");
   const [asDraft, setAsDraft] = useState(() => localStorage.getItem(DRAFT_STORE) === "1");
   const [selCount, setSelCount] = useState(() => (api ? selectedIds(api).length : 0));
+  const [nodeCount, setNodeCount] = useState(() => (api ? countNodes(api) : 0));
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLOListElement>(null);
   const busy = s.status === "starting" || s.status === "running";
@@ -170,7 +174,11 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
   useEffect(() => {
     if (!api) return;
     setSelCount(selectedIds(api).length);
-    return api.onChange(() => setSelCount(selectedIds(api).length));
+    setNodeCount(countNodes(api));
+    return api.onChange(() => {
+      setSelCount(selectedIds(api).length);
+      setNodeCount(countNodes(api));
+    });
   }, [api]);
   useEffect(() => localStorage.setItem(KEEP_STORE, keep ? "1" : "0"), [keep]);
   useEffect(() => localStorage.setItem(PLAN_STORE, plan ? "1" : "0"), [plan]);
@@ -192,12 +200,14 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
       if (!target) return;
       const draftImage = pic && (mode === "ask" || mode === "image") ? pic.image : undefined;
       void startAsk({ ...askRequest(api, target, mode, text, model, keep, { fresh: true, ...(draftImage ? { image: draftImage } : {}) }), draftOf: { id: drawing.id, title: drawing.title } });
+      setOneOff(null);
       if (mode === "ask" || mode === "image") setText("");
       if (draftImage) setPic(null);
       return;
     }
     const image = pic && (mode === "ask" || mode === "image") ? pic.image : undefined;
     void startAsk(askRequest(api, drawing, mode, text, model, keep, { plan: plan && !following && mode === "ask", ...(image ? { image, fresh: true } : {}) }));
+    setOneOff(null);
     if (mode === "ask" || mode === "image") setText("");
     if (image) setPic(null);
   };
@@ -239,7 +249,16 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
           {scope}
         </span>
         <span className="md-find-spacer" />
-        <select className="md-ask-model" value={model} disabled={busy} onChange={(e) => onModel(e.target.value as AskModel)} title="Model (also in Preferences)">
+        <select
+          className="md-ask-model"
+          value={model}
+          disabled={busy}
+          onChange={(e) => {
+            setOneOff(null);
+            onModel(e.target.value as AskModel);
+          }}
+          title="Model (also in Preferences)"
+        >
           {ASK_MODELS.map((m) => (
             <option key={m} value={m}>
               {ASK_MODEL_LABELS[m]}
@@ -310,6 +329,23 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
           </button>
         </div>
       )}
+      {(() => {
+        // Model hint: big or open-ended diagram work goes better on Opus (Sonnet stays the default).
+        if (busy || model === "opus" || !drawing) return null;
+        const forAsk = text.trim() ? suggestModel({ mode: "ask", prompt: text, nodeCount, hasImage: !!pic }) : null;
+        const forPic = pic ? suggestModel({ mode: "image", prompt: text, nodeCount }) : null;
+        const forPolish = !text.trim() && !pic ? suggestModel({ mode: "polish", prompt: "", nodeCount }) : null;
+        if (!forAsk && !forPic && !forPolish) return null;
+        const why = forAsk ? "A big diagram request" : forPic ? "Rebuilding a picture" : "Tidy or Polish on a drawing this size";
+        return (
+          <div className="md-ask-hint md-ask-opus" role="note">
+            <span>{why}: Opus usually draws it better (about twice the cost of Sonnet).</span>
+            <button className="md-find-btn md-ask-use-opus" onClick={() => setOneOff("opus")} title="Run the next request on Opus; the model in Preferences stays as it is">
+              Use Opus for this request
+            </button>
+          </div>
+        );
+      })()}
       <div className="md-find-row md-find-opts">
         <button className="md-find-btn primary md-ask-send" disabled={busy || !drawing || !text.trim()} onClick={() => run("ask")} title="⌘↵">
           Ask
@@ -421,4 +457,14 @@ export function AskClaude({ api, drawing, filePath, model, onModel, follow, onFo
       {s.status === "idle" && <div className="md-ask-hint">Runs Claude Code on this computer with your Claude account; each request uses your Claude usage.</div>}
     </div>
   );
+}
+
+/** Nodes in the drawing (shapes and icon nodes, not text, arrows or zones), for the model hint. */
+function countNodes(api: ExcalidrawImperativeAPI): number {
+  let n = 0;
+  for (const e of api.getSceneElements()) {
+    if (e.isDeleted || e.customData?.mydrawZone || e.customData?.mydrawLegend) continue;
+    if (e.customData?.mydrawNode === "icon" || ((e.type === "rectangle" || e.type === "ellipse" || e.type === "diamond") && e.boundElements?.some((b) => b.type === "text"))) n++;
+  }
+  return n;
 }

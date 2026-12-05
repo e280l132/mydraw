@@ -85,6 +85,8 @@ export interface LintOptions {
   allowedColors?: readonly string[];
   /** Canvas colour, for text contrast (default white). */
   background?: string;
+  /** Font name of an Excalidraw font id, so weights of one typeface count as one family. */
+  familyOf?: (fontFamily: number) => string | undefined;
 }
 
 /** Boxes must overlap by more than this (both ways) to count. */
@@ -398,7 +400,7 @@ export function lintScene(elements: readonly LintEl[], opts: LintOptions = {}): 
 
   // Design (shared/designCheck.ts): title, legend, arrow hierarchy, fonts, contrast, text size and fit.
   if (DESIGN_RULES.some((r) => on(r))) {
-    for (const d of designCheck(live as unknown as DesignEl[], { background: opts.background }).issues) {
+    for (const d of designCheck(live as unknown as DesignEl[], { background: opts.background, familyOf: opts.familyOf }).issues) {
       const el = map.get(d.ids[0]);
       if (el && on(d.rule)) push(d.rule, el, `${d.message} (fix: ${d.fix})`, d.ids[1] ? { other: d.ids[1] } : {});
     }

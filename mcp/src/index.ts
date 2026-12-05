@@ -5,6 +5,7 @@
 //   claude mcp add --scope user mydraw -- /Applications/mydraw.app/Contents/Resources/bin/mydraw mcp
 // (the app's Set up window, "Connect Claude Code", runs exactly that)
 // From a checkout (development): claude mcp add mydraw -- node ~/Projects/mydraw/mcp/dist/index.js
+import { EXEMPLARS, exemplarFor, exemplarText } from "../../shared/exemplars";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { spawn } from "node:child_process";
@@ -225,7 +226,7 @@ const server = new McpServer(
       "Pins: `pin {ids}` (or pinned: true on add_elements / update_elements / build_diagram nodes and zones) keeps a shape, icon node, group or zone where it is: auto_layout, tidy, align, distribute, snap and build_diagram rebuilds never move or resize it (a pinned zone keeps its contents too) and arrange the rest around it; align uses a pinned element as the reference. get_scene shows pinned: true; layout results list `kept`. Pin what the user placed by hand before re-laying out; move / update_elements still move pinned elements when asked.",
       "Draw clean diagrams: about 40 arrows at most, one arrow to a zone instead of many to its nodes, labels only on short arrows, one colour per kind of relationship. After build_diagram read `quality` (and `advice`), run lint_diagram (it finds arrows on top of each other or through nodes, labels in the way; fix:true repairs labels and re-routes) and look at a screenshot before telling the user it is done. Save the drawing to a file when it is finished: an unsaved drawing is lost if the app quits.",
       "Styling beyond Excalidraw's own: fillStyle patterns (hachure, cross-hatch, solid, zigzag, zigzag-line, dots, dashed; fillPattern {weight, gap} sets the hatch line width and spacing apart from the border), gradient fills on rectangles/diamonds/ellipses (`gradient`: a preset like \"sky\" or {from, to, kind: linear|radial, angle}), extra dash styles (strokeStyle short-dash, long-dash, dash-dot, dash-dot-dot, fine-dot, sparse-dot), shadow kinds (drop, inner, layered, extrude = 3D, contact = ground; presets soft, drop, lifted, hard, glow, long, inner, elevated, neon, extrude, float) and text outlines. They work in add_elements, update_elements, build_diagram nodes/edges/zones and style presets, and show in every export.",
-      "Make diagrams look good: build_diagram's default look (polished) colours nodes by role (give `role` when the guess would be wrong), soft shadows, firm strokes; mark the main path's arrows weight primary and give each relationship a kind (own colour/dash) and a legend. To restyle an existing drawing without moving anything, follow the polish_diagram prompt (it has the full design guide).",
+      "Make diagrams look good: build_diagram's default look (polished) colours nodes by role (give `role` when the guess would be wrong), soft shadows, firm strokes; mark the main path's arrows weight primary and give each relationship a kind (own colour/dash) and a legend. To restyle an existing drawing without moving anything, follow the polish_diagram prompt (it has the full design guide). Every diagram, however small, should look like a showcase piece: a title + subtitle, icons for named products (search_stencils {queries} once), roles, arrow kinds and a hero path; get_examples has example specs to copy the style from, and build_diagram's `design` (and lint_diagram's design-* rules) say what still looks plain.",
       "Copy a look from one element to others with copy_look {from, to, parts}: the fill (with its gradient or pattern) by default; add stroke, effects (shadow, opacity) or text (font, size, colour, outline of text or labels).",
       "Fonts: list_fonts, then fontFamily by name (\"Inter Bold\", \"Caveat\") on text, labels, update_elements and style presets. Node data (ip, hostname, vlan, role, owner, url, notes): set_properties / build_diagram `data`; review with get_inventory. A label may hold `%key%` placeholders (\"web-1\\n%ip%\", or build_diagram labelTemplate \"{label}\\n%ip%\"): the canvas shows the property value and updates when it changes (get_scene labelTemplate).",
       "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
@@ -363,6 +364,17 @@ tool(
     const domains = typeof args.domain === "string" ? [args.domain as (typeof CONVENTION_DOMAINS)[number]] : matchConventions(String(args.about ?? ""));
     if (!domains.length) return `No domain matched. Domains: ${CONVENTION_DOMAINS.join(", ")}.`;
     return domains.map(conventionText).join("\n\n");
+  },
+  { readOnlyHint: true },
+);
+
+tool(
+  "get_examples",
+  "Example build_diagram specs of showcase-quality diagrams (a simple flow, a 3-tier web app, AWS multi-AZ, Kubernetes), each with what it demonstrates. Read one before building a diagram to copy its style: title block, icons, roles, kinds, weights, zones, typography. Give `id` (flow, web, aws, kubernetes) or `about` (the request) for the closest one; nothing = all.",
+  { id: z.enum(["flow", "web", "aws", "kubernetes"]).optional(), about: z.string().optional().describe("The request text, to pick the closest example") },
+  async (args: Args) => {
+    const list = typeof args.id === "string" ? EXEMPLARS.filter((e) => e.id === args.id) : typeof args.about === "string" ? [exemplarFor(args.about)] : EXEMPLARS;
+    return list.map(exemplarText).join("\n\n");
   },
   { readOnlyHint: true },
 );

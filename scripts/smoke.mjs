@@ -7631,7 +7631,8 @@ const pro = await call("build_diagram", looksSpec("professional"));
 assert.ok(pro.legend, "legend drawn");
 let L = await lookScene("professional");
 assert.equal(L.titleFont, await fontIdOf("Montserrat Bold"), "professional title in Montserrat Bold");
-assert.equal(L.subColor, "#868e96", "diagram subtitle in grey");
+// Grey, darkened to a palette grey that reads on the canvas (WCAG 4.5:1).
+assert.ok(/^#[0-9a-f]{6}$/.test(L.subColor) && L.subColor !== "#1e1e1e" && parseInt(L.subColor.slice(1, 3), 16) < 0x80, `diagram subtitle in a readable grey (${L.subColor})`);
 assert.equal(L.apiLabelFont, await fontIdOf("Inter Bold"), "a primary node's label is bold");
 assert.equal(L.api.strokeWidth, 3, "a primary node has a thick border");
 assert.equal(L.api.roughness, 0, "professional lines are crisp");

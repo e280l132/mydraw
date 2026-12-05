@@ -7,6 +7,7 @@ import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { lintScene, type LintEl, type LintIssue, type LintOptions, type LintResult } from "../../shared/lint";
 import { resolveColor } from "../../shared/palettes";
+import { fontNameById } from "./fontRegistry";
 import { BIND_GAP, boundTextOf, reroute, rerouteAround, type El, type ElMap } from "./agent/sceneOps";
 import { allPresets, allThemes } from "./styleStore";
 import { commitElements } from "./uiActions";
@@ -27,7 +28,7 @@ function extraColors(api: ExcalidrawImperativeAPI): string[] {
 /** Lint the drawing. */
 export function lintDrawing(api: ExcalidrawImperativeAPI, opts: Pick<LintOptions, "rules"> = {}): LintResult {
   // Hidden elements (folded zones, hidden layers) are not checked: they are not drawn.
-  return lintScene(visibleElements(api.getSceneElements() as never) as unknown as LintEl[], { rules: opts.rules, allowedColors: extraColors(api), background: api.getAppState().viewBackgroundColor });
+  return lintScene(visibleElements(api.getSceneElements() as never) as unknown as LintEl[], { rules: opts.rules, allowedColors: extraColors(api), background: api.getAppState().viewBackgroundColor, familyOf: fontNameById });
 }
 
 /** Cheap key that changes whenever any element changes (to skip re-linting on selection/scroll). */

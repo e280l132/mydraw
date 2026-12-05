@@ -2400,6 +2400,20 @@ body.md-panel-dragging * {
 .md-ask-noclaude p {
   margin: 0 0 6px;
 }
+/* Model hint: big diagram work runs better on Opus. */
+.md-ask-opus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #6741d9 10%, transparent);
+  font-size: 12px;
+}
+.md-ask-opus span {
+  flex: 1;
+}
 .md-ask-head {
   display: flex;
   align-items: center;

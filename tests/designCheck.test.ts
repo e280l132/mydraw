@@ -50,3 +50,18 @@ describe("designCheck", () => {
     expect(contrastRatio("transparent", "#ffffff")).toBeNull();
   });
 });
+
+describe("readable", () => {
+  it("keeps readable colours and swaps light ones for a nearby palette colour that reads", async () => {
+    const { readable } = await import("../shared/designCheck");
+    expect(readable("#000000", "#ffffff")).toBe("#000000");
+    const fixed = readable("#7aa116", "#ffffff");
+    expect(contrastRatio(fixed, "#ffffff")!).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(readable("#868e96", "#e7f5ff"), "#e7f5ff")!).toBeGreaterThanOrEqual(4.5);
+  });
+  it("counts weights of one typeface as one family", () => {
+    const names: Record<number, string> = { 1: "Inter", 2: "Inter Bold", 3: "Inter SemiBold", 4: "Montserrat Bold", 5: "IBM Plex Mono" };
+    const els = scene(4, [1, 2, 3, 4, 5].map((f, i) => ({ id: `f${i}`, type: "text", text: "t", x: 0, y: 400 + i * 30, width: 10, height: 20, fontSize: 14, fontFamily: f, strokeColor: "#000000" })));
+    expect(designCheck(els, { familyOf: (id) => names[id] }).issues.map((i) => i.rule)).not.toContain("design-fonts");
+  });
+});
