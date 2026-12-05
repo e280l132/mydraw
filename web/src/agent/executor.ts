@@ -2175,6 +2175,7 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
     // Tables (item 20): their nodes are laid out at the table's size, then built as tables.
     const font = api.getAppState().currentItemFontFamily;
     spec = sizeTableNodes(spec, font);
+    const tStart = performance.now();
     const b = await buildDiagram(scene, api.getAppState(), spec, items, replace ? { diagramId: replace.id } : {});
     b.added = swapComponentNodes(api, b.added, spec);
     b.added = swapTableNodes(b.added, spec, font);
@@ -2224,6 +2225,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       if (def) addComponentFilesFor(api, def);
     }
     if (zoom) api.scrollToContent(b.added as ExcalidrawElement[], { fitToContent: true, animate: false });
+    const timings = (b.result as { timings?: Record<string, number> }).timings;
+    if (timings) timings.total = Math.round(performance.now() - tStart);
     return b.result;
   }
 

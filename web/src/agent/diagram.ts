@@ -427,6 +427,7 @@ export async function buildDiagram(
 ): Promise<DiagramBuild> {
   // The look (polished by default, professional or sketch) sets fonts, sizes, strokes, roughness
   // and, when polished, colours by node role and soft shadows.
+  const t0 = performance.now();
   const look = withTypography(lookOf(spec.look), spec.typography);
   /** Icons and drawn shapes: the node's iconStyle, else hand-drawn when the look is rough (sketch). */
   const sketchOf = (n: DiagramNode): IconSketch | null => (n.iconStyle !== undefined ? n.iconStyle : look.roughness > 0 ? { ...DEFAULT_ICON_SKETCH } : null);
@@ -643,12 +644,13 @@ export async function buildDiagram(
     let layout = grid ? grid.expand(best.layout) : best.layout;
     const nodeZone = new Map(sp.nodes.map((n) => [n.id, n.zone]));
     const zoneParent = new Map((sp.zones ?? []).map((z) => [z.id, z.parent]));
+    const zoneKind = new Map((sp.zones ?? []).map((z) => [z.id, z.kind]));
     const sceneOf = (l: LayoutResult) => ({
       nodes: new Map([...l.nodes].map(([id, b]) => [id, { ...b, zone: nodeZone.get(id) }])),
       zones: new Map(
         [...l.zones].map(([id, b]) => {
           const t = zs.get(id);
-          return [id, { ...b, parent: zoneParent.get(id), titleWidth: t ? Math.min(b.width, t.minWidth - ZONE_TITLE_X * 2 - 16) + 14 : 0, titleHeight: t ? t.titleHeight : 0 }] as const;
+          return [id, { ...b, parent: zoneParent.get(id), kind: zoneKind.get(id), titleWidth: t ? Math.min(b.width, t.minWidth - ZONE_TITLE_X * 2 - 16) + 14 : 0, titleHeight: t ? t.titleHeight : 0 }] as const;
         }),
       ),
     });
@@ -698,6 +700,7 @@ export async function buildDiagram(
   };
 
   // The grid as given and with rows and columns swapped: the swap is kept when it is clearly cleaner.
+  const tIcons = performance.now();
   let chosen = await arrange(spec);
   let swappedGrid = false;
   let swapped: DiagramSpec | null = null;
@@ -716,6 +719,7 @@ export async function buildDiagram(
     }
   }
   spec = chosen.spec;
+  const tLayout = performance.now();
   let layout: LayoutResult = chosen.layout;
 
   // Where: given, else right of the existing content, top-aligned.
@@ -1140,6 +1144,7 @@ export async function buildDiagram(
       bounds: boundsOf(added),
       quality: { ...qualitySummary({ quality, variant: chosen.variant }), routing: chosen.routing, ...(candidates.length > 1 ? { candidates } : {}), ...(swappedGrid ? { gridSwapped: true } : {}) },
       ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
+      timings: { icons: Math.round(tIcons - t0), layout: Math.round(tLayout - tIcons), draw: Math.round(performance.now() - tLayout) },
       design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor, familyOf: fontNameById })),
       warnings: warnings.length ? warnings : undefined,
     },

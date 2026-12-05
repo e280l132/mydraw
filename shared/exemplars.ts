@@ -39,6 +39,44 @@ export const EXEMPLARS: readonly Exemplar[] = [
     },
   },
   {
+    id: "pipeline",
+    title: "Data pipeline (stages)",
+    match: /\b(pipelines?|etl|elt|data ?lake|lakehouse|warehouse|analytics|ingest(ion)?|batch|streaming)\b/i,
+    teaches: "one zone per stage along the flow (raw and curated data are separate stages, so the flow never leaves a zone and comes back), orchestration as a secondary kind",
+    spec: {
+      title: "Analytics pipeline",
+      subtitle: "Ingest → raw → process → curated → serve",
+      direction: "right",
+      nodes: [
+        { id: "events", label: "App events", shape: "actor" },
+        { id: "stream", label: "Kinesis", icon: "Amazon Kinesis", zone: "ingest" },
+        { id: "raw", label: "Raw bucket", icon: "Amazon S3", zone: "stage-raw" },
+        { id: "etl", label: "Glue ETL", icon: "AWS Glue", zone: "process", emphasis: "primary" },
+        { id: "curated", label: "Curated bucket", icon: "Amazon S3", zone: "stage-curated" },
+        { id: "dwh", label: "Redshift", icon: "Amazon Redshift", zone: "serve" },
+        { id: "bi", label: "Dashboards", zone: "serve" },
+        { id: "sched", label: "Airflow" },
+      ],
+      zones: [
+        { id: "ingest", label: "Ingest", kind: "tier" },
+        { id: "stage-raw", label: "Raw zone", kind: "subnet-private" },
+        { id: "process", label: "Processing", kind: "tier" },
+        { id: "stage-curated", label: "Curated zone", kind: "subnet-private" },
+        { id: "serve", label: "Serving", kind: "tier" },
+      ],
+      edges: [
+        { from: "events", to: "stream", kind: "Data", weight: "primary" },
+        { from: "stream", to: "raw", kind: "Data", weight: "primary" },
+        { from: "raw", to: "etl", kind: "Data", weight: "primary" },
+        { from: "etl", to: "curated", kind: "Data", weight: "primary" },
+        { from: "curated", to: "dwh", kind: "Data", weight: "primary", label: "COPY" },
+        { from: "dwh", to: "bi", kind: "Data" },
+        { from: "sched", to: "process", kind: "Orchestration", weight: "secondary" },
+      ],
+      kinds: { Orchestration: { style: "dashed" } },
+    },
+  },
+  {
     id: "web",
     title: "Web application (3 tiers)",
     match: /\b(web ?app|website|3[- ]tier|three[- ]tier|frontend|backend|api|saas|shop|e-?commerce)\b/i,
@@ -155,7 +193,8 @@ export const EXEMPLARS: readonly Exemplar[] = [
 
 /** The example that fits a request best (by its words), else the 3-tier web app. */
 export function exemplarFor(text: string): Exemplar {
-  return EXEMPLARS.find((e) => e.id !== "flow" && e.match.test(text)) ?? (EXEMPLARS[0].match.test(text) ? EXEMPLARS[0] : EXEMPLARS[1]);
+  const byId = (id: string) => EXEMPLARS.find((e) => e.id === id)!;
+  return EXEMPLARS.find((e) => e.id !== "flow" && e.match.test(text)) ?? (byId("flow").match.test(text) ? byId("flow") : byId("web"));
 }
 
 /** One example as prompt text: what it teaches and its spec as compact JSON. */

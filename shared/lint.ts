@@ -12,7 +12,7 @@ import { extractGraph, type SceneEl } from "./sceneGraph";
 import { BUILTIN_PRESETS, BUILTIN_THEMES } from "./styles";
 import { DESIGN_RULES, DESIGN_SEVERITY, designCheck, type DesignEl } from "./designCheck";
 
-export const LINT_RULES = ["overlap", "unconnected-arrow", "unlabeled-node", "missing-ip", "off-palette-color", "edge-overlap", "label-collision", "edge-through-node", "crowded-node", "long-edge", "zone-colors", "legend-too-big", ...DESIGN_RULES] as const;
+export const LINT_RULES = ["overlap", "unconnected-arrow", "unlabeled-node", "missing-ip", "off-palette-color", "edge-overlap", "label-collision", "edge-through-node", "crowded-node", "long-edge", "zone-split-flow", "zone-colors", "legend-too-big", ...DESIGN_RULES] as const;
 export type LintRule = (typeof LINT_RULES)[number];
 export type LintSeverity = "warning" | "info";
 
@@ -27,6 +27,7 @@ export const LINT_SEVERITY: Record<LintRule, LintSeverity> = {
   "edge-through-node": "warning",
   "crowded-node": "info",
   "long-edge": "info",
+  "zone-split-flow": "warning",
   "zone-colors": "info",
   "legend-too-big": "info",
   ...DESIGN_SEVERITY,
@@ -393,7 +394,7 @@ export function lintScene(elements: readonly LintEl[], opts: LintOptions = {}): 
   }
 
   // 6-10. arrows: on top of each other, through nodes, labels in the way, crowded nodes, very long arrows
-  for (const q of qualityLint(live as unknown as QEl[], want)) {
+  for (const q of qualityLint(live as unknown as QEl[], want, (id) => { const el = map.get(id); return el ? display(el) : id; })) {
     const el = map.get(q.id);
     if (el) push(q.rule, el, q.message, { ...(q.other ? { other: q.other } : {}), ...(q.fix ? { fix: q.fix } : {}) });
   }

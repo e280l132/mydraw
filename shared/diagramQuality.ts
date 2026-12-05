@@ -16,6 +16,8 @@ export interface QZone extends Box {
   /** Size of the title text at the zone's top-left corner. */
   titleWidth: number;
   titleHeight: number;
+  /** Zone kind (vpc, az, ...), when known. */
+  kind?: string;
 }
 
 export interface QRoute {
@@ -414,6 +416,81 @@ export function scoreOf(m: QualityMetrics): number {
 }
 
 /** Advice an agent can act on when the structure (not the layout) is the problem. */
+/** A zone the flow leaves and comes back into: its nodes a and b are joined only through nodes outside it. */
+export interface ZoneSplit {
+  zone: string;
+  from: string;
+  to: string;
+  /** The nodes outside the zone on the way from `from` to `to`. */
+  via: string[];
+  /** A small zone, or one where half its nodes are split this way: worth regrouping. */
+  strong: boolean;
+}
+
+/** How many nodes outside a zone a path may pass through before coming back. */
+const SPLIT_DEPTH = 3;
+
+/**
+ * Zones that split the flow: a path goes from a node in the zone, out through nodes outside it, and
+ * back into it (raw and curated data in one "lake" zone with the processing between them). A
+ * layered layout can't draw that without arrows going out and back, so the grouping is the problem:
+ * one zone per stage, or the nodes in between moved into it. Pairs with a direct arrow are skipped.
+ */
+export function zoneFlowSplits(nodes: ReadonlyMap<string, { zone?: string }>, zones: ReadonlyMap<string, { parent?: string; kind?: string }>, edges: readonly { from: string; to: string }[]): ZoneSplit[] {
+  const chain = (id: string) => {
+    const out = new Set<string>();
+    for (let z = nodes.get(id)?.zone; z && !out.has(z); z = zones.get(z)?.parent) out.add(z);
+    return out;
+  };
+  const chains = new Map([...nodes.keys()].map((id) => [id, chain(id)]));
+  const next = new Map<string, string[]>();
+  const direct = new Set<string>();
+  for (const e of edges) {
+    if (!nodes.has(e.from) || !nodes.has(e.to) || e.from === e.to) continue;
+    next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
+    direct.add(`${e.from}>${e.to}`);
+  }
+  const out: ZoneSplit[] = [];
+  for (const [z, zone] of zones) {
+    // Availability zones are columns the flow crosses on purpose (replication, failover).
+    if (zone.kind === "az") continue;
+    const members = [...nodes.keys()].filter((id) => chains.get(id)!.has(z));
+    if (members.length < 2) continue;
+    const found: ZoneSplit[] = [];
+    const seen = new Set<string>();
+    // Outside the zone, and outside its parent: a detour within the parent zone is laid out there.
+    const outside = (n: string) => !chains.get(n)!.has(z) && !(zone.parent && chains.get(n)!.has(zone.parent));
+    for (const a of members) {
+      // Breadth-first through nodes outside the zone only.
+      let frontier: { id: string; via: string[] }[] = (next.get(a) ?? []).filter(outside).map((n) => ({ id: n, via: [n] }));
+      const visited = new Set(frontier.map((f) => f.id));
+      for (let depth = 0; depth < SPLIT_DEPTH && frontier.length; depth++) {
+        const step: typeof frontier = [];
+        for (const f of frontier) {
+          for (const n of next.get(f.id) ?? []) {
+            if (chains.get(n)!.has(z)) {
+              const key = `${a}>${n}`;
+              if (n !== a && !seen.has(key) && !direct.has(key) && !direct.has(`${n}>${a}`)) {
+                seen.add(key);
+                found.push({ zone: z, from: a, to: n, via: f.via, strong: false });
+              }
+            } else if (outside(n) && !visited.has(n)) {
+              visited.add(n);
+              step.push({ id: n, via: [...f.via, n] });
+            }
+          }
+        }
+        frontier = step;
+      }
+    }
+    if (!found.length) continue;
+    const split = new Set(found.flatMap((f) => [f.from, f.to]));
+    const strong = members.length <= 3 || split.size * 2 >= members.length;
+    for (const f of found) out.push({ ...f, strong });
+  }
+  return out;
+}
+
 function adviceFor(input: QualityInput, routes: readonly QRoute[], m: QualityMetrics, full: Seg[][]): string[] {
   const advice: string[] = [];
   const degree = new Map<string, number>();
@@ -438,6 +515,11 @@ function adviceFor(input: QualityInput, routes: readonly QRoute[], m: QualityMet
   if (m.edgeOverlap) advice.push(`${m.edgeOverlap} pair(s) of arrows run on top of each other: use fewer arrows leaving the same node, or different directions.`);
   if (m.zoneCrossings >= 3) advice.push(`${m.zoneCrossings} arrow(s) cut through zones that hold neither of their ends: draw them to the zone, or put related nodes in the same zone.`);
   if (m.throughNode) advice.push(`${m.throughNode} arrow(s) pass through nodes they don't connect: re-route them (connect {avoid: true}) or change the layout direction.`);
+  const splits = zoneFlowSplits(input.nodes, input.zones, routes);
+  for (const z of [...new Set(splits.filter((s) => s.strong).map((s) => s.zone))].slice(0, 2)) {
+    const f = splits.find((s) => s.zone === z)!;
+    advice.push(`Zone "${z}" holds "${f.from}" and "${f.to}" but the flow leaves it between them (via ${f.via.join(", ")}): give each stage its own zone, or move the nodes in between into it.`);
+  }
   if (m.nodes >= QUALITY_WEIGHTS.aspectMinNodes && m.aspect > QUALITY_WEIGHTS.aspectFree) advice.push(`The diagram is ${m.aspect}:1 (very wide or tall): try the other direction, or split it.`);
   return advice;
 }

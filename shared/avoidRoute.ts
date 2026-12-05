@@ -91,44 +91,65 @@ function lowerBound(values: readonly number[], v: number): number {
   return lo;
 }
 
-/** Tiny binary heap keyed by f. */
+/** Binary heap of (f, state) on typed arrays, reused between searches (no allocation per push). */
 class Heap {
-  private items: Array<{ f: number; s: number }> = [];
-  get size() {
-    return this.items.length;
+  private f = new Float64Array(1024);
+  private s = new Int32Array(1024);
+  size = 0;
+  /** State and key of the last pop. */
+  topS = 0;
+  topF = 0;
+  clear() {
+    this.size = 0;
   }
   push(f: number, s: number) {
-    const a = this.items;
-    a.push({ f, s });
-    let i = a.length - 1;
+    if (this.size === this.f.length) {
+      const nf = new Float64Array(this.size * 2);
+      nf.set(this.f);
+      this.f = nf;
+      const ns = new Int32Array(this.size * 2);
+      ns.set(this.s);
+      this.s = ns;
+    }
+    const F = this.f;
+    const S = this.s;
+    let i = this.size++;
     while (i > 0) {
       const p = (i - 1) >> 1;
-      if (a[p].f <= a[i].f) break;
-      [a[p], a[i]] = [a[i], a[p]];
+      if (F[p] <= f) break;
+      F[i] = F[p];
+      S[i] = S[p];
       i = p;
     }
+    F[i] = f;
+    S[i] = s;
   }
-  pop(): { f: number; s: number } {
-    const a = this.items;
-    const top = a[0];
-    const last = a.pop()!;
-    if (a.length) {
-      a[0] = last;
-      let i = 0;
-      for (;;) {
-        const l = i * 2 + 1;
-        const r = l + 1;
-        let m = i;
-        if (l < a.length && a[l].f < a[m].f) m = l;
-        if (r < a.length && a[r].f < a[m].f) m = r;
-        if (m === i) break;
-        [a[m], a[i]] = [a[i], a[m]];
-        i = m;
-      }
+  /** Removes the smallest; read it from topF / topS. */
+  pop() {
+    const F = this.f;
+    const S = this.s;
+    this.topF = F[0];
+    this.topS = S[0];
+    const n = --this.size;
+    if (n === 0) return;
+    const f = F[n];
+    const s = S[n];
+    let i = 0;
+    for (;;) {
+      const l = i * 2 + 1;
+      if (l >= n) break;
+      const r = l + 1;
+      const m = r < n && F[r] < F[l] ? r : l;
+      if (F[m] >= f) break;
+      F[i] = F[m];
+      S[i] = S[m];
+      i = m;
     }
-    return top;
+    F[i] = f;
+    S[i] = s;
   }
 }
+const heap = new Heap();
 
 interface Leg {
   points: Point[];
@@ -243,7 +264,10 @@ function gridLeg(
   const tj = lowerBound(ys, to.y);
   const goal = id(ti, tj);
 
-  const heap = new Heap();
+  heap.clear();
+  // Manhattan distance. (Adding the one bend a target off both axes needs is admissible and a little
+  // faster, but it changes which of several equal routes is found, and the rip-up passes then end
+  // somewhere worse on the AWS benchmark.)
   const h = (i: number, j: number) => Math.abs(xs[i] - to.x) + Math.abs(ys[j] - to.y);
   for (const [d, extra] of startDirs) {
     const s = id(si, sj) * 4 + d;
@@ -253,7 +277,9 @@ function gridLeg(
   let found = -1;
   let foundCost = Infinity;
   while (heap.size) {
-    const { f, s } = heap.pop();
+    heap.pop();
+    const f = heap.topF;
+    const s = heap.topS;
     if (f >= foundCost) break; // nothing left can beat the best arrival
     const node = s >> 2;
     const d = (s & 3) as Dir;

@@ -62,9 +62,30 @@ export function asUserAction<T>(fn: () => Promise<T>): Promise<T> {
   return userActions.run(true, fn);
 }
 
+/** How long after the last agent command a hidden window may be throttled again. */
+const THROTTLE_AGAIN_MS = 5000;
+
 export function setupAgent(deps: AgentDeps): (method: string, params: Record<string, unknown>) => Promise<unknown> {
   let nextId = 1;
   const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: NodeJS.Timeout }>();
+  // Claude drives the app while the terminal covers it. Chromium throttles a hidden window's timers
+  // to 1 s (1 min after 5 min hidden), and elkjs passes every message through setTimeout, so a
+  // 0.5 s build_diagram took 8 s or more. Throttling is off while commands run and back on once the
+  // agent has been quiet a moment (with it off, the overlays' animation frames keep running).
+  let throttleTimer: NodeJS.Timeout | null = null;
+  const busy = (win: BrowserWindow) => {
+    if (throttleTimer) clearTimeout(throttleTimer);
+    throttleTimer = null;
+    if (!win.isDestroyed()) win.webContents.setBackgroundThrottling(false);
+  };
+  const settle = () => {
+    if (pending.size || throttleTimer) return;
+    throttleTimer = setTimeout(() => {
+      throttleTimer = null;
+      const win = deps.getWin();
+      if (!pending.size && win && !win.isDestroyed()) win.webContents.setBackgroundThrottling(true);
+    }, THROTTLE_AGAIN_MS);
+  };
 
   ipcMain.on("agent:reply", (e, reply: AgentReply) => {
     if (e.sender !== deps.getWin()?.webContents || !reply || typeof reply.id !== "number") return;
@@ -72,6 +93,7 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     if (!p) return;
     pending.delete(reply.id);
     clearTimeout(p.timer);
+    settle();
     if (reply.ok) p.resolve(reply.result);
     else p.reject(new Error(reply.error));
   });
@@ -92,9 +114,11 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
+        settle();
         reject(new Error(`${method} timed out`));
       }, RENDERER_TIMEOUT);
       pending.set(id, { resolve, reject, timer });
+      busy(win);
       win.webContents.send("agent:command", { id, method, params, deadline: Date.now() + RENDERER_TIMEOUT - 1000, ...(userActions.getStore() ? { quiet: true } : {}) } satisfies AgentCommand);
     });
   }

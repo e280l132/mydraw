@@ -82,23 +82,32 @@ export function routeBetweenBoxes(
   const ends = opts.allSides ? SIDES : sidesToward(b, a);
   for (const pass of [0, 1]) {
     // Pruned sides first; all sides only when nothing clear was found.
+    const tries: { start: Point; end: Point; s: Side; t: Side; bound: number }[] = [];
     for (const s of pass ? SIDES : starts) {
       for (const t of pass ? SIDES : ends) {
         const ports = [{ start: portPoint(a, s, slot("a", s), ELBOW_GAP), end: portPoint(b, t, slot("b", t), ELBOW_GAP) }];
         const al = alignedPorts(a, s, b, t, 0.5, { explicit: false, gap: ELBOW_GAP });
         if (al.straight) ports.unshift({ start: al.start, end: al.end });
-        for (const p of ports) {
-          const r = routeAround({ start: p.start, startSide: s, end: p.end, endSide: t, startBox: a, endBox: b, obstacles, walls: opts.walls, soft: opts.soft });
-          const cost = r.cost + (r.ok ? 0 : 100000);
-          if (!best || cost < best.cost) best = { points: r.points, cost, startSide: s, endSide: t };
-        }
+        // A route costs at least the distance between its stubs' ends (stubs are at most 20 px).
+        for (const p of ports) tries.push({ ...p, s, t, bound: Math.max(0, Math.abs(p.end.x - p.start.x) + Math.abs(p.end.y - p.start.y) - 2 * STUB_MAX) });
       }
+    }
+    // Most promising first, so the bound skips the rest (stable: equal bounds keep their order).
+    tries.sort((p, q) => p.bound - q.bound);
+    for (const p of tries) {
+      if (best && p.bound >= best.cost) break;
+      const r = routeAround({ start: p.start, startSide: p.s, end: p.end, endSide: p.t, startBox: a, endBox: b, obstacles, walls: opts.walls, soft: opts.soft });
+      const cost = r.cost + (r.ok ? 0 : 100000);
+      if (!best || cost < best.cost) best = { points: r.points, cost, startSide: p.s, endSide: p.t };
     }
     const found = best as { cost: number } | null;
     if (found && found.cost < 100000) break;
   }
   return best!;
 }
+
+/** routeAround's default straight run out of / into a shape. */
+const STUB_MAX = 20;
 
 /** The title text of each zone, as a wall: arrows pass close by, not through. */
 export function titleWalls(zones: ReadonlyMap<string, QZone>): Map<string, Box> {

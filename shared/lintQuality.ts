@@ -3,7 +3,7 @@
 // measurements as the layout search (shared/diagramQuality.ts) and the label placement of
 // shared/edgeTidy.ts. Called by shared/lint.ts; tests/lint.test.ts.
 import { endLabelRef } from "./endLabels";
-import { measureQuality, segLength, segmentsOf, type QNode, type QRoute, type QZone, type QualityInput } from "./diagramQuality";
+import { measureQuality, segLength, zoneFlowSplits, segmentsOf, type QNode, type QRoute, type QZone, type QualityInput } from "./diagramQuality";
 import { placeLabels } from "./edgeTidy";
 
 /** The element fields this reads (a subset of lint's LintEl). */
@@ -24,7 +24,7 @@ export interface QEl {
   endBinding?: { elementId: string } | null;
 }
 
-export type QualityLintRule = "edge-overlap" | "label-collision" | "edge-through-node" | "crowded-node" | "long-edge";
+export type QualityLintRule = "edge-overlap" | "label-collision" | "edge-through-node" | "crowded-node" | "long-edge" | "zone-split-flow";
 
 export type QualityLintFix =
   /** Move the arrow's label so its centre is here. */
@@ -66,7 +66,8 @@ export function qualityInputOf(elements: readonly QEl[]): QualityInput & { arrow
     if (isZone(e)) {
       const title = live.find((t) => t.type === "text" && t.customData?.mydrawZoneTitle === e.id);
       const parent = e.customData?.mydrawZoneId as string | undefined;
-      zones.set(e.id, { ...box(e), parent, titleWidth: 14 + (title?.width ?? 0), titleHeight: 14 + (title?.height ?? 0) });
+      const kind = e.customData?.mydrawZoneKind;
+      zones.set(e.id, { ...box(e), parent, titleWidth: 14 + (title?.width ?? 0), titleHeight: 14 + (title?.height ?? 0), ...(typeof kind === "string" ? { kind } : {}) });
     } else if (e.customData?.mydrawNode === "icon" || SHAPES.has(e.type)) {
       nodes.set(e.id, { ...box(e), zone: e.customData?.mydrawZoneId as string | undefined });
     }
@@ -97,8 +98,8 @@ export function qualityInputOf(elements: readonly QEl[]): QualityInput & { arrow
   return { nodes, zones, routes, arrows };
 }
 
-export function qualityLint(elements: readonly QEl[], want: ReadonlySet<string>): QualityLintIssue[] {
-  const rules: QualityLintRule[] = ["edge-overlap", "label-collision", "edge-through-node", "crowded-node", "long-edge"];
+export function qualityLint(elements: readonly QEl[], want: ReadonlySet<string>, nameOf?: (id: string) => string): QualityLintIssue[] {
+  const rules: QualityLintRule[] = ["edge-overlap", "label-collision", "edge-through-node", "crowded-node", "long-edge", "zone-split-flow"];
   if (!rules.some((r) => want.has(r))) return [];
   const input = qualityInputOf(elements);
   if (!input.routes.length) return [];
@@ -142,6 +143,14 @@ export function qualityLint(elements: readonly QEl[], want: ReadonlySet<string>)
           if (len > span * LONG_SHARE) out.push({ rule: "long-edge", id: r.id, message: `Very long arrow (${Math.round(len)} px, ${Math.round((len / span) * 100)}% of the diagram)` });
         }
       }
+    }
+  }
+  if (want.has("zone-split-flow")) {
+    const splits = zoneFlowSplits(input.nodes, input.zones, input.routes);
+    const label = (id: string) => `"${nameOf?.(id) ?? id}"`;
+    for (const z of new Set(splits.filter((s) => s.strong).map((s) => s.zone))) {
+      const f = splits.find((s) => s.zone === z)!;
+      out.push({ rule: "zone-split-flow", id: z, other: f.to, message: `The flow leaves this zone and comes back: ${label(f.from)} -> ${f.via.map(label).join(" -> ")} -> ${label(f.to)}. Give each stage its own zone (e.g. split it in two), or move the nodes in between into it` });
     }
   }
   return out;

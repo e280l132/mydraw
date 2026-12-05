@@ -15,6 +15,7 @@ describe("exemplars", () => {
     expect(exemplarFor("draw our AWS setup with RDS").id).toBe("aws");
     expect(exemplarFor("a k8s cluster with ingress").id).toBe("kubernetes");
     expect(exemplarFor("the login flow").id).toBe("flow");
+    expect(exemplarFor("an ETL pipeline into a data lake").id).toBe("pipeline");
     expect(exemplarFor("something else").id).toBe("web");
     expect(exemplarText(EXEMPLARS[0])).toContain('"title":"Sign-in flow"');
   });

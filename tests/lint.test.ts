@@ -160,6 +160,7 @@ describe("lint: ordering and summary", () => {
       "edge-through-node": 0,
       "crowded-node": 0,
       "long-edge": 0,
+      "zone-split-flow": 0,
       "zone-colors": 0,
       "legend-too-big": 0,
       "design-title": 0,
