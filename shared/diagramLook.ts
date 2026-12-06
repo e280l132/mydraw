@@ -156,9 +156,10 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     zoneTitle: PRO("Inter Bold", 15),
     nodeLabel: PRO("Inter SemiBold", 15),
     nodeLabelBold: PRO("Inter Bold", 16),
-    caption: PRO("Inter", 13),
+    // Captions and arrow labels a size up: wide diagrams are read zoomed out (judged too small at 13 / 12).
+    caption: PRO("Inter", 14),
     nodeSubtitle: { font: "IBM Plex Mono", fallback: "Cascadia", size: 12 },
-    edgeLabel: PRO("Inter", 12),
+    edgeLabel: PRO("Inter", 13),
     zoneStroke: { outer: 1.5, inner: 1 },
     nodeStroke: { normal: 2, primary: 3, muted: 1.25 },
     edgeWidth: { primary: 3.5, normal: 2, secondary: 1.5 },

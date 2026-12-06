@@ -2426,6 +2426,55 @@ body.md-panel-dragging * {
 
 .md-ask-scope,
 .md-ask-meta,
+/* Tidy and its menu (Re-layout). */
+.md-ask-split {
+  position: relative;
+  display: inline-flex;
+}
+
+.md-ask-split .md-ask-tidy {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.md-ask-split .md-ask-tidy-more {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: none;
+  padding: 0 6px;
+}
+
+.md-ask-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  padding: 4px;
+  background: var(--md-panel, #fff);
+  border: 1px solid var(--md-border, #ddd);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+}
+
+.md-ask-menu button {
+  text-align: left;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.md-ask-menu button:hover {
+  background: var(--md-hover, rgba(0, 0, 0, 0.06));
+}
+
 .md-ask-hint {
   font-size: 12px;
   color: var(--md-muted);

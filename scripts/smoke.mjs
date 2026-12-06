@@ -1965,7 +1965,10 @@ const legendFile = JSON.parse(fs.readFileSync((await call("save", { path: path.j
 const legendEls = legendFile.elements.filter((e) => e.customData?.mydrawLegend && !e.isDeleted);
 const nodeEls = legendFile.elements.filter((e) => ["k1", "k2", "k3"].includes(e.id));
 assert.ok(legendEls.length > 0, "legend present");
-assert.ok(Math.min(...legendEls.map((e) => e.y)) > Math.max(...nodeEls.map((e) => e.y + e.height)), "legend sits below the laid-out diagram");
+{
+  const lg = { x1: Math.min(...legendEls.map((e) => e.x)), y1: Math.min(...legendEls.map((e) => e.y)), x2: Math.max(...legendEls.map((e) => e.x + e.width)), y2: Math.max(...legendEls.map((e) => e.y + e.height)) };
+  assert.ok(nodeEls.every((n) => n.x + n.width <= lg.x1 || n.x >= lg.x2 || n.y + n.height <= lg.y1 || n.y >= lg.y2), "legend stays clear of the laid-out diagram");
+}
 step("MCP: export WebP, scopes, frames, Mermaid, CSV, Markdown, HTML; copy to clipboard");
 await call("new_drawing", { title: "Exports" });
 await call("build_diagram", {
@@ -2310,10 +2313,9 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   await page.click(".md-ask-clear");
   assert.equal(await page.$(".md-ask-result"), null, "New conversation empties the log");
 
-  // Outline first: the request says to plan, then Build it resumes the same session.
-  await page.check(".md-ask-plan input");
+  // Outline: the request says to plan, then Build it resumes the same session.
   await page.fill(".md-ask-input", "3-tier web app on AWS");
-  await page.keyboard.press(`${MOD}+Enter`);
+  await page.click(".md-ask-outline");
   await page.waitForSelector('.md-ask[data-ask-state="done"] .md-ask-build', { timeout: 30000 });
   const planned = JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8"));
   const planPrompt = planned.args.find((x) => x.startsWith("--append-system-prompt="));
@@ -2324,7 +2326,6 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   const built = JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8"));
   assert.equal(built.prompt, "Build it as outlined.");
   assert.ok(built.args.some((a) => a.startsWith("--resume=")) && !/PLAN FIRST/.test(built.args.find((x) => x.startsWith("--append-system-prompt="))), "Build it acts in the same conversation");
-  await page.uncheck(".md-ask-plan input");
   await page.click(".md-ask-clear");
 
   // Tidy with Claude: the recipe, with the drawing and the selection.
@@ -2335,6 +2336,17 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   assert.match(tidy.prompt, /Tidy the mydraw drawing/);
   assert.match(tidy.prompt, /ids askbox/);
   assert.match(tidy.prompt, /do NOT run auto_layout/, "a selection keeps the arrangement");
+  // Tidy keeps the arrangement by default; its menu's Re-layout lays the drawing out afresh.
+  await call("select", { drawing: "Ask test", ids: [] });
+  const lastPrompt = () => JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8")).prompt;
+  await page.click(".md-ask-tidy");
+  await waitFor(async () => !/ids askbox/.test(lastPrompt()), "Tidy on the whole drawing ran", 30000);
+  await page.waitForSelector('.md-ask[data-ask-state="done"]', { timeout: 30000 });
+  assert.match(lastPrompt(), /do NOT run auto_layout/, "Tidy keeps the arrangement");
+  await page.click(".md-ask-tidy-more");
+  await page.click(".md-ask-relayout");
+  await waitFor(async () => !/do NOT run auto_layout/.test(lastPrompt()), "Re-layout lays out afresh", 30000);
+  await page.waitForSelector('.md-ask[data-ask-state="done"]', { timeout: 30000 });
 
   // Cancel stops a run; closing the box doesn't.
   await page.fill(".md-ask-input", "SLOW please");
@@ -2468,15 +2480,9 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   assert.equal(await inView("far2"), false, "Follow waits while the mouse is down");
   await page.mouse.up();
   await waitFor(() => inView("far2"), "Follow catches up once the mouse is up", 4000);
-  // The Ask box has the same switch.
-  await page.evaluate(() => document.querySelector(".md-drawing:not([style*=\"display: none\"]) .excalidraw")?.focus());
-  await page.keyboard.press(`${MOD}+Alt+KeyJ`);
-  await page.waitForSelector(".md-ask-follow input");
-  assert.equal(await page.isChecked(".md-ask-follow input"), true, "the Ask box shows the Follow setting");
-  await page.click(".md-ask-follow input"); // the box follows the saved setting (async), so not page.uncheck
-  await waitFor(async () => (await getSettings()).askClaude.follow === false, "Follow off from the Ask box");
-  await page.click(".md-ask-btn");
-  await waitFor(async () => !(await page.$(".md-ask")), "box closes");
+  // Follow lives in Preferences (the Ask box no longer has the switch).
+  await page.evaluate(() => window.mydraw.updateSettings({ askClaude: { follow: false } }));
+  await waitFor(async () => (await getSettings()).askClaude.follow === false, "Follow off");
   await flashGone();
   await call("get_scene", {});
   await sleep(300);

@@ -13,3 +13,18 @@ describe("freeSpot", () => {
     expect(freeSpot({ bounds, boxes, segments, width: 200, height: 150 })).toBeNull();
   });
 });
+
+describe("freeSpot reach", () => {
+  it("refuses a hole in the middle when it must sit at a corner", () => {
+    // Everything but a hole in the middle is taken.
+    const bounds = { x: 0, y: 0, width: 1000, height: 600 };
+    const boxes = [
+      { x: 0, y: 0, width: 1000, height: 150 },
+      { x: 0, y: 450, width: 1000, height: 150 },
+      { x: 0, y: 0, width: 300, height: 600 },
+      { x: 700, y: 0, width: 300, height: 600 },
+    ];
+    expect(freeSpot({ bounds, boxes, segments: [], width: 200, height: 100, margin: 20 })).not.toBeNull();
+    expect(freeSpot({ bounds, boxes, segments: [], width: 200, height: 100, margin: 20, reach: 120 })).toBeNull();
+  });
+});

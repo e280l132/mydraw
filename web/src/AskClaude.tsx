@@ -21,9 +21,6 @@ interface Props {
   filePath: string | null;
   model: AskModel;
   onModel(model: AskModel): void;
-  /** Settings.askClaude.follow: move the view to each change Claude makes. */
-  follow: boolean;
-  onFollow(follow: boolean): void;
   onSetup(): void;
   onClose(): void;
   onToast(text: string, error?: boolean): void;
@@ -31,8 +28,6 @@ interface Props {
   onDraft?(name: string): { id: string; title: string } | null;
 }
 
-const KEEP_STORE = "mydraw.askKeep";
-const PLAN_STORE = "mydraw.askPlan";
 const DRAFT_STORE = "mydraw.askDraft";
 
 /**
@@ -45,7 +40,7 @@ export function askRequest(
   mode: AskRequest["mode"],
   prompt: string,
   model: AskModel,
-  keep = localStorage.getItem(KEEP_STORE) === "1",
+  keep = true,
   opts: { plan?: boolean; fresh?: boolean; image?: AskImage } = {},
 ): AskRequest {
   const resume = mode === "ask" && !opts.fresh ? followUpSession(drawing.id) : undefined;
@@ -122,7 +117,7 @@ function DocResult({ answer, canSave, save }: { answer: string; canSave: boolean
   );
 }
 
-export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel, follow, onFollow, onSetup, onClose, onToast, onDraft }: Props) {
+export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel, onSetup, onClose, onToast, onDraft }: Props) {
   // "Use Opus for this request" (the model hint): one run on Opus, Preferences unchanged.
   const [oneOff, setOneOff] = useState<AskModel | null>(null);
   const model = oneOff ?? chosenModel;
@@ -134,8 +129,7 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
   // Step links select in the drawing the run worked on, only while it is the active one.
   const onDrawing = !!drawing && s.drawingId === drawing.id;
   const [text, setText] = useState("");
-  const [keep, setKeep] = useState(() => localStorage.getItem(KEEP_STORE) === "1");
-  const [plan, setPlan] = useState(() => localStorage.getItem(PLAN_STORE) === "1");
+  const [tidyMenu, setTidyMenu] = useState(false);
   const [asDraft, setAsDraft] = useState(() => localStorage.getItem(DRAFT_STORE) === "1");
   const [selCount, setSelCount] = useState(() => (api ? selectedIds(api).length : 0));
   const [nodeCount, setNodeCount] = useState(() => (api ? countNodes(api) : 0));
@@ -180,14 +174,14 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
       setNodeCount(countNodes(api));
     });
   }, [api]);
-  useEffect(() => localStorage.setItem(KEEP_STORE, keep ? "1" : "0"), [keep]);
-  useEffect(() => localStorage.setItem(PLAN_STORE, plan ? "1" : "0"), [plan]);
   useEffect(() => localStorage.setItem(DRAFT_STORE, asDraft ? "1" : "0"), [asDraft]);
   useEffect(() => {
     log.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
   }, [s.steps.length]);
 
-  const run = (mode: AskRequest["mode"]) => {
+  /** One run. `plan`: Outline (Claude replies with an outline, changes nothing); `keep`: Tidy keeps the arrangement. */
+  const run = (mode: AskRequest["mode"], { plan = false, keep = true }: { plan?: boolean; keep?: boolean } = {}) => {
+    setTidyMenu(false);
     if (!api || !drawing || askBusy() || hasClaude === false) return;
     if (mode === "ask" && !text.trim()) return input.current?.focus();
     // An outline is only asked for at the start of a conversation; follow-ups act.
@@ -214,7 +208,7 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
   /** After an outline: build it, in the same conversation. */
   const build = () => {
     if (!api || !drawing || askBusy() || hasClaude === false) return;
-    void startAsk(askRequest(api, drawing, "ask", "Build it as outlined.", model, keep));
+    void startAsk(askRequest(api, drawing, "ask", "Build it as outlined.", model));
   };
   const following = !!drawing && !busy && !!followUpSession(drawing.id);
 
@@ -350,33 +344,41 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
         <button className="md-find-btn primary md-ask-send" disabled={busy || !drawing || !text.trim()} onClick={() => run("ask")} title="⌘↵">
           Ask
         </button>
-        <button className="md-find-btn md-ask-tidy" disabled={busy || !drawing} onClick={() => run("tidy")} title="Claude tidies the diagram by meaning: roles, flow, peers in rows, clean arrows; checks with lint and a screenshot">
-          Tidy with Claude
+        <button className="md-find-btn md-ask-outline" disabled={busy || !drawing || !text.trim() || following} onClick={() => run("ask", { plan: true })} title="Claude first replies with an outline (zones, nodes, flows) and changes nothing; then Build it or say what to change">
+          Outline
         </button>
+        <span className="md-ask-split">
+          <button className="md-find-btn md-ask-tidy" disabled={busy || !drawing} onClick={() => run("tidy")} title="Claude tidies the diagram by meaning, keeping its arrangement: lines up peers, evens gaps, cleans arrows; checks with lint and a screenshot">
+            Tidy
+          </button>
+          <button className="md-find-btn md-ask-tidy-more" disabled={busy || !drawing || selCount > 0} onClick={() => setTidyMenu((v) => !v)} aria-label="More tidy options" aria-expanded={tidyMenu} title="More tidy options">
+            ▾
+          </button>
+          {tidyMenu && (
+            <div className="md-ask-menu" role="menu">
+              <button role="menuitem" className="md-ask-relayout" onClick={() => run("tidy", { keep: false })} title="A fresh layout by meaning (entry points first, data stores last, peers in rows), then tidied">
+                Re-layout
+              </button>
+            </div>
+          )}
+        </span>
         <button className="md-find-btn md-ask-polish" disabled={busy || !drawing} onClick={() => run("polish")} title="Claude restyles the diagram: colour by role, fills, stroke weights, shadows, arrow kinds, legend. Doesn't move anything">
           Polish
         </button>
         <button className="md-find-btn md-ask-document" disabled={busy || !drawing} onClick={() => run("document")} title="Claude reads the diagram (changes nothing) and explains it: overview, zones, roles, data flows, dependencies, single points of failure, open questions. Then Save document… writes it as Markdown with the picture">
           Document
         </button>
-        <label className="md-ask-plan" title="Ask: Claude first replies with an outline (zones, nodes, flows) and changes nothing; then Build it or say what to change">
-          <input type="checkbox" checked={plan} disabled={busy} onChange={(e) => setPlan(e.target.checked)} /> Outline first
-        </label>
-        <label className="md-ask-draft" title="Claude makes its changes in a new draft of the drawing (its own tab); you look at the Diff and Apply or Discard it">
-          <input type="checkbox" checked={asDraft} disabled={busy || !onDraft || !!drawing?.isDraft} onChange={(e) => setAsDraft(e.target.checked)} /> Propose as draft
-        </label>
-        <label className="md-ask-follow" title="Move the view to each change Claude makes (waits while you drag or type). Also in Preferences">
-          <input type="checkbox" checked={follow} onChange={(e) => onFollow(e.target.checked)} /> Follow changes
-        </label>
-        <label title="Tidy: small moves only, no fresh layout (always so for a selection)">
-          <input type="checkbox" checked={keep || selCount > 0} disabled={busy || selCount > 0} onChange={(e) => setKeep(e.target.checked)} /> Keep arrangement
-        </label>
         <span className="md-find-spacer" />
         {busy && (
           <button className="md-find-btn md-ask-cancel" onClick={cancelAsk}>
             Cancel
           </button>
         )}
+      </div>
+      <div className="md-find-row md-find-opts">
+        <label className="md-ask-draft" title="Claude makes its changes in a new draft of the drawing (its own tab); you look at the Diff and Apply or Discard it">
+          <input type="checkbox" checked={asDraft} disabled={busy || !onDraft || !!drawing?.isDraft} onChange={(e) => setAsDraft(e.target.checked)} /> Propose as draft
+        </label>
       </div>
       {s.status !== "idle" && (
         <div className="md-ask-run">

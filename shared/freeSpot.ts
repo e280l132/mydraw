@@ -1,7 +1,7 @@
 // An empty spot for a box inside a diagram (tests/freeSpot.test.ts): the legend goes into an empty
 // corner of the diagram instead of below it, so the picture doesn't carry an empty band. Positions
 // on a grid inside the bounds are tried; a spot must keep `margin` from every box and arrow
-// segment; the one nearest a corner wins (bottom-right first on ties).
+// segment; the one nearest a corner wins (bottom-right first on ties); `reach` keeps it at a corner.
 import type { Box, Point } from "./geometry";
 
 export interface FreeSpotInput {
@@ -12,6 +12,8 @@ export interface FreeSpotInput {
   height: number;
   margin?: number;
   step?: number;
+  /** Only spots this close to a corner on both axes (a legend in a hole mid-canvas reads as clutter). */
+  reach?: number;
 }
 
 const segHits = (a: Point, b: Point, r: Box) => {
@@ -38,6 +40,7 @@ export function freeSpot(o: FreeSpotInput): { x: number; y: number } | null {
     for (let x = b.x; x <= b.x + b.width - w + 0.5; x += step) {
       const d = Math.min(...corners.map((c, i) => Math.hypot(c.x - x, c.y - y) + i * 0.01));
       if (best && d >= best.d) continue;
+      if (o.reach !== undefined && !corners.some((c) => Math.abs(c.x - x) <= o.reach! && Math.abs(c.y - y) <= o.reach!)) continue;
       const r = { x: x - m, y: y - m, width: w + m * 2, height: h + m * 2 };
       if (o.boxes.some((q) => q.x < r.x + r.width && r.x < q.x + q.width && q.y < r.y + r.height && r.y < q.y + q.height)) continue;
       if (o.segments.some(([p, q]) => segHits(p, q, r))) continue;

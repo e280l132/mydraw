@@ -72,8 +72,13 @@ describe("separate parallel arrows", () => {
 describe("label placement", () => {
   const label = { width: 80, height: 21 };
 
-  it("keeps a label where it is when it is already clear", () => {
+  it("puts a new label just above its line when that is clear", () => {
     const routes: QRoute[] = [{ id: "e1", from: "a", to: "b", points: pts([105, 40], [495, 40]), label }];
+    expect(placeLabels({ nodes: nodes(), zones, routes }).get("e1")).toEqual({ x: 300, y: 40 - 21 / 2 - 6 });
+  });
+
+  it("keeps a placed label where it is when it is already clear", () => {
+    const routes: QRoute[] = [{ id: "e1", from: "a", to: "b", points: pts([105, 40], [495, 40]), label: { ...label, center: { x: 300, y: 40 } } }];
     expect(placeLabels({ nodes: nodes(), zones, routes }).get("e1")).toEqual({ x: 300, y: 40 });
   });
 
@@ -86,7 +91,7 @@ describe("label placement", () => {
     const before = measureQuality({ nodes: nodes(), zones, routes });
     expect(before.metrics.labelCollision).toBe(1);
     const c = placeLabels({ nodes: nodes(), zones, routes }).get("e1")!;
-    expect(c.y).toBe(40); // still on its arrow
+    expect(c.y).toBe(40 - 21 / 2 - 6); // just above its arrow
     expect(c.x).toBeGreaterThan(105);
     expect(c.x).toBeLessThan(495);
     const after = measureQuality({ nodes: nodes(), zones, routes: [{ ...routes[0], label: { ...label, center: c } }, routes[1]] });

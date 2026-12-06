@@ -45,6 +45,10 @@ const insideBox = (inner: Box, outer: Box) =>
 const VERTICAL_LABEL_COST = 25;
 /** Gap between a vertical arrow and a label placed beside it. */
 const BESIDE_GAP = 12;
+/** Gap between a horizontal arrow and a label placed above it. */
+const ABOVE_GAP = 6;
+/** A new label sitting on its line (the line cut under the text) reads worse than one just above it, when there is room. */
+const ON_LINE_COST = 6;
 /** How far a label's centre may be from its arrow: on it, or beside a vertical stretch (shared/labelGuard.ts uses the same rule). */
 export const labelOffsetLimit = (labelWidth: number): number => labelWidth / 2 + BESIDE_GAP + 8;
 
@@ -167,11 +171,12 @@ function candidates(r: QRoute): Point[] {
       if (d < need / 2 || len - d < need / 2) continue;
       const p = { x: s.a.x + ((s.b.x - s.a.x) * d) / len, y: s.a.y + ((s.b.y - s.a.y) * d) / len };
       out.push(p);
-      // On a vertical stretch the text would sit across the line: also try just beside it.
+      // On a vertical stretch the text would sit across the line: also try just beside it; on a
+      // horizontal one, just above it (the way protocol labels are written on architecture diagrams).
       if (!isHorizontal(s)) {
         const side = label.width / 2 + BESIDE_GAP;
         out.push({ x: p.x - side, y: p.y }, { x: p.x + side, y: p.y });
-      }
+      } else out.push({ x: p.x, y: p.y - label.height / 2 - ABOVE_GAP });
     }
   }
   return out;
@@ -213,6 +218,8 @@ export function placeLabels(input: TidyInput): Map<string, Point> {
     const onVertical = segsOf.get(r.id)!.some((s) => !isHorizontal(s) && isOnSegment(s, c));
     const onHorizontal = segsOf.get(r.id)!.some((s) => isHorizontal(s) && isOnSegment(s, c));
     if (onVertical && !onHorizontal) k += VERTICAL_LABEL_COST;
+    // New labels only: a label already placed (by the user or an earlier pass) stays on its line when clear.
+    else if (onHorizontal && !label.center) k += ON_LINE_COST;
     const mid = labelPoint(r.points);
     return k + Math.hypot(c.x - mid.x, c.y - mid.y) * 0.02;
   };

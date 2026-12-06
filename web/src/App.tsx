@@ -3972,8 +3972,6 @@ export function App() {
           onToast={showToast}
           model={settings?.askClaude.model ?? "sonnet"}
           onModel={(model) => settings && onSettings({ askClaude: { ...settings.askClaude, model } })}
-          follow={settings?.askClaude.follow ?? false}
-          onFollow={(follow) => settings && onSettings({ askClaude: { ...settings.askClaude, follow } })}
           onSetup={() => setSetupOpen(true)}
           onClose={() => {
             setAskOpen(false);

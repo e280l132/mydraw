@@ -24,6 +24,8 @@ import { layoutBest, qualitySummary, translateRoutes, VARIANTS, type LayoutBestR
 import { droppableEdges } from "../../../shared/softEdges";
 import { straightenLayout } from "../../../shared/straighten";
 import { compactLayout } from "../../../shared/compact";
+import { balanceLayout } from "../../../shared/balance";
+import { placeSide, splitSide } from "../../../shared/aside";
 import { bundleFanouts } from "../../../shared/trunks";
 import { freeSpot } from "../../../shared/freeSpot";
 import { qualityScene } from "../../../shared/layoutPipeline";
@@ -368,6 +370,10 @@ const COMPACT_CANDIDATES = 3;
 const TRUNK_SLACK = 6;
 /** How much worse a layout with entry points first and data stores last may measure and still win. */
 const ROLE_ORDER_BONUS = 3;
+/** How much worse a layout with hubs centred over their fans (shared/balance.ts) may measure and still win. */
+const BALANCE_BONUS = 4;
+/** How much worse a layout with side systems in a band of their own (shared/aside.ts) may measure and still win. */
+const ASIDE_BONUS = 3;
 
 /** Space between a labelled grid's outer zone and the grid. */
 const GRID_OUTER_PAD = 20;
@@ -688,6 +694,27 @@ export async function buildDiagram(
       ...(!grid && elkZones.length && loose.size ? await extra("nested+loose", looseEdges, true) : []),
       ...(!grid && roled && (sp.algorithm ?? "layered") === "layered" ? await extra("roles", loose.size ? looseEdges : elkEdges, false, roleNodes) : []),
     ];
+    // Side systems (monitoring, orchestration: tied to the rest only by dotted or secondary arrows)
+    // left out of the layout and put in a band along their zone (shared/aside.ts).
+    const aside: typeof more = [];
+    if ((sp.algorithm ?? "layered") === "layered") {
+      const full: LayoutInput = { nodes: elkNodes, zones: elkZones, edges: elkEdges, direction: sp.direction, algorithm: sp.algorithm, spacing: sp.spacing };
+      const pinnedIds = new Set([...sp.nodes.filter((n) => n.pinned).map((n) => n.id), ...(sp.zones ?? []).filter((z) => z.pinned).map((z) => z.id)]);
+      const isSide = (id: string) => {
+        const e = edgeOf.get(id);
+        if (!e) return false;
+        const w = e.weight ?? (e.kind ? spec.kinds?.[e.kind]?.weight : undefined);
+        const style = String(e.style ?? (e.kind ? spec.kinds?.[e.kind]?.style : "") ?? "");
+        return w !== "primary" && (w === "secondary" || /dot/.test(style));
+      };
+      const split = splitSide(full, isSide, pinnedIds);
+      if (split) {
+        const blocks = new Map<string, LayoutResult>();
+        for (const [z, bin] of split.blocks) blocks.set(z, (await layoutBest(bin, { maxVariants: 1 })).layout);
+        const mains = (await layoutBest(split.main, { maxVariants: 2 })).all.slice(0, 2);
+        for (const c of mains) aside.push({ ...c, name: `${c.name}+aside`, input: full, layout: placeSide(c.layout, full, split, blocks, { gap: sp.spacing ?? 60 }) });
+      }
+    }
     let layout = grid ? grid.expand(best.layout) : best.layout;
     const nodeZone = new Map(sp.nodes.map((n) => [n.id, n.zone]));
     const zoneParent = new Map((sp.zones ?? []).map((z) => [z.id, z.parent]));
@@ -737,9 +764,10 @@ export async function buildDiagram(
       // routed by mydraw's router: keep whichever measures best. ELK's ranking used its own
       // routes, so its runner-up often routes better. Grids keep their cells (no sliding).
       const started = performance.now();
-      const tries: { name: string; layout: LayoutResult; input: LayoutInput }[] = grid
-        ? [{ name: best.variant, layout, input: best.all[0]?.input }]
-        : [...best.all.slice(0, LAYOUT_CANDIDATES), ...more].flatMap((c) => {
+      // `raw`: the layout before the grid is put back (the grid one block), for compaction and balance.
+      const tries: { name: string; layout: LayoutResult; input: LayoutInput; raw?: LayoutResult }[] = grid
+        ? [...best.all.slice(0, LAYOUT_CANDIDATES), ...aside].map((c) => ({ name: c.name, layout: grid.expand(c.layout), input: c.input, raw: c.layout }))
+        : [...best.all.slice(0, LAYOUT_CANDIDATES), ...aside, ...more].flatMap((c) => {
             const out = [{ name: c.name, layout: c.layout, input: c.input }];
             const s = straightenLayout(c.layout, c.input, { weight: (id) => edgeWeight(edges.find((e) => e.id === id)!) });
             if (s.moved) out.push({ name: `${c.name}+straightened`, layout: s.layout, input: c.input });
@@ -762,7 +790,7 @@ export async function buildDiagram(
         }
         scored.push({ t, score: q.score, q, routes: ours, sc });
         // Conventional order (entry first, data last) wins a near tie.
-        const eff = q.score - (t.name.includes("+roles") ? ROLE_ORDER_BONUS : 0);
+        const eff = q.score - (t.name.includes("+roles") ? ROLE_ORDER_BONUS : 0) - (t.name.includes("+balanced") ? BALANCE_BONUS : 0) - (t.name.includes("+aside") ? ASIDE_BONUS : 0);
         if (eff < bestEff - 1e-6) {
           bestEff = eff;
           routes = new Map(ours.map((r) => [r.id, r]));
@@ -777,13 +805,22 @@ export async function buildDiagram(
         if (performance.now() - started > CANDIDATE_BUDGET_MS && t !== tries[0]) break;
         consider(t);
       }
-      // The best few with the empty space closed up (shared/compact.ts): zones shrink to what they
-      // hold, columns and rows slide together. Kept only when the router finds it cleaner too.
-      if (!grid) {
+      // The best few with the empty space closed up (shared/compact.ts: zones shrink to what they
+      // hold, columns and rows slide together; a grid moves as one block), and with hubs centred over
+      // their fans (shared/balance.ts), each alone and both. Kept only when the router agrees.
+      {
         const gap = sp.spacing ?? 60;
+        const expand = (l: LayoutResult) => (grid ? grid.expand(l) : l);
         for (const { t } of [...scored].sort((a, b) => a.score - b.score).slice(0, COMPACT_CANDIDATES)) {
           if (performance.now() - started > CANDIDATE_BUDGET_MS) break;
-          consider({ name: `${t.name}+compact`, layout: compactLayout(t.layout, t.input, { gapAlong: Math.round(gap * 1.5), gapAcross: gap }), input: t.input });
+          const raw = t.raw ?? t.layout;
+          // Compaction slides everything toward the top-left, so what it leaves off-centre (an entry
+          // point over a tall zone) is centred again before it is measured.
+          const compact = compactLayout(raw, t.input, { gapAlong: Math.round(gap * 1.5), gapAcross: gap });
+          const cb = balanceLayout(compact, t.input);
+          consider(cb.moved ? { name: `${t.name}+compact+balanced`, layout: expand(cb.layout), input: t.input, raw: cb.layout } : { name: `${t.name}+compact`, layout: expand(compact), input: t.input, raw: compact });
+          const b = balanceLayout(raw, t.input);
+          if (b.moved) consider({ name: `${t.name}+balanced`, layout: expand(b.layout), input: t.input, raw: b.layout });
         }
       }
       // Other layout (the "Other layout" button, spec.layoutChoice n): the n-th of the distinct
@@ -1416,7 +1453,7 @@ export const LEGEND_ROWS_PER_COLUMN = 8;
 
 /**
  * A legend for `elements`: one row per arrow kind, shape kind and node role, and per icon (by kind
- * or stencil name) as `icons` says. Placed under the elements, right-aligned, as one group
+ * or stencil name) as `icons` says. Placed in an empty corner, else beside or under the elements (whichever keeps the page nearer 16:10), as one group
  * (customData.mydrawLegend). Long legends use two columns.
  */
 export function buildLegend(
@@ -1550,17 +1587,31 @@ export function buildLegend(
   const title = measureText(o.title, ZONE_FONT_SIZE, o.fontFamily);
   const list = [...entries.values()];
   const labels = list.map((e) => measureText(e.label, CAPTION_FONT_SIZE, o.fontFamily));
-  const columns = list.length > LEGEND_ROWS_PER_COLUMN ? 2 : 1;
-  const perColumn = Math.ceil(list.length / columns);
-  const colWidths = Array.from({ length: columns }, (_, c) => Math.max(0, ...labels.slice(c * perColumn, (c + 1) * perColumn).map((l) => SAMPLE + l.width)));
-  const width = Math.max(title.width, colWidths.reduce((s, w) => s + w, 0) + COL_GAP * (columns - 1)) + pad * 2;
-  const height = pad + title.height + 8 + perColumn * ROW + pad / 2;
+  /** The legend's size with `columns` columns. */
+  const shape = (columns: number) => {
+    const perColumn = Math.ceil(list.length / columns);
+    const colWidths = Array.from({ length: columns }, (_, c) => Math.max(0, ...labels.slice(c * perColumn, (c + 1) * perColumn).map((l) => SAMPLE + l.width)));
+    const width = Math.max(title.width, colWidths.reduce((s, w) => s + w, 0) + COL_GAP * (columns - 1)) + pad * 2;
+    const height = pad + title.height + 8 + perColumn * ROW + pad / 2;
+    return { columns, perColumn, colWidths, width, height };
+  };
+  let dims = shape(list.length > LEGEND_ROWS_PER_COLUMN ? 2 : 1);
   let x = o.x;
   let y = o.y;
   if (x === undefined || y === undefined) {
     const b = live.length ? boundsOf(live) : { x: 0, y: 0, width: 0, height: 0 };
-    // An empty corner inside the diagram when there is one (shared/freeSpot.ts), else under it.
-    const spot =
+    const tall = dims;
+    // Below the diagram it reads as a key strip: as many columns as fit its width (at most 4).
+    let wide = tall;
+    for (let c = Math.min(4, list.length); c > tall.columns; c--) {
+      const d = shape(c);
+      if (d.width <= Math.max(b.width, tall.width)) {
+        wide = d;
+        break;
+      }
+    }
+    // An empty corner inside the diagram when there is one (shared/freeSpot.ts).
+    const spotFor = (d: typeof dims) =>
       o.x === undefined && o.y === undefined && live.length
         ? freeSpot({
             bounds: b,
@@ -1569,14 +1620,39 @@ export function buildLegend(
               const pts = ((e as El & { points?: readonly (readonly [number, number])[] }).points ?? []).map(([px, py]) => ({ x: e.x + px, y: e.y + py }));
               return pts.slice(1).map((q, i) => [pts[i], q] as const);
             }),
-            width,
-            height,
+            width: d.width,
+            height: d.height,
             margin: 32,
+            reach: 120,
           })
         : null;
-    x ??= spot?.x ?? b.x + b.width - width;
-    y ??= spot?.y ?? b.y + b.height + 40;
+    let spot = spotFor(tall);
+    if (!spot && wide !== tall) {
+      spot = spotFor(wide);
+      if (spot) dims = wide;
+    }
+    if (spot) {
+      x ??= spot.x;
+      y ??= spot.y;
+    } else {
+      // Else beside the diagram (a column, level with its bottom) or under it (a strip, left-aligned):
+      // whichever keeps the whole closer to a 16:10 page.
+      const GAP = 32;
+      const fit = (w: number, h: number) => Math.abs(Math.log(Math.max(w, 1) / Math.max(h, 1) / 1.6));
+      const right = fit(b.width + GAP + tall.width, Math.max(b.height, tall.height));
+      const below = fit(Math.max(b.width, wide.width), b.height + GAP + wide.height);
+      if (right < below) {
+        dims = tall;
+        x ??= b.x + b.width + GAP;
+        y ??= b.y + Math.max(0, b.height - tall.height);
+      } else {
+        dims = wide;
+        x ??= b.x;
+        y ??= b.y + b.height + GAP;
+      }
+    }
   }
+  const { perColumn, colWidths, width, height } = dims;
   const out: El[] = [];
   out.push(
     ...convertToExcalidrawElements([
