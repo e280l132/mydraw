@@ -135,7 +135,14 @@ if (mode === "ask") {
     const spec = await rpc("get_diagram_spec", { drawing }).catch(() => null);
     if (spec) fs.writeFileSync(path.join(out, `${p.id}-spec.json`), JSON.stringify(spec, null, 1));
     const png = path.join(out, `${p.id}.png`);
-    savePng(await rpc("screenshot", { drawing }), png);
+    try {
+      savePng(await rpc("screenshot", { drawing }), png);
+    } catch (e) {
+      // A run that drew nothing (Claude stopped early): recorded as failed, the set carries on.
+      console.log(`${p.id.padEnd(18)} no picture: ${e.message}`);
+      results.push({ id: p.id, ok: false, cost: run.result?.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000), builds: 0, handEdits: 0, warnings: [], png: null });
+      continue;
+    }
     const warnings = lint.issues.filter((x) => x.severity !== "info").map((x) => x.rule);
     const builds = run.tools.filter((t) => t === "build_diagram").length;
     const hand = run.tools.filter((t) => ["move", "connect", "update_elements", "add_elements", "delete_elements"].includes(t)).length;
@@ -178,6 +185,7 @@ async function judge(png) {
 
 if (flag("judge")) {
   for (const r of results) {
+    if (!r.png) continue;
     r.judge = await judge(r.png);
     console.log(`judge ${r.id.padEnd(18)} overall ${r.judge?.overall ?? "?"}  ${(r.judge?.fix ?? []).join(" | ")}`);
   }

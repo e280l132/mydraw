@@ -87,3 +87,4 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 - **Labels above the line**: `placeLabels` also tries a new label just above a horizontal stretch (`ABOVE_GAP` 6); a new label on its line costs `ON_LINE_COST` (6). Labels that already have a centre keep it when clear.
 - **Polished text**: caption 14, edge label 13.
 - Results (specs, judge): overall 5.57 unchanged (7-picture noise about +-0.3); space 4.7 -> 4.6-5.0, crossings 4.1 -> 4.4-4.6, legibility 6.7 -> 7.0.
+- Results (16 Ask prompts, Sonnet, judge): overall 6.06 -> 6.0; balance 5.1 -> 5.4, space 4.7 -> 4.9, legibility 7.2 -> 7.4; crossings 6.1 -> 5.9, grouping 6.9 -> 6.6, main path 7.3 -> 7.0. 0 hand edits, 0 lint warnings, $2.80. A first run with the legend allowed in mid-canvas holes scored 5.75 (judges asked to move it out): hence `reach`.
