@@ -4,6 +4,20 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.9
+
+- Generated diagrams look like showcase pieces by default: a title block with a hairline, icons on role-coloured cards, primary nodes with a soft gradient, faded zones, a legend that goes into an empty corner when one fits (otherwise beside or under the diagram), and the main path drawn as the primary arrows with monitoring arrows secondary
+- Better layouts: several candidate layouts are scored and the cleanest is kept. Side arrows (DNS, monitoring) no longer push a whole zone down the flow, zones are laid out as blocks, nodes are balanced over their fans, empty space is closed up, fan-outs share one trunk line, and entry points sit first with data stores last
+- Arrows route around shapes across the whole diagram; straight arrows drop past zone titles instead of hooking into the side of a node
+- Style panel → Layout → **Other layout** steps to the next scored layout of a built diagram
+- Arrow labels placed on a free stretch stay there when the arrow moves, and icon subtitles stay inside their card
+- Ask Claude checks its own result: after a change, the drawing is linted and design findings are fixed in the same run. The Ask box suggests a one-off Opus run for big diagram work
+- Claude gets a design score and design checks (title, legend, arrow hierarchy, contrast, tiny text, labels that don't fit) with build_diagram and lint_diagram; `get_examples` returns showcase example diagrams to copy the style from
+- Claude can set typography, title colour, node and zone effects and arrow shadows in build_diagram, search several icon names at once, and point arrows at a grid band or cell
+- Icons: the official AWS, Azure, Google Cloud and Kubernetes sets rank above legacy draw.io ones; plain node names pick their icon automatically
+- Diagrams build much faster while Claude works in the background (the hidden window was throttled); build_diagram reports its timings
+- `connect` uses elbow routing in a drawing with a built diagram; moving a node of a built diagram pins it, so a rebuild keeps it where you put it
+
 ## 0.8.1
 
 - mydraw for Windows (10/11, x64): a per-user installer (`mydraw-0.8.1-x64-setup.exe`, no administrator) that updates itself like the Mac app; the Set up window adds the `mydraw` command to your PATH and connects Claude Code. The installer isn't code-signed: SmartScreen asks once, click More info → Run anyway
