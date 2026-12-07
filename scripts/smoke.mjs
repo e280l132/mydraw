@@ -6604,7 +6604,10 @@ assert.ok(tbNewText && !/230, 73, 128/.test(tbNewText.color) && !/Excalifont/.te
 await t((x, v) => x.api().updateScene({ appState: v }), tbPrevItem);
 // A slow runner (Windows CI) can leave the editor unfocused after the scene update: type into it.
 await page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) textarea.excalidraw-wysiwyg')?.focus());
+// Type only once the editor has focus and the text is in it; a Tab sent before that is lost on CI.
+await waitFor(() => page.evaluate(() => document.activeElement?.matches?.('.md-drawing:not([style*="display: none"]) textarea.excalidraw-wysiwyg') ?? false), "the cell editor has focus", 15000);
 await page.keyboard.type("Host");
+await waitFor(() => page.evaluate(() => document.activeElement?.value === "Host"), "the typed text reaches the cell editor", 15000);
 await page.keyboard.press("Tab");
 await waitFor(async () => (await tbEditing()) === tbT.cellIds[0][1], "Tab moves the typing to the next cell");
 await page.keyboard.type("IP");
