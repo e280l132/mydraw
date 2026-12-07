@@ -1,6 +1,6 @@
 {
   "name": "mydraw",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Local Excalidraw desktop app with stencils and Claude Code control",
   "private": true,
   "type": "module",
