@@ -126,7 +126,7 @@ import { fileLink } from "../../shared/links";
 import { linkOwners, selectedIds, setSelectionLink } from "./uiActions";
 import { buildPaletteItems } from "./paletteItems";
 import { PacksDialog, RenameDialog, SaveStencilDialog } from "./library/dialogs";
-import { addDrawingColor, LAYERS_EVENT, COMPONENTS_EVENT, DATA_EVENT, DRAFTS_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
+import { addDrawingColor, LAYERS_EVENT, COMPONENTS_EVENT, DATA_EVENT, DRAFTS_EVENT, FLOWS_EVENT, getComponents, forkHistory, getFlows, getMeta, restoreHistory, RULES_EVENT, setFlows, setMeta } from "./drawingMeta";
 import { addDraft, applyDraftTo, draftMetaFor, draftScene, draftSession, draftSessions, draftTabOf, findDraft, forgetDraftSession, removeDraft, startSession, storeDraft } from "./drafts";
 import type { Resolution } from "../../shared/drafts";
 import { emptyMeta, type DrawingMeta } from "../../shared/drawingMeta";
@@ -688,23 +688,32 @@ export function App() {
     [autoExport],
   );
 
+  /**
+   * The image renders the live canvas, so it is only written while that matches the file: a tab with
+   * unsaved (maybe never-to-be-saved) edits waits; its next save marks the image stale again.
+   */
+  const flushSavedImage = useCallback(
+    (id: string): Promise<void> => (getTab(id)?.dirty ? Promise.resolve() : flushImage(id)),
+    [flushImage],
+  );
+
   const markImageStale = useCallback(
     (id: string, path: string) => {
       window.clearTimeout(staleImages.current.get(id)?.timer);
       if (!settingsRef.current?.autoExport[path]) return;
-      staleImages.current.set(id, { path, timer: window.setTimeout(() => void flushImage(id), IMAGE_DELAY) });
+      staleImages.current.set(id, { path, timer: window.setTimeout(() => void flushSavedImage(id), IMAGE_DELAY) });
     },
-    [flushImage],
+    [flushSavedImage],
   );
 
   // Switching to another app is when the image gets looked at.
   useEffect(() => {
     const onBlur = () => {
-      for (const id of [...staleImages.current.keys()]) void flushImage(id);
+      for (const id of [...staleImages.current.keys()]) void flushSavedImage(id);
     };
     window.addEventListener("blur", onBlur);
     return () => window.removeEventListener("blur", onBlur);
-  }, [flushImage]);
+  }, [flushSavedImage]);
 
   const doSave = useCallback(
     async (id: string, saveAs: boolean, auto: boolean): Promise<boolean> => {
@@ -716,24 +725,33 @@ export function App() {
         window.clearTimeout(t.autosave);
         t.autosaveSince = undefined;
       }
+      // An autosave queued before a conflict showed up, or before autosave was turned off, writes nothing.
+      if (auto && (tab.conflict || !settingsRef.current?.autosave || !tab.filePath)) return false;
       if (saveAs) await flushImage(id); // the old file's image
 
-      // A copy made by Save As gets its own version history.
-      if (saveAs && tab.filePath) forkHistory(api);
-      await prepareSerialize(api); // font files the drawing embeds
-      const content = serializeScene(api);
-      const hash = apiSceneHash(api);
+      // A copy made by Save As gets its own version history (restored if the user cancels).
+      const oldHistory = saveAs && tab.filePath ? forkHistory(api) : undefined;
+      const forked = saveAs && !!tab.filePath;
       let filePath = tab.filePath;
+      let hash: string;
       try {
+        await prepareSerialize(api); // font files the drawing embeds
+        const content = serializeScene(api);
+        hash = apiSceneHash(api);
         if (!filePath || saveAs) {
           const chosen = await bridge.saveFileAs(safeFileName(tab.title), content);
-          if (!chosen) return false;
+          if (!chosen) {
+            if (forked) restoreHistory(api, oldHistory);
+            return false;
+          }
           if (tab.filePath && tab.filePath !== chosen) void bridge.unwatchFile(tab.filePath);
           filePath = chosen;
         } else {
-          await bridge.saveFile(filePath, content, auto);
+          // False: another program changed the file first; main reports it as a conflict.
+          if (!(await bridge.saveFile(filePath, content, auto))) return false;
         }
       } catch (e) {
+        if (forked) restoreHistory(api, oldHistory);
         showToast(`Save failed: ${(e as Error).message}`, true);
         return false;
       }
@@ -755,7 +773,8 @@ export function App() {
   const save = useCallback(
     (id: string, saveAs = false, auto = false): Promise<boolean> => {
       const prev = saveChains.current.get(id) ?? Promise.resolve(true);
-      const next = prev.then(() => doSave(id, saveAs, auto));
+      // A save that failed must not block the ones after it.
+      const next = prev.catch(() => false).then(() => doSave(id, saveAs, auto));
       saveChains.current.set(id, next);
       return next;
     },
@@ -796,7 +815,7 @@ export function App() {
       if (settingsRef.current?.autosave && tab.filePath && !tab.conflict) {
         t.autosaveSince ??= now;
         t.autosave = window.setTimeout(() => void save(id, false, true), debounceDelay(t.autosaveSince, now, AUTOSAVE_DELAY, SAVE_MAX_WAIT));
-      }
+      } else t.autosaveSince = undefined;
       timers.current.set(id, t);
     },
     [save, writeRecoveryNow],
@@ -2852,10 +2871,14 @@ export function App() {
     closing.current = true;
     try {
       await runCloseFlowRef.current();
+    } catch (e) {
+      // Main waits for an answer: without one, quitting hangs (and an update could relaunch later).
+      showToast(`Could not close: ${(e as Error).message}`, true);
+      bridge.closeCancelled();
     } finally {
       closing.current = false;
     }
-  }, []);
+  }, [showToast]);
 
   const runCloseFlow = async () => {
     // Drafts go into their drawings first, then autosave flushes file-backed tabs.
@@ -2915,12 +2938,15 @@ export function App() {
               title: r.title,
               filePath: r.filePath,
               dirty: true,
-              conflict: null,
+              // Changed on disk after the crash: autosave holds off until the user picks a version.
+              conflict: r.diskChanged ?? null,
               meta: scene.meta,
               initialData: initialDataFor(scene, settings.drawingStyle),
             },
           ]);
-          await bridge.writeRecovery({ ...r, tabId: id });
+          const { diskChanged: _d, ...entry } = r;
+          void _d;
+          await bridge.writeRecovery({ ...entry, tabId: id });
           if (r.filePath) void bridge.watchFile(r.filePath);
         } catch {
           // unreadable recovery entry: drop it
@@ -2990,6 +3016,13 @@ export function App() {
         }
         if (s.autosave && !prev?.autosave) {
           for (const t of tabsRef.current) if (t.dirty) scheduleBackground(t.id);
+        } else if (!s.autosave && prev?.autosave) {
+          // Turned off: autosaves already waiting must not write.
+          for (const t of timers.current.values()) {
+            window.clearTimeout(t.autosave);
+            t.autosave = undefined;
+            t.autosaveSince = undefined;
+          }
         }
       }),
     ];
@@ -3219,8 +3252,12 @@ export function App() {
           }
           // Save under the new path; if that fails, the tab keeps its old file (and watcher).
           const prev = { filePath: tab.filePath, title: tab.title };
+          // A copy of a saved drawing gets its own version history, as with Save As.
+          const api = apis.current.get(id);
+          const oldHistory = api && tab.filePath ? forkHistory(api) : undefined;
           patchTab(id, { filePath: path, title: titleFromPath(path) });
           if (!(await save(id))) {
+            if (api && tab.filePath) restoreHistory(api, oldHistory);
             if (getTab(id)) patchTab(id, prev);
             throw new Error(`could not save to ${path}`);
           }

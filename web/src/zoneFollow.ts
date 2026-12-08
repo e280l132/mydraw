@@ -8,6 +8,7 @@ import { anyPinned, isPinned } from "../../shared/pin";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { applyUpdates, isZone, withGroupsAndLabels } from "./agent/sceneOps";
+import { AFTER_COMMIT } from "./afterCommit";
 
 export type Positions = Map<string, { x: number; y: number; w: number; h: number }>;
 
@@ -74,15 +75,17 @@ export function followZones(
   const r = applyUpdates(moves, live, appState);
   const byId = new Map(r.changed.map((e) => [e.id, e]));
   const all = api.getSceneElementsIncludingDeleted().map((e) => byId.get(e.id) ?? e);
-  // EVENTUALLY: not its own undo step; it is recorded together with the move that caused it.
-  api.updateScene({ elements: [...all, ...r.added], captureUpdate: CaptureUpdateAction.EVENTUALLY });
+  // During a drag: EVENTUALLY, recorded together with the drag Excalidraw commits at its end. After a
+  // change that is already committed (an arrow-key nudge, a palette command): AFTER_COMMIT
+  // (web/src/afterCommit.ts), since EVENTUALLY would leave later edits of these elements out of undo.
+  api.updateScene({ elements: [...all, ...r.added], captureUpdate: captureFor(appState) });
   return now;
 }
 
 /**
  * Numbered step badges and end labels (item 25) stay on / beside their arrows when the user drags a
  * shape (Excalidraw re-routes the bound arrow; they are separate elements); end labels of a deleted
- * arrow go too. The text being edited is left alone. EVENTUALLY: part of the drag's undo step.
+ * arrow go too. The text being edited is left alone. During a drag: part of the drag's undo step.
  */
 function followBadges(api: ExcalidrawImperativeAPI, live: readonly ExcalidrawElement[], appState: AppState): void {
   const badges = live.some((e) => e.customData?.mydrawStepOf);
@@ -92,5 +95,11 @@ function followBadges(api: ExcalidrawImperativeAPI, live: readonly ExcalidrawEle
   const fixes = new Map([...(badges ? badgeFixes(live as never) : []), ...(ends ? endLabelFixes(live as never, undefined, editing ? new Set([editing]) : undefined) : [])]);
   if (!fixes.size) return;
   const all = api.getSceneElementsIncludingDeleted().map((e) => (fixes.has(e.id) ? newElementWith(e, fixes.get(e.id)! as never) : e));
-  api.updateScene({ elements: all, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+  api.updateScene({ elements: all, captureUpdate: captureFor(appState) });
+}
+
+/** EVENTUALLY only inside a pointer gesture Excalidraw will commit; otherwise AFTER_COMMIT. */
+function captureFor(appState: AppState) {
+  const gesture = appState.cursorButton === "down" || !!appState.selectedElementsAreBeingDragged || !!appState.resizingElement;
+  return gesture ? CaptureUpdateAction.EVENTUALLY : AFTER_COMMIT;
 }

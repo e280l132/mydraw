@@ -19,6 +19,26 @@ export function writeDrawing(filePath: string, content: string): void {
   writeFileAtomic(filePath, content);
 }
 
+/**
+ * The file as it is on disk when someone else changed it since this app last read or wrote it
+ * (the watcher polls once a second, so an autosave can come first), else null. A missing file or one
+ * this app never touched is not a change. The new content counts as seen, as the watcher would.
+ */
+export function changedOnDisk(filePath: string): OpenedFile | null {
+  const known = lastWritten.get(filePath);
+  if (!known) return null;
+  let content: string;
+  try {
+    content = fs.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+  const hash = hashContent(content);
+  if (hash === known) return null;
+  lastWritten.set(filePath, hash);
+  return { path: filePath, content };
+}
+
 export function writeBinary(filePath: string, data: ArrayBuffer | string): void {
   writeFileAtomic(filePath, typeof data === "string" ? data : new Uint8Array(data));
 }
@@ -62,7 +82,33 @@ function recoveryFile(tabId: string): string {
 }
 
 export function writeRecovery(entry: RecoveryEntry): void {
-  writeFileAtomic(recoveryFile(entry.tabId), JSON.stringify(entry));
+  const { diskChanged: _d, ...rest } = entry;
+  void _d;
+  // The file version the unsaved edits started from: on recovery, a file that differs was changed after the crash.
+  const baseHash = entry.filePath ? (lastWritten.get(entry.filePath) ?? entry.baseHash) : undefined;
+  writeFileAtomic(recoveryFile(entry.tabId), JSON.stringify({ ...rest, ...(baseHash ? { baseHash } : {}) }));
+}
+
+/**
+ * A recovered entry against its file: when the file still matches the version the edits started from,
+ * the watcher learns that version (so a later autosave can tell another program's change); when it
+ * differs (or the entry is too old to know), the file on disk is reported as the conflict.
+ */
+export function checkRecovered(entry: RecoveryEntry): RecoveryEntry {
+  if (!entry.filePath) return entry;
+  let content: string;
+  try {
+    content = fs.readFileSync(entry.filePath, "utf8");
+  } catch {
+    return entry; // gone: saving recreates it
+  }
+  const hash = hashContent(content);
+  if (entry.baseHash && hash === entry.baseHash) {
+    lastWritten.set(entry.filePath, hash);
+    return entry;
+  }
+  lastWritten.set(entry.filePath, hash);
+  return { ...entry, diskChanged: { path: entry.filePath, content } };
 }
 
 export function deleteRecovery(tabId: string): void {

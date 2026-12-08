@@ -2317,12 +2317,14 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         return;
       }
       let timer: number | undefined;
+      let running: Promise<unknown> = Promise.resolve();
       try {
         const expired = new Promise<never>((_, reject) => {
           timer = window.setTimeout(() => reject(new Error(`${cmd.method} timed out`)), cmd.deadline - Date.now());
         });
         const watch = cmd.quiet ? null : watchActivity(cmd.params ?? {});
-        const result = await Promise.race([exec(cmd.method, cmd.params ?? {}), expired]);
+        running = exec(cmd.method, cmd.params ?? {});
+        const result = await Promise.race([running, expired]);
         // Before the reply, so the Ask box sees the changes before the tool's result.
         watch?.(cmd.method);
         reply({ id: cmd.id, ok: true, result });
@@ -2331,6 +2333,9 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       } finally {
         window.clearTimeout(timer);
       }
+      // A command that timed out is answered but may still be changing the drawing: the next one
+      // waits for it, so two never run at once (one call = one undo step).
+      await running.catch(() => undefined);
     });
   };
 }

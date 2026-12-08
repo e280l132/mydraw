@@ -157,8 +157,16 @@ export function addDrawingColor(api: ExcalidrawImperativeAPI, hex: string): stri
 }
 
 /** Give a drawing a new history id: used by Save As, so the copy starts its own history. */
-export function forkHistory(api: ExcalidrawImperativeAPI): void {
-  getMeta(api).id = newHistoryId();
+export function forkHistory(api: ExcalidrawImperativeAPI): string | undefined {
+  const meta = getMeta(api);
+  const old = meta.id;
+  meta.id = newHistoryId();
+  return old;
+}
+
+/** Undo forkHistory (a Save As the user cancelled): the drawing keeps the history it had. */
+export function restoreHistory(api: ExcalidrawImperativeAPI, id: string | undefined): void {
+  if (id) getMeta(api).id = id;
 }
 
 /** Fired when a drawing's layers change (detail: {api, edited}: edited = the tab becomes unsaved). Not part of undo. */

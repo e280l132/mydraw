@@ -10,6 +10,8 @@ import { addSnapshot, listSnapshots, pinSnapshot, readSnapshot, renameSnapshot }
 import { docFiles } from "../../shared/docExport";
 import type { AutoExportRequest, ClipboardRequest, DocSaveRequest, ExportExtension, ExportFileRequest, ExportFilesRequest, ImportSummary, LinkResult, OpenedFile, RecoveryEntry, Settings, UnsavedChoice } from "../../shared/types";
 import {
+  changedOnDisk,
+  checkRecovered,
   deleteRecovery,
   listRecovery,
   readDrawing,
@@ -31,6 +33,7 @@ import { buildId } from "../../shared/buildId";
 import { buildMenu } from "./menu";
 import { DEFAULT_UI_STATE, normalizeUiState, type UiState } from "../../shared/commands";
 import { getSettings, onSettingsChanged, rememberRecent, updateSettings } from "./settings-store";
+import { rendererPatch } from "../../shared/settings";
 import { getStyleLibrary, saveStyleLibrary } from "./styles-store";
 import { quitCancelled, setupUpdater, updateAction, updateStatus } from "./updater";
 import { findClaude, setupAction, setupSetup, setupStatus } from "./setup";
@@ -155,7 +158,7 @@ function applyNativeTheme(settings: Settings): void {
 
 function registerIpc(): void {
   ipcMain.handle("settings:get", () => getSettings());
-  ipcMain.handle("settings:update", (_e, patch: unknown) => updateSettings(patch));
+  ipcMain.handle("settings:update", (_e, patch: unknown) => updateSettings(rendererPatch(patch)));
   ipcMain.handle("styles:get", () => getStyleLibrary());
   ipcMain.handle("styles:save", (_e, lib: unknown) => saveStyleLibrary(lib));
 
@@ -277,9 +280,19 @@ function registerIpc(): void {
     assertString(filePath, "path");
     if (typeof content !== "string") throw new Error("content must be a string");
     if (!allowedPaths.has(filePath)) throw new Error("path was not opened or chosen by the user");
+    // An autosave never overwrites a change another program made since we last read or wrote the
+    // file (the watcher may not have seen it yet): the renderer gets the conflict instead.
+    if (auto === true) {
+      const changed = changedOnDisk(filePath);
+      if (changed) {
+        win?.webContents.send("file:changed-on-disk", changed);
+        return false;
+      }
+    }
     writeDrawing(filePath, content);
     addSnapshot(filePath, content, { auto: auto === true });
     rememberRecent(filePath);
+    return true;
   });
 
   ipcMain.handle("file:save-as", async (_e, defaultName: unknown, content: unknown) => {
@@ -360,13 +373,33 @@ function registerIpc(): void {
   const writtenDocs = new Set<string>();
   ipcMain.handle("file:save-doc", async (_e, req: DocSaveRequest) => {
     if (!win || !req || typeof req.markdown !== "string" || typeof req.svg !== "string") throw new Error("invalid document");
-    let target: string;
-    if (typeof req.drawingPath === "string" && allowedPaths.has(req.drawingPath)) target = siblingPath(req.drawingPath, "md");
-    else {
-      assertString(req.defaultName, "defaultName");
+    let target: string | null = null;
+    if (typeof req.drawingPath === "string" && allowedPaths.has(req.drawingPath)) {
+      target = siblingPath(req.drawingPath, "md");
+      // Files of the same name this app did not write (this session, or as the drawing's auto-exported
+      // SVG) are the user's: ask before replacing them.
+      const autoSvg = getSettings().autoExport[req.drawingPath] === "svg";
+      const files = docFiles(target, "", "");
+      const theirs = [files.md.path, ...(autoSvg ? [] : [files.svg.path])].filter((p) => !writtenDocs.has(p) && fs.existsSync(p));
+      if (theirs.length) {
+        const r = await dialog.showMessageBox(win, {
+          type: "question",
+          buttons: ["Replace", "Save Elsewhere…", "Cancel"],
+          defaultId: 1,
+          cancelId: 2,
+          message: `Replace ${theirs.map((p) => path.basename(p)).join(" and ")}?`,
+          detail: "The document is written beside the drawing, and a file with that name is already there.",
+        });
+        if (r.response === 2) return null;
+        if (r.response === 1) target = null;
+      }
+    }
+    if (!target) {
+      const defaultName = typeof req.defaultName === "string" && req.defaultName ? req.defaultName : typeof req.drawingPath === "string" ? path.basename(siblingPath(req.drawingPath, "md")) : "";
+      assertString(defaultName, "defaultName");
       const res = await dialog.showSaveDialog(win, {
         title: "Save document",
-        defaultPath: ensureExtension(req.defaultName, "md"),
+        defaultPath: typeof req.drawingPath === "string" && allowedPaths.has(req.drawingPath) ? path.join(path.dirname(req.drawingPath), ensureExtension(defaultName, "md")) : ensureExtension(defaultName, "md"),
         filters: [{ name: "Markdown document (+ SVG picture)", extensions: ["md"] }],
       });
       if (res.canceled || !res.filePath) return null;
@@ -405,7 +438,14 @@ function registerIpc(): void {
     writeBinary(abs, data);
   });
 
-  ipcMain.handle("recovery:write", (_e, entry: RecoveryEntry) => writeRecovery(entry));
+  ipcMain.handle("recovery:write", (_e, entry: RecoveryEntry) => {
+    if (!entry || typeof entry !== "object") throw new Error("invalid recovery entry");
+    // Only a file the user opened or chose: a recovered path becomes writable on the next launch.
+    if (entry.filePath !== null && (typeof entry.filePath !== "string" || !allowedPaths.has(entry.filePath))) {
+      throw new Error("path was not opened or chosen by the user");
+    }
+    writeRecovery(entry);
+  });
   ipcMain.handle("recovery:delete", (_e, tabId: unknown) => {
     assertString(tabId, "tabId");
     deleteRecovery(tabId);
@@ -413,7 +453,7 @@ function registerIpc(): void {
   ipcMain.handle("recovery:list", () => {
     const entries = listRecovery();
     for (const e of entries) if (e.filePath) allowedPaths.add(e.filePath);
-    return entries;
+    return entries.map(checkRecovered);
   });
 
   // The renderer could not parse a file main read for it: it is not a drawing (or is damaged), so it

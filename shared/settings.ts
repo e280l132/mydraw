@@ -37,6 +37,17 @@ export const DEFAULT_SETTINGS: Settings = {
 const THEMES: ThemeSetting[] = ["system", "light", "dark"];
 const STYLES: DrawingStyle[] = ["clean", "sketch"];
 
+/**
+ * A settings patch from the renderer, minus what only main may change: the recent files list (a path
+ * there can be opened, and an opened path saved over, so the page must not be able to add one).
+ */
+export function rendererPatch(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const { recentFiles: _r, ...rest } = raw as Record<string, unknown>;
+  void _r;
+  return rest;
+}
+
 /** Merge untrusted JSON (settings file or a renderer patch) onto a base, keeping only valid values. */
 export function mergeSettings(base: Settings, raw: unknown): Settings {
   const out: Settings = { ...base, recentFiles: [...base.recentFiles], autoExport: { ...base.autoExport }, quickConnect: cloneQuickConnect(base.quickConnect), grid: { ...base.grid }, panelOrder: [...base.panelOrder], iconSketch: { ...base.iconSketch }, updates: { ...base.updates }, askClaude: { ...base.askClaude }, spellcheck: { ...base.spellcheck, languages: [...base.spellcheck.languages] }, pageView: { ...base.pageView }, help: { ...base.help, seenTips: [...base.help.seenTips] } };

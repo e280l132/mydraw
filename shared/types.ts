@@ -114,6 +114,10 @@ export interface RecoveryEntry {
   title: string;
   content: string;
   savedAt: number;
+  /** Set by main: hash of the file as this app last read or wrote it when the entry was written. */
+  baseHash?: string;
+  /** Set by main when listing: the file changed on disk after the entry was written (it is the conflict). */
+  diskChanged?: OpenedFile;
 }
 
 /** A font of the download catalog (Google Fonts via Fontsource; see app/src/fonts.ts). */
@@ -414,7 +418,8 @@ export interface MydrawBridge {
   openRecent(path: string): Promise<OpenedFile[]>;
   clearRecent(): Promise<void>;
   /** `auto` = an autosave (snapshots are throttled for those). */
-  saveFile(path: string, content: string, auto?: boolean): Promise<void>;
+  /** False: an autosave found the file changed by another program (a file:changed-on-disk event follows). */
+  saveFile(path: string, content: string, auto?: boolean): Promise<boolean>;
   /** Version history of a saved drawing, newest first. */
   listSnapshots(path: string): Promise<import("./snapshots").SnapshotInfo[]>;
   readSnapshot(path: string, id: string): Promise<string>;

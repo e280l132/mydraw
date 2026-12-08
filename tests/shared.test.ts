@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { humanize, pushRecent, safeSegment, scoreItem, searchItems, type LibraryItem } from "../shared/library";
 import { ensureExtension, safeFileName, titleFromPath } from "../shared/names";
-import { DEFAULT_SETTINGS, MAX_RECENT, addRecent, mergeSettings } from "../shared/settings";
+import { DEFAULT_SETTINGS, MAX_RECENT, addRecent, mergeSettings, rendererPatch } from "../shared/settings";
 
 describe("mergeSettings", () => {
   it("returns defaults for missing or invalid input", () => {
@@ -104,5 +104,17 @@ describe("library search", () => {
   it("keeps recent stencils unique and capped", () => {
     expect(pushRecent(["a", "b"], "b")).toEqual(["b", "a"]);
     expect(pushRecent(["a", "b", "c"], "d", 3)).toEqual(["d", "a", "b"]);
+  });
+});
+
+describe("rendererPatch", () => {
+  it("drops the recent files list (only main may add a path there)", () => {
+    const merged = mergeSettings({ ...DEFAULT_SETTINGS, recentFiles: ["/a.excalidraw"] }, rendererPatch({ recentFiles: ["/etc/passwd"], autosave: false }));
+    expect(merged.recentFiles).toEqual(["/a.excalidraw"]);
+    expect(merged.autosave).toBe(false);
+  });
+  it("passes anything that is not an object through", () => {
+    expect(rendererPatch(null)).toBe(null);
+    expect(rendererPatch([1])).toEqual([1]);
   });
 });

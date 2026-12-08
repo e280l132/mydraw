@@ -597,7 +597,8 @@ export function routingFields(routing: Routing, type: string, customData: Loose 
     elbowed,
     roundness: routing === "curved" ? { type: 2 } : null,
     ...(elbowed ? { fixedSegments: null, startIsSpecial: null, endIsSpecial: null } : {}),
-    customData: Object.keys(data).length ? data : undefined,
+    // Always an object: newElementWith ignores `customData: undefined`, which would keep the old flags.
+    customData: data,
   };
 }
 
