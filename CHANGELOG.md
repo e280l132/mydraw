@@ -4,6 +4,11 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.9.1
+
+- Keep an image up to date: closing a tab or quitting right after a save no longer leaves the image stale or missing
+- An unsaved drawing now has a **Save drawing…** button in the export dialog, instead of greyed-out PNG / SVG choices
+
 ## 0.9
 
 - Generated diagrams look like showcase pieces by default: a title block with a hairline, icons on role-coloured cards, primary nodes with a soft gradient, faded zones, a legend that goes into an empty corner when one fits (otherwise beside or under the diagram), and the main path drawn as the primary arrows with monitoring arrows secondary

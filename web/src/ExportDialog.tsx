@@ -55,6 +55,8 @@ interface Props {
   /** Start on this format instead of the last used one (command palette entries). */
   initialFormat?: ExportFormat;
   onAutoExport(format: "png" | "svg" | null): void;
+  /** Save the drawing to a file (offered while it has none). */
+  onSave(): void;
   /** Page view on the canvas (sheets a PDF at actual size uses), and a way to turn it on for this paper. */
   pageView?: { enabled: boolean; size: "a4" | "letter" };
   onPageView?(view: { enabled: boolean; size: "a4" | "letter" }): void;
@@ -62,7 +64,7 @@ interface Props {
   onDone(message: string): void;
 }
 
-export function ExportDialog({ api, title, filePath, autoExport, initialFormat, onAutoExport, pageView, onPageView, onClose, onDone }: Props) {
+export function ExportDialog({ api, title, filePath, autoExport, initialFormat, onAutoExport, onSave, pageView, onPageView, onClose, onDone }: Props) {
   const hasMaster = !!masterState(api).spec?.enabled;
   // Layers (item 22): a choice only when some layer is hidden.
   const hiddenLayers = getLayers(api).filter((l) => !l.visible).length;
@@ -381,13 +383,17 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
             )}
 
             <label>Keep an image up to date</label>
-            <div className="md-seg">
-              {([null, "png", "svg"] as const).map((f) => (
-                <button key={f ?? "off"} className={autoExport === f ? "on" : ""} disabled={!filePath} onClick={() => onAutoExport(f)}>
-                  {f ? f.toUpperCase() : "Off"}
-                </button>
-              ))}
-            </div>
+            {filePath ? (
+              <div className="md-seg">
+                {([null, "png", "svg"] as const).map((f) => (
+                  <button key={f ?? "off"} className={autoExport === f ? "on" : ""} onClick={() => onAutoExport(f)}>
+                    {f ? f.toUpperCase() : "Off"}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button onClick={onSave}>Save drawing…</button>
+            )}
             <small>
               {!filePath
                 ? "Save the drawing to a file first, then you can have an image written automatically."

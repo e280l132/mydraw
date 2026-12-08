@@ -85,7 +85,7 @@ npm run smoke      # builds, then drives the real app with Playwright and the MC
 **Export** (⇧⌘E, and Copy as in the menu)
 - PNG, JPG, WebP, SVG, HTML viewer, PDF (vector; fit, A4/Letter, or actual size over sheets), PowerPoint (one picture per slide), draw.io, Mermaid flowchart, CSV and Markdown inventory, a Markdown document that explains the diagram (Document: `.md` + the `.svg` it links), and an Excalidraw library (`.excalidrawlib`: the drawing, selection or a frame as one library item for Excalidraw users; icons and images are left out because libraries cannot hold them).
 - Scope: whole drawing, selection, one frame, or every frame (one file each, or one page or slide per frame in PDF, PowerPoint and draw.io). Scale, padding, background, dark mode, quality, embedded editable scene.
-- **Keep an image up to date**: per drawing, every save also rewrites e.g. `network.png` next to `network.excalidraw`.
+- **Keep an image up to date**: per drawing, every save also rewrites e.g. `network.png` next to `network.excalidraw` (always the whole drawing; save the drawing to a file first).
 
 **Stencils** (⇧⌘Y)
 - One library in `~/Documents/mydraw/Library/`. Search, favorites, recent, collections and groups. Click to insert, or drag onto the canvas.

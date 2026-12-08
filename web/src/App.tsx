@@ -693,7 +693,8 @@ export function App() {
       patchTab(id, { filePath, title: titleFromPath(filePath), dirty: !unchanged, conflict: null });
       if (unchanged) void bridge.deleteRecovery(id);
       void bridge.watchFile(filePath);
-      void autoExport(api, filePath);
+      // Awaited: closing the tab or quitting right after a save must not lose the image.
+      await autoExport(api, filePath);
       return true;
     },
     [autoExport, patchTab, showToast],
@@ -3747,6 +3748,7 @@ export function App() {
           pageView={settings?.pageView}
           onPageView={(v) => settings && onSettings({ pageView: { ...settings.pageView, ...v } })}
           autoExport={(active.filePath && settings?.autoExport[active.filePath]) || null}
+          onSave={() => void save(active.id)}
           onAutoExport={(format) => {
             const path = active.filePath;
             if (!path) return;
