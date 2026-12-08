@@ -31,6 +31,8 @@ export function updateSettings(patch: unknown): Settings {
 }
 
 export function rememberRecent(filePath: string): void {
+  // Every autosave lands here: nothing to write (or menu to rebuild) when it is already first.
+  if (getSettings().recentFiles[0] === filePath) return;
   updateSettings({ recentFiles: addRecent(getSettings().recentFiles, filePath) });
   app.addRecentDocument(filePath);
 }

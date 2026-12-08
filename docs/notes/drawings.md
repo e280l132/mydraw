@@ -16,3 +16,7 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 
 ## Dirty tracking
 `sceneHash` (element versions + count + background) compared with a per-tab baseline set on first `onChange` after load, after save, and after reload.
+
+## Autosave cost
+- Autosave runs 1.5 s after the last change and the recovery copy 2 s after, both at most `SAVE_MAX_WAIT` (10 s) after the first (`shared/debounce.ts`): any canvas update (pan, selection) restarts the timer.
+- Every autosave goes through `file:save`: `rememberRecent` returns early when the file is already first, `addSnapshot` returns before reading the last version when it is under `AUTO_SNAPSHOT_GAP_MS` old.

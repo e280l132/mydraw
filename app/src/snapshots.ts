@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { historyIdFromContent } from "../../shared/drawingMeta";
-import { cleanSnapshotName, normalizeSnapshotIndex, shouldSnapshot, SNAPSHOT_ID, snapshotsToPrune, type SnapshotIndex, type SnapshotInfo } from "../../shared/snapshots";
+import { AUTO_SNAPSHOT_GAP_MS, cleanSnapshotName, normalizeSnapshotIndex, shouldSnapshot, SNAPSHOT_ID, snapshotsToPrune, type SnapshotIndex, type SnapshotInfo } from "../../shared/snapshots";
 
 const sha1 = (s: string) => crypto.createHash("sha1").update(s).digest("hex");
 
@@ -84,6 +84,8 @@ export function addSnapshot(filePath: string, content: string, opts: { auto: boo
     const now = opts.now ?? Date.now();
     const all = ids(dir);
     const lastId = newest(all);
+    // Too soon for another autosave version: no need to read and hash the last one.
+    if (opts.auto && !opts.name && lastId && now - Number(lastId) < AUTO_SNAPSHOT_GAP_MS) return null;
     const last = lastId ? { time: Number(lastId), hash: sha1(fs.readFileSync(path.join(dir, `${lastId}.excalidraw`), "utf8")) } : null;
     const name = cleanSnapshotName(opts.name);
     if (!shouldSnapshot({ last, hash: sha1(content), now, auto: opts.auto })) {

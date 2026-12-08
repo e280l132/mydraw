@@ -22,6 +22,7 @@ import { MY_STENCILS, type LibraryIndex, type LibraryItem } from "../../shared/l
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { safeFileName, titleFromPath } from "../../shared/names";
+import { debounceDelay } from "../../shared/debounce";
 import type { DrawingStyle, MenuCommand, OpenedFile, Settings } from "../../shared/types";
 import { AppMenu, type MenuPanels } from "./AppMenu";
 import { getUiState, setUiState } from "./uiStateStore";
@@ -189,6 +190,10 @@ const bridge = window.mydraw;
 
 const AUTOSAVE_DELAY = 1500;
 const RECOVERY_DELAY = 2000;
+/** Autosave and the recovery copy run at least this often while changes keep coming. */
+const SAVE_MAX_WAIT = 10_000;
+/** "Keep an image up to date": how long after an autosave the image is rendered (sooner on window blur). */
+const IMAGE_DELAY = 15_000;
 /** Baseline for tabs restored after a crash: never equal to a real hash, so they stay dirty until saved. */
 const RECOVERED = "recovered";
 
@@ -571,7 +576,7 @@ export function App() {
   // Pinned units stay put when dragged or nudged (web/src/pinDrag.ts looks the drawing up here).
   useEffect(() => setPinDragScenes(() => apis.current.values()), []);
   const baselines = useRef(new Map<string, string>());
-  const timers = useRef(new Map<string, { autosave?: number; recovery?: number }>());
+  const timers = useRef(new Map<string, { autosave?: number; recovery?: number; autosaveSince?: number; recoverySince?: number }>());
   const saveChains = useRef(new Map<string, Promise<boolean>>());
   const started = useRef(false);
   const libraryRef = useRef<LibraryIndex | null>(null);
@@ -660,13 +665,58 @@ export function App() {
     [showToast],
   );
 
+  // Rendering the image is the heavy part of a save, so an autosave only marks it stale.
+  const staleImages = useRef(new Map<string, { path: string; timer: number }>());
+  const imageWrites = useRef(new Map<string, Promise<void>>());
+
+  /** Write a tab's stale image now. Resolves once every image write of that tab is done. */
+  const flushImage = useCallback(
+    (id: string): Promise<void> => {
+      const stale = staleImages.current.get(id);
+      const api = apis.current.get(id);
+      let chain = imageWrites.current.get(id) ?? Promise.resolve();
+      if (stale) {
+        window.clearTimeout(stale.timer);
+        staleImages.current.delete(id);
+        if (api) {
+          chain = chain.then(() => autoExport(api, stale.path));
+          imageWrites.current.set(id, chain);
+        }
+      }
+      return chain;
+    },
+    [autoExport],
+  );
+
+  const markImageStale = useCallback(
+    (id: string, path: string) => {
+      window.clearTimeout(staleImages.current.get(id)?.timer);
+      if (!settingsRef.current?.autoExport[path]) return;
+      staleImages.current.set(id, { path, timer: window.setTimeout(() => void flushImage(id), IMAGE_DELAY) });
+    },
+    [flushImage],
+  );
+
+  // Switching to another app is when the image gets looked at.
+  useEffect(() => {
+    const onBlur = () => {
+      for (const id of [...staleImages.current.keys()]) void flushImage(id);
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [flushImage]);
+
   const doSave = useCallback(
     async (id: string, saveAs: boolean, auto: boolean): Promise<boolean> => {
       const tab = getTab(id);
       const api = apis.current.get(id);
       if (!tab || !api) return false;
       const t = timers.current.get(id);
-      if (t) window.clearTimeout(t.autosave);
+      if (t) {
+        window.clearTimeout(t.autosave);
+        t.autosaveSince = undefined;
+      }
+      if (saveAs) await flushImage(id); // the old file's image
 
       // A copy made by Save As gets its own version history.
       if (saveAs && tab.filePath) forkHistory(api);
@@ -693,11 +743,12 @@ export function App() {
       patchTab(id, { filePath, title: titleFromPath(filePath), dirty: !unchanged, conflict: null });
       if (unchanged) void bridge.deleteRecovery(id);
       void bridge.watchFile(filePath);
+      markImageStale(id, filePath);
       // Awaited: closing the tab or quitting right after a save must not lose the image.
-      await autoExport(api, filePath);
+      if (!auto) await flushImage(id);
       return true;
     },
-    [autoExport, patchTab, showToast],
+    [flushImage, markImageStale, patchTab, showToast],
   );
 
   /** Saves for one tab run one after another, never in parallel. */
@@ -731,11 +782,20 @@ export function App() {
       const tab = getTab(id);
       if (!tab) return;
       const t = timers.current.get(id) ?? {};
+      const now = Date.now();
       window.clearTimeout(t.recovery);
-      t.recovery = window.setTimeout(() => writeRecoveryNow(id), RECOVERY_DELAY);
+      t.recoverySince ??= now;
+      t.recovery = window.setTimeout(
+        () => {
+          t.recoverySince = undefined;
+          writeRecoveryNow(id);
+        },
+        debounceDelay(t.recoverySince, now, RECOVERY_DELAY, SAVE_MAX_WAIT),
+      );
       window.clearTimeout(t.autosave);
       if (settingsRef.current?.autosave && tab.filePath && !tab.conflict) {
-        t.autosave = window.setTimeout(() => void save(id, false, true), AUTOSAVE_DELAY);
+        t.autosaveSince ??= now;
+        t.autosave = window.setTimeout(() => void save(id, false, true), debounceDelay(t.autosaveSince, now, AUTOSAVE_DELAY, SAVE_MAX_WAIT));
       }
       timers.current.set(id, t);
     },
@@ -1848,6 +1908,9 @@ export function App() {
         forgetDraftSession(id);
       }
       clearTimers(id);
+      window.clearTimeout(staleImages.current.get(id)?.timer);
+      staleImages.current.delete(id);
+      imageWrites.current.delete(id);
       dataLinks.current.get(id)?.();
       dataLinks.current.delete(id);
       const closing = apis.current.get(id);
@@ -1897,9 +1960,11 @@ export function App() {
       } else if (fresh.dirty && !(await save(id))) {
         return;
       }
+      // Not for discarded changes: the image would show them.
+      if (!getTab(id)?.dirty) await flushImage(id);
       removeTab(id);
     },
-    [removeTab, save, setActive],
+    [flushImage, removeTab, save, setActive],
   );
 
   /**
@@ -2810,6 +2875,7 @@ export function App() {
       }
     }
     for (const t of tabsRef.current) {
+      if (!t.dirty) await flushImage(t.id);
       clearTimers(t.id);
       await bridge.deleteRecovery(t.id);
     }

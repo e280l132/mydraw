@@ -6,6 +6,8 @@ under "What's new" when it offers the update.
 
 ## 0.9.1
 
+- Autosave does less work, and no longer waits for a pause: it runs at least every 10 seconds while you keep working
+- Keep an image up to date: with autosave the image is drawn when you switch to another app, pause, close or save, not after every autosave
 - Keep an image up to date: closing a tab or quitting right after a save no longer leaves the image stale or missing
 - An unsaved drawing now has a **Save drawing…** button in the export dialog, instead of greyed-out PNG / SVG choices
 

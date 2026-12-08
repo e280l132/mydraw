@@ -309,11 +309,17 @@ step("auto-export on save writes a PNG, then an SVG, next to the file");
 await page.evaluate((f) => window.mydraw.updateSettings({ autoExport: { [f]: "png" } }), file);
 await t((x) => x.addSample("Switch"));
 const autoPng = path.join(work, "network.png");
+// An autosave only marks the image stale; leaving the window writes it.
+await waitFor(async () => !(await t((x) => x.state())).tabs[0].dirty, "autosaved before the image");
+const blur = () => page.evaluate(() => window.dispatchEvent(new Event("blur")));
+await blur();
 await waitFor(() => fs.existsSync(autoPng), "auto-exported PNG");
 assert.deepEqual([...fs.readFileSync(autoPng).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], "auto-export PNG magic");
 await page.evaluate((f) => window.mydraw.updateSettings({ autoExport: { [f]: "svg" } }), file);
 await t((x) => x.addSample("Switch 2"));
 const autoSvg = path.join(work, "network.svg");
+await waitFor(async () => !(await t((x) => x.state())).tabs[0].dirty, "autosaved before the SVG");
+await blur();
 await waitFor(() => fs.existsSync(autoSvg), "auto-exported SVG");
 assert.ok(fs.readFileSync(autoSvg, "utf8").includes("<svg"), "auto-export SVG");
 await page.evaluate((f) => window.mydraw.updateSettings({ autoExport: {} }), file);

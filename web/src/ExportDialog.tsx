@@ -398,7 +398,7 @@ export function ExportDialog({ api, title, filePath, autoExport, initialFormat, 
               {!filePath
                 ? "Save the drawing to a file first, then you can have an image written automatically."
                 : autoExport
-                  ? `On: every time you save, ${siblingPath(filePath, autoExport).split(/[\\/]/).pop()} is rewritten next to this file (replacing the old one). No need to export again.`
+                  ? `On: every time you save, ${siblingPath(filePath, autoExport).split(/[\\/]/).pop()} is rewritten next to this file (replacing the old one). No need to export again. With autosave, the image follows a little later: when you switch apps or pause.`
                   : `Off. Choose PNG or SVG and every save also writes an image (e.g. ${siblingPath(filePath, "png").split(/[\\/]/).pop()}) next to this file, replacing the old one. Handy for README/docs. Applies to this drawing only; uses the settings above; whole drawing.`}
             </small>
           </div>
