@@ -78,3 +78,18 @@ describe("AltGr off the Mac", () => {
     expect(menuMayRegister("Alt+CmdOrCtrl+S", true)).toBe(true);
   });
 });
+
+describe("shortcutMatches", () => {
+  const ev = (code: string, mods: { meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean } = {}) => ({ code, metaKey: !!mods.meta, ctrlKey: !!mods.ctrl, altKey: !!mods.alt, shiftKey: !!mods.shift });
+  it("matches by physical key with exact ⌥ / ⇧ and ⌘ = Command or Ctrl", async () => {
+    const { shortcutMatches, SHORTCUTS } = await import("../shared/shortcuts");
+    expect(shortcutMatches(ev("KeyP", { meta: true, alt: true, shift: true }), SHORTCUTS.pin)).toBe(true);
+    expect(shortcutMatches(ev("KeyP", { ctrl: true, alt: true, shift: true }), SHORTCUTS.pin)).toBe(true);
+    expect(shortcutMatches(ev("KeyP", { meta: true, alt: true }), SHORTCUTS.pin)).toBe(false);
+    expect(shortcutMatches(ev("KeyP", { meta: true, alt: true }), SHORTCUTS.pages)).toBe(true);
+    expect(shortcutMatches(ev("Quote", { meta: true }), SHORTCUTS.grid)).toBe(true);
+    expect(shortcutMatches(ev("Enter", { meta: true, alt: true }), SHORTCUTS.present)).toBe(true);
+    expect(shortcutMatches(ev("KeyJ", { alt: true }), SHORTCUTS.askClaude)).toBe(false);
+    expect(shortcutMatches(ev("Digit1", { meta: true }), SHORTCUTS.switchTab)).toBe(false);
+  });
+});

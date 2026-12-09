@@ -267,6 +267,11 @@ if (typeof window !== "undefined") {
  */
 export function syncZoneMembership(api: ExcalidrawImperativeAPI, elements: readonly El[], appState: AppState): void {
   const live = elements.filter((e) => !e.isDeleted);
+  // No zones and nobody in one: nothing to sync, and no geometry snapshot worth building on every change.
+  if (!live.some((e) => isZone(e) || e.customData?.mydrawZoneId)) {
+    lastGeo.delete(api);
+    return;
+  }
   const prev = lastGeo.get(api);
   const now: Geo = new Map(live.map((e) => [e.id, geoOf(e)]));
   if (appState.editingTextElement || appState.newElement || appState.multiElement || pointerDown) return; // wait for the end of the gesture (snapshot kept)
@@ -275,7 +280,6 @@ export function syncZoneMembership(api: ExcalidrawImperativeAPI, elements: reado
   const changed = new Set<string>();
   for (const [id, g] of now) if (prev.get(id) !== g) changed.add(id);
   if (!changed.size) return;
-  if (!live.some((e) => isZone(e) || e.customData?.mydrawZoneId)) return;
   if (pendingSync.get(api)) return;
   pendingSync.set(api, true);
   window.setTimeout(() => {

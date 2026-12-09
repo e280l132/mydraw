@@ -140,7 +140,7 @@ export const newTracker = (): NewShadowTracker => ({ known: null, pending: new S
 
 /**
  * Called from App's onChange: elements the user draws with a tool (or types as new free text) get the
- * default shadow when they are finished. Uses EVENTUALLY, so it merges into the creation's undo step.
+ * default shadow when they are finished. Uses AFTER_COMMIT, so it rides along with the creation's undo step.
  * Loaded, pasted, agent-made and duplicated elements never pass through `newElement` / editing, so
  * they are left alone.
  */

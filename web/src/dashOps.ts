@@ -74,7 +74,7 @@ export function applyDash(api: ExcalidrawImperativeAPI, id: DashId): void {
 /**
  * Excalidraw's own Stroke style buttons were used: drop our dash style from the selection (otherwise
  * clicking "Dashed" on a dash-dot line, already strokeStyle "dashed", would change nothing) and from
- * the default. Merged into Excalidraw's own change (EVENTUALLY), so still one undo step.
+ * the default. Written with AFTER_COMMIT, so it rides along with Excalidraw's own change: still one undo step.
  */
 export function clearDashAfterNative(api: ExcalidrawImperativeAPI, style: "solid" | "dashed" | "dotted"): void {
   setNewShapeDash(null);

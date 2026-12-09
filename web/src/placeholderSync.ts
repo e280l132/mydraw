@@ -2,7 +2,7 @@
 // onChange: a text whose text holds `%key%` (typed, or set by the agent) keeps it as its template and
 // shows the owner's values; a property change re-renders; plain text typed over it drops the template.
 // The owner: a bound label's container (icon node captions too), else the main element of the text's
-// group, else the text itself. Changes merge into the step that caused them (EVENTUALLY).
+// group, else the text itself. Changes are written with AFTER_COMMIT (web/src/afterCommit.ts), so they ride along with the step that caused them.
 // While a templated text is being edited, the editor shows the template (`showTemplateWhileEditing`).
 import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";

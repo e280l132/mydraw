@@ -6,7 +6,7 @@ import path from "node:path";
 import { batchFileStems, ensureExtension, siblingPath } from "../../shared/names";
 import { resolveLink } from "../../shared/links";
 import { importFormatForPath } from "../../shared/importers";
-import { addSnapshot, listSnapshots, pinSnapshot, readSnapshot, renameSnapshot } from "./snapshots";
+import { addSnapshot, listSnapshots, pinSnapshot, queueSnapshot, readSnapshot, renameSnapshot, snapshotsWritten } from "./snapshots";
 import { docFiles } from "../../shared/docExport";
 import type { AutoExportRequest, ClipboardRequest, DocSaveRequest, ExportExtension, ExportFileRequest, ExportFilesRequest, ImportSummary, LinkResult, OpenedFile, RecoveryEntry, Settings, UnsavedChoice } from "../../shared/types";
 import {
@@ -257,22 +257,35 @@ function registerIpc(): void {
     if (!allowedPaths.has(p)) throw new Error("path was not opened or chosen by the user");
     return p;
   };
-  ipcMain.handle("snapshots:list", (_e, p: unknown) => listSnapshots(snapshotPath(p)));
-  ipcMain.handle("snapshots:read", (_e, p: unknown, id: unknown) => {
-    assertString(id, "id");
-    return readSnapshot(snapshotPath(p), id);
+  // Snapshots of saves are written after the save answers (queueSnapshot): wait for them first.
+  ipcMain.handle("snapshots:list", async (_e, p: unknown) => {
+    const file = snapshotPath(p);
+    await snapshotsWritten();
+    return listSnapshots(file);
   });
-  ipcMain.handle("snapshots:add", (_e, p: unknown, content: unknown, name: unknown) => {
+  ipcMain.handle("snapshots:read", async (_e, p: unknown, id: unknown) => {
+    assertString(id, "id");
+    const file = snapshotPath(p);
+    await snapshotsWritten();
+    return readSnapshot(file, id);
+  });
+  ipcMain.handle("snapshots:add", async (_e, p: unknown, content: unknown, name: unknown) => {
     if (typeof content !== "string") throw new Error("content must be a string");
-    return addSnapshot(snapshotPath(p), content, { auto: false, name: typeof name === "string" ? name : undefined });
+    const file = snapshotPath(p);
+    await snapshotsWritten();
+    return addSnapshot(file, content, { auto: false, name: typeof name === "string" ? name : undefined });
   });
-  ipcMain.handle("snapshots:rename", (_e, p: unknown, id: unknown, name: unknown) => {
+  ipcMain.handle("snapshots:rename", async (_e, p: unknown, id: unknown, name: unknown) => {
     assertString(id, "id");
-    renameSnapshot(snapshotPath(p), id, typeof name === "string" ? name : null);
+    const file = snapshotPath(p);
+    await snapshotsWritten();
+    renameSnapshot(file, id, typeof name === "string" ? name : null);
   });
-  ipcMain.handle("snapshots:pin", (_e, p: unknown, id: unknown, pinned: unknown) => {
+  ipcMain.handle("snapshots:pin", async (_e, p: unknown, id: unknown, pinned: unknown) => {
     assertString(id, "id");
-    pinSnapshot(snapshotPath(p), id, pinned === true);
+    const file = snapshotPath(p);
+    await snapshotsWritten();
+    pinSnapshot(file, id, pinned === true);
   });
   ipcMain.handle("file:clear-recent", () => clearRecent());
 
@@ -290,7 +303,8 @@ function registerIpc(): void {
       }
     }
     writeDrawing(filePath, content);
-    addSnapshot(filePath, content, { auto: auto === true });
+    // The version snapshot (reads and hashes the last one) runs after the save has answered.
+    queueSnapshot(filePath, content, auto === true);
     rememberRecent(filePath);
     return true;
   });

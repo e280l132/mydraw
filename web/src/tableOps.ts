@@ -1,6 +1,6 @@
 // Table element, the renderer side: model -> tableLayout -> elements
 // (same ids where a cell still exists), one undo step per change; a cell text typed in Excalidraw's
-// editor is read back into the model in App's onChange (syncTables, EVENTUALLY so it joins the
+// editor is read back into the model in App's onChange (syncTables, AFTER_COMMIT so it joins the
 // edit). The model is pure in shared/table.ts; editing by hand (cell keys, border drag, paste,
 // double-click into a cell) is in web/src/tableEdit.ts.
 import { CaptureUpdateAction, convertToExcalidrawElements, newElementWith } from "@excalidraw/excalidraw";
@@ -388,7 +388,7 @@ const pending = new WeakMap<ExcalidrawImperativeAPI, boolean>();
 
 /**
  * After a change by hand: tables whose cell text was typed (or whose cells grew, were copied or
- * scaled) get their model updated and are laid out again, joined to that change (EVENTUALLY). Not
+ * scaled) get their model updated and are laid out again, joined to that change (AFTER_COMMIT). Not
  * while a text is being edited, something is drawn or the pointer is down.
  */
 export function syncTables(api: ExcalidrawImperativeAPI, elements: readonly El[], appState: AppState): void {
@@ -398,7 +398,7 @@ export function syncTables(api: ExcalidrawImperativeAPI, elements: readonly El[]
   if (!tablesIn(elements).some(needsSync)) return;
   pending.set(api, true);
   // After Excalidraw has committed the change that triggered this (a microtask could run before its
-  // store records an IMMEDIATELY update, and the EVENTUALLY commit below would swallow that undo step).
+  // store records an IMMEDIATELY update, and the update below would land in the wrong undo step).
   window.setTimeout(() => {
     pending.set(api, false);
     const st = api.getAppState();

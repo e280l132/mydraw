@@ -2,7 +2,7 @@
 // and whenever the drawing's rules change. Shapes get the matching rules' look on top of their base
 // (kept in customData.mydrawBaseStyle, `ruleUpdate`), and every node (shapes and icon nodes) the
 // rules' badges in customData.mydrawRuleBadges, which the badge stage draws (web/src/badgeRender.ts).
-// Changes merge into the step that caused them (EVENTUALLY); customData is not in Excalidraw's undo.
+// Changes ride along with the step that caused them (AFTER_COMMIT); customData is not in Excalidraw's undo.
 import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";

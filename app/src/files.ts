@@ -7,16 +7,29 @@ import { hashContent, writeFileAtomic } from "./fs-utils";
 /** Hash of the last content this app wrote to each path, so the watcher ignores our own saves. */
 const lastWritten = new Map<string, string>();
 const watched = new Map<string, (curr: fs.Stats, prev: fs.Stats) => void>();
+/** Size and mtime of the file right after this app read or wrote it: unchanged = no need to read it again. */
+const lastStat = new Map<string, string>();
+const statKey = (st: fs.Stats) => `${st.size}:${st.mtimeMs}`;
+function rememberStat(filePath: string): void {
+  try {
+    lastStat.set(filePath, statKey(fs.statSync(filePath)));
+  } catch {
+    lastStat.delete(filePath);
+  }
+}
+const sameAsSeen = (filePath: string, st: fs.Stats) => lastStat.get(filePath) === statKey(st);
 
 export function readDrawing(filePath: string): OpenedFile {
   const content = fs.readFileSync(filePath, "utf8");
   lastWritten.set(filePath, hashContent(content));
+  rememberStat(filePath);
   return { path: filePath, content };
 }
 
 export function writeDrawing(filePath: string, content: string): void {
   lastWritten.set(filePath, hashContent(content));
   writeFileAtomic(filePath, content);
+  rememberStat(filePath);
 }
 
 /**
@@ -29,11 +42,13 @@ export function changedOnDisk(filePath: string): OpenedFile | null {
   if (!known) return null;
   let content: string;
   try {
+    if (sameAsSeen(filePath, fs.statSync(filePath))) return null; // untouched since our last read / write
     content = fs.readFileSync(filePath, "utf8");
   } catch {
     return null;
   }
   const hash = hashContent(content);
+  rememberStat(filePath);
   if (hash === known) return null;
   lastWritten.set(filePath, hash);
   return { path: filePath, content };
@@ -48,6 +63,7 @@ export function watchDrawing(filePath: string, onExternalChange: (file: OpenedFi
   if (watched.has(filePath)) return;
   const listener = (curr: fs.Stats, prev: fs.Stats) => {
     if (curr.mtimeMs === prev.mtimeMs || curr.nlink === 0) return;
+    if (sameAsSeen(filePath, curr)) return; // our own save
     let content: string;
     try {
       content = fs.readFileSync(filePath, "utf8");
@@ -55,6 +71,7 @@ export function watchDrawing(filePath: string, onExternalChange: (file: OpenedFi
       return;
     }
     const hash = hashContent(content);
+    rememberStat(filePath);
     if (hash === lastWritten.get(filePath)) return;
     lastWritten.set(filePath, hash);
     onExternalChange({ path: filePath, content });

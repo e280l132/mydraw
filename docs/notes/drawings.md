@@ -20,3 +20,8 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 ## Autosave cost
 - Autosave runs 1.5 s after the last change and the recovery copy 2 s after, both at most `SAVE_MAX_WAIT` (10 s) after the first (`shared/debounce.ts`): any canvas update (pan, selection) restarts the timer.
 - Every autosave goes through `file:save`: `rememberRecent` returns early when the file is already first, `addSnapshot` returns before reading the last version when it is under `AUTO_SNAPSHOT_GAP_MS` old.
+
+## Save path cost (Dec 2026)
+- `file:save` answers before the version snapshot is written: `queueSnapshot` (`app/src/snapshots.ts`) runs `addSnapshot` on `setImmediate`, one at a time; the snapshots IPC handlers await `snapshotsWritten()` first so they see it.
+- `app/src/files.ts` remembers size + mtime after every read / write (`lastStat`): the watcher and `changedOnDisk` (autosave conflict check) skip reading and hashing a file that is as we left it.
+- App `onChange` keeps the last elements array per tab (`lastElements`): an event with the same array and background (pointer moves, scrolls, selection) skips `syncFolds`, `pinPatterns` and the dirty hash. `syncZoneMembership` returns at once in a drawing without zones; `zoneFollow` and `jumpRender` look elements up through maps.

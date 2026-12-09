@@ -44,6 +44,7 @@ const draws = (globalThis.__mydrawJumpDraws ??= { canvas: 0, svg: 0, spans: 0, c
 interface SceneIndex {
   sig: string;
   lines: LineEl[];
+  byId: Map<string, LineEl>;
   spans: Map<string, JumpSpan[]>;
 }
 
@@ -79,7 +80,7 @@ function indexOf(map: Map<string, LineEl>): SceneIndex {
   const sig = parts.join("|");
   let index = bySig.get(sig);
   if (!index) {
-    index = { sig, lines, spans: new Map() };
+    index = { sig, lines, byId: new Map(lines.map((l) => [l.id, l])), spans: new Map() };
     bySig.set(sig, index);
     if (bySig.size > 8) bySig.delete(bySig.keys().next().value as string);
   }
@@ -92,7 +93,7 @@ function spansFor(el: LineEl, map: unknown): JumpSpan[] {
   const index = indexOf(map as Map<string, LineEl>);
   // The element drawn may be a copy (dimmed by a trace; SVG export draws copies moved to the export's
   // origin while the map keeps the originals): find it by id, compute in map coordinates, then shift.
-  const live = index.lines.find((l) => l.id === el.id);
+  const live = index.byId.get(el.id);
   if (!live) return [];
   let spans = index.spans.get(el.id);
   if (!spans) {

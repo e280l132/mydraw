@@ -88,3 +88,21 @@ export function typesCharacter(e: { ctrlKey: boolean; altKey: boolean; metaKey: 
 
 /** May the menu register this accelerator? Off the Mac a Ctrl+Alt one would swallow AltGr typing: the renderer handles those keys. */
 export const menuMayRegister = (accelerator: string, mac: boolean = IS_MAC_PLATFORM): boolean => mac || !(/\b(CmdOrCtrl|Ctrl)\b/.test(accelerator) && /\bAlt\b/.test(accelerator));
+
+const KEY_CODES: Record<string, string> = { "'": "Quote", "↵": "Enter", ",": "Comma" };
+
+/**
+ * Does a key event press one of the SHORTCUTS (a single key after its modifiers, like "⇧⌥⌘P")? ⌘ is
+ * Command on a Mac and Ctrl elsewhere (either is accepted); ⌥ and ⇧ must match exactly. Matched by
+ * physical key (`code`), so ⌥ changing the typed character on a Mac does not matter.
+ */
+export function shortcutMatches(e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; code: string }, shortcut: string): boolean {
+  let i = 0;
+  const mods = new Set<string>();
+  while (i < shortcut.length && NON_MAC_MODIFIER[shortcut[i]]) mods.add(shortcut[i++]);
+  const key = shortcut.slice(i);
+  if ([...key].length !== 1) return false; // ranges like "⌘1–9" or arrows: handled by their own code
+  const code = KEY_CODES[key] ?? (/^[A-Z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : null);
+  if (!code || e.code !== code) return false;
+  return mods.has("⌘") === (e.metaKey || e.ctrlKey) && mods.has("⌥") === e.altKey && mods.has("⇧") === e.shiftKey;
+}

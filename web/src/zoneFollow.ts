@@ -13,11 +13,31 @@ import { AFTER_COMMIT } from "./afterCommit";
 export type Positions = Map<string, { x: number; y: number; w: number; h: number }>;
 
 /** The element belongs to a pinned unit (its outermost group, or its container for a label). */
-function pinnedUnit(m: ExcalidrawElement, live: readonly ExcalidrawElement[]): boolean {
+interface LiveIndex {
+  byId: Map<string, ExcalidrawElement>;
+  /** Members of each group id (outermost group = groupIds.at(-1)). */
+  byGroup: Map<string, ExcalidrawElement[]>;
+}
+
+function indexLive(live: readonly ExcalidrawElement[]): LiveIndex {
+  const byId = new Map<string, ExcalidrawElement>();
+  const byGroup = new Map<string, ExcalidrawElement[]>();
+  for (const e of live) {
+    byId.set(e.id, e);
+    for (const g of e.groupIds) {
+      const list = byGroup.get(g);
+      if (list) list.push(e);
+      else byGroup.set(g, [e]);
+    }
+  }
+  return { byId, byGroup };
+}
+
+function pinnedUnit(m: ExcalidrawElement, ix: LiveIndex): boolean {
   const container = (m as ExcalidrawElement & { containerId?: string | null }).containerId;
-  const owner = (m.type === "text" && container && live.find((e) => e.id === container)) || m;
+  const owner = (m.type === "text" && container && ix.byId.get(container)) || m;
   const g = owner.groupIds.at(-1);
-  return g ? anyPinned(live.filter((e) => e.groupIds.includes(g))) : isPinned(owner);
+  return g ? anyPinned(ix.byGroup.get(g) ?? []) : isPinned(owner);
 }
 
 export function snapshot(elements: readonly ExcalidrawElement[]): Positions {
@@ -41,6 +61,7 @@ export function followZones(
   const live = elements.filter((e) => !e.isDeleted);
   const moves: Array<{ id: string; dx: number; dy: number }> = [];
   const claimed = new Set<string>();
+  let ix: LiveIndex | undefined; // built once, only when a zone moved
   // Outer zones first, so a nested zone's contents are moved once (by the outermost zone that moved).
   for (const z of live.filter(isZone)) {
     const p = prev.get(z.id);
@@ -60,7 +81,7 @@ export function followZones(
     }
     for (const m of withGroupsAndLabels([z.id], live)) {
       if (m.id === z.id || claimed.has(m.id)) continue;
-      if (pinnedUnit(m, live)) continue; // pinned units stay put (web/src/pinDrag.ts)
+      if (pinnedUnit(m, (ix ??= indexLive(live)))) continue; // pinned units stay put (web/src/pinDrag.ts)
       if (m.type === "text" && (m as ExcalidrawElement & { containerId?: string | null }).containerId) continue; // follows its container
       const q = prev.get(m.id);
       if (!q || Math.abs(m.x - q.x) > 0.01 || Math.abs(m.y - q.y) > 0.01) continue; // already moved with the zone

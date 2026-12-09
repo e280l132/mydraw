@@ -420,7 +420,7 @@ export function planPools(scene: readonly El[], prev?: Snapshot): Map<string, El
 /**
  * App onChange: once a gesture is over, tile every pool again (a lane resized or dragged, a pool
  * resized, a lane folded or deleted, a shape grown past a lane's edge). Joined to the change's undo
- * step (EVENTUALLY, after the zone membership sync's own update).
+ * step (AFTER_COMMIT, after the zone membership sync's own update).
  */
 export function syncSwimlanes(api: ExcalidrawImperativeAPI, elements: readonly El[], appState: AppState): void {
   if (!elements.some((e) => !e.isDeleted && e.customData?.[POOL_KEY])) {

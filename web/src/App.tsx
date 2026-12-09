@@ -91,7 +91,7 @@ import { diagramsIn } from "./agent/diagram";
 import { idSetStage } from "../../shared/pipeline";
 import { setGuides } from "./drawingMeta";
 import { LayoutSection, diagramOf } from "./LayoutSection";
-import { sc, typesCharacter } from "../../shared/shortcuts";
+import { sc, SHORTCUTS, shortcutMatches, typesCharacter, type ShortcutId } from "../../shared/shortcuts";
 import { DEFAULT_GRID, type GridSettings } from "../../shared/grid";
 import { InventoryDialog } from "./InventoryDialog";
 import { HelpCenter } from "./HelpCenter";
@@ -576,6 +576,8 @@ export function App() {
   // Pinned units stay put when dragged or nudged (web/src/pinDrag.ts looks the drawing up here).
   useEffect(() => setPinDragScenes(() => apis.current.values()), []);
   const baselines = useRef(new Map<string, string>());
+  /** Per tab: the elements array and background of the last change event (onChange skips work when both are the same). */
+  const lastElements = useRef(new Map<string, { elements: readonly ExcalidrawElement[]; bg: string }>());
   const timers = useRef(new Map<string, { autosave?: number; recovery?: number; autosaveSince?: number; recoverySince?: number }>());
   const saveChains = useRef(new Map<string, Promise<boolean>>());
   const started = useRef(false);
@@ -839,12 +841,17 @@ export function App() {
     (id: string, elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
       if (appState.isLoading) return;
       noteUserTouch(id, appState);
+      // Most change events are appState only (pointer moves, scrolling, selection): Excalidraw then passes
+      // the same elements array, so the element-only work below can be skipped.
+      const seen = lastElements.current.get(id);
+      const sameScene = seen?.elements === elements && seen.bg === appState.viewBackgroundColor;
+      if (!sameScene) lastElements.current.set(id, { elements, bg: appState.viewBackgroundColor });
       const zoneApi = apis.current.get(id);
       if (zoneApi) zonePositions.current.set(id, followZones(zoneApi, zonePositions.current.get(id), elements, appState));
       if (zoneApi) relockZones(zoneApi, elements, appState);
       // Zones by hand: shapes dropped into / dragged out of a zone join / leave it.
       if (zoneApi) syncZoneMembership(zoneApi, elements as never, appState);
-      if (zoneApi) syncFolds(zoneApi, elements);
+      if (zoneApi && !sameScene) syncFolds(zoneApi, elements);
       // Swimlanes (item 24): pools stay tiled after a lane is resized, dragged, folded or deleted.
       if (zoneApi) syncSwimlanes(zoneApi, elements, appState);
       if (zoneApi) {
@@ -856,7 +863,7 @@ export function App() {
         syncAutoJumps(zoneApi, jt, elements, appState);
         let pt = patternTrackers.current.get(id);
         if (!pt) patternTrackers.current.set(id, (pt = newPatternTracker()));
-        pinPatterns(zoneApi, pt, elements);
+        if (!sameScene) pinPatterns(zoneApi, pt, elements);
         syncDimensions(zoneApi, elements, appState);
         syncLayers(zoneApi, elements, appState);
         deselectHidden(zoneApi, elements, appState);
@@ -904,6 +911,7 @@ export function App() {
           setIcons(sel);
         }
       }
+      if (sameScene && baselines.current.has(id)) return; // dirty state cannot have changed
       const hash = sceneHash(elements, appState);
       const base = baselines.current.get(id);
       if (base === undefined) {
@@ -3046,157 +3054,45 @@ export function App() {
           return;
         }
       }
-      if (!e.altKey && !e.shiftKey && e.code === "Quote") {
-        // ⌘': our grid (Excalidraw's own ⌘' grid is never wanted: it can't be styled).
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "toggleGrid" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyP") {
-        // ⇧⌥⌘P: pin / unpin the selection (not while typing in a field).
+      // mydraw's own keys (shared/shortcuts.ts). typing: not while typing in a field; stop: keep the
+      // key from Excalidraw too (it has its own meaning there).
+      const typing = (() => {
         const t = e.target as HTMLElement | null;
-        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      })();
+      const hasApi = () => !!apis.current.get(activeRef.current);
+      const keyed: Array<{ id: ShortcutId; run: () => void; typing?: false; stop?: true; when?: boolean }> = [
+        { id: "grid", stop: true, run: () => void onCommand({ type: "toggleGrid" }) }, // Excalidraw's own ⌘' grid can't be styled
+        { id: "pin", typing: false, stop: true, run: () => void onCommand({ type: "togglePin" }) },
+        { id: "codePane", stop: true, run: () => void onCommand({ type: "toggleCodePane" }) },
+        { id: "trace", typing: false, stop: true, run: () => void onCommand({ type: "trace" }) },
+        { id: "swimlanes", typing: false, stop: true, run: () => void onCommand({ type: "insertSwimlanes" }) },
+        { id: "imageToDiagram", stop: true, run: () => void onCommand({ type: "imageToDiagram" }) },
+        { id: "cleanUpSketch", stop: true, run: () => void onCommand({ type: "cleanUpSketch" }) },
+        { id: "drafts", stop: true, run: () => void onCommand({ type: "drafts" }) },
+        { id: "layers", stop: true, run: () => void onCommand({ type: "toggleLayers" }) },
+        { id: "minimap", stop: true, run: () => void onCommand({ type: "toggleMinimap" }) },
+        { id: "pages", run: togglePages },
+        { id: "lint", run: toggleLint },
+        { id: "present", run: () => void onCommand({ type: "present" }) },
+        // Excalidraw's own Copy styles uses the same key; ours also carries gradients, dashes, shadows and outlines.
+        { id: "copyLook", typing: false, stop: true, run: copyLook },
+        // On the Mac the menu's accelerator does it; elsewhere the menu doesn't register Ctrl+Alt keys (AltGr typing).
+        { id: "quickSaveStencil", typing: false, stop: true, when: !IS_MAC_PLATFORM, run: () => void onCommand({ type: "quickSaveStencil" }) },
+        { id: "saveNamedVersion", stop: true, run: () => void onCommand({ type: "saveNamedVersion" }) },
+        { id: "pasteLook", typing: false, stop: true, run: pasteLook },
+        { id: "versionHistory", run: () => void onCommand({ type: "versionHistory" }) },
+        { id: "importText", run: () => hasApi() && setImportOpen(true) },
+        { id: "inventory", run: () => hasApi() && setInventoryOpen(true) },
+        { id: "askClaude", run: () => void onCommand({ type: "askClaude" }) },
+        { id: "findReplace", run: () => hasApi() && setFindOpen(true) }, // ⌘F stays Excalidraw's find
+      ];
+      const hit = keyed.find((k) => k.when !== false && shortcutMatches(e, SHORTCUTS[k.id]));
+      if (hit) {
+        if (hit.typing === false && typing) return;
         e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "togglePin" });
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyE") {
-        // ⌥⌘E: diagram-as-code pane.
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "toggleCodePane" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyT") {
-        // ⇧⌥⌘T: trace dependencies of the selection (again: end the trace).
-        const t = e.target as HTMLElement | null;
-        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "trace" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyW") {
-        // ⇧⌥⌘W: insert swimlanes (3 lanes).
-        const t = e.target as HTMLElement | null;
-        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "insertSwimlanes" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && (e.code === "KeyI" || e.code === "KeyK")) {
-        // ⇧⌥⌘I: rebuild picture as diagram (item 17); ⇧⌥⌘K: clean up sketch (item 18).
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: e.code === "KeyI" ? "imageToDiagram" : "cleanUpSketch" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyD") {
-        // ⇧⌥⌘D: drafts of the drawing (item 31).
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "drafts" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyL") {
-        // ⇧⌥⌘L: layers panel.
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "toggleLayers" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyO") {
-        // ⇧⌥⌘O: minimap.
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "toggleMinimap" });
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyP") {
-        // ⌥⌘P: page navigator.
-        e.preventDefault();
-        togglePages();
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyL") {
-        // ⌥⌘L: diagram lint panel.
-        e.preventDefault();
-        toggleLint();
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "Enter") {
-        // ⌥⌘Return: start the presentation.
-        e.preventDefault();
-        void onCommand({ type: "present" });
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyC") {
-        // ⌥⌘C: Copy look (style brush). Excalidraw's own Copy styles uses the same key; ours also
-        // carries gradients, dashes, shadows and outlines.
-        const t = e.target as HTMLElement | null;
-        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        copyLook();
-        return;
-      }
-      if (!IS_MAC_PLATFORM && e.altKey && !e.shiftKey && e.code === "KeyS") {
-        // Ctrl+Alt+S: quick save as stencil. On the Mac the menu's accelerator does it; elsewhere the
-        // menu doesn't register Ctrl+Alt keys (they would swallow AltGr typing, shared/shortcuts.ts).
-        const t = e.target as HTMLElement | null;
-        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "quickSaveStencil" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyS") {
-        // ⇧⌥⌘S: save the drawing as a named version (version history with the name field).
-        e.preventDefault();
-        e.stopPropagation();
-        void onCommand({ type: "saveNamedVersion" });
-        return;
-      }
-      if (e.altKey && e.shiftKey && e.code === "KeyV") {
-        // ⇧⌥⌘V: Paste look (the loaded Copy look onto the selection), the partner of ⌥⌘C.
-        const t = e.target as HTMLElement | null;
-        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        pasteLook();
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyV") {
-        // ⌥⌘V: version history.
-        e.preventDefault();
-        void onCommand({ type: "versionHistory" });
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyU") {
-        // ⌥⌘U: import a diagram from text (CSV / YAML / Mermaid).
-        e.preventDefault();
-        if (apis.current.get(activeRef.current)) setImportOpen(true);
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyT") {
-        // ⌥⌘T: inventory table.
-        e.preventDefault();
-        if (apis.current.get(activeRef.current)) setInventoryOpen(true);
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyJ") {
-        // ⌥⌘J: Ask Claude box.
-        e.preventDefault();
-        void onCommand({ type: "askClaude" });
-        return;
-      }
-      if (e.altKey && !e.shiftKey && e.code === "KeyF") {
-        // ⌥⌘F: find & replace (⌘F stays Excalidraw's find).
-        e.preventDefault();
-        if (apis.current.get(activeRef.current)) setFindOpen(true);
+        if (hit.stop) e.stopPropagation();
+        hit.run();
         return;
       }
       if (e.shiftKey && key === "e") {

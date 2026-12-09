@@ -1,7 +1,7 @@
 // Hatch pattern (line width + spacing, shared/fillPattern.ts) on the canvas:
 // - `pinPatterns`: App's onChange pass. When an element's stroke width changes (Excalidraw's own
 //   S/M/L buttons, the agent, styles) and it stores no pattern yet, the pattern of its old width is
-//   stored, so the stroke width changes only the outline. EVENTUALLY: merged into that change's undo step.
+//   stored, so the stroke width changes only the outline. AFTER_COMMIT: rides along with that change's undo step.
 // - targets / current value / apply / drag session for the Pattern sliders in the Fill popover.
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";

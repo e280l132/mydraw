@@ -1,7 +1,7 @@
 // Dimension lines (item 7): an arrow with bar ends whose label is its length in the drawing's units
 // (customData.mydrawDimension, shared/scale.ts). "Dimension line" (palette) arms the arrow tool; the
 // next arrow drawn becomes one. Labels follow the length and the scale: App's onChange runs
-// `syncDimensions`, which relabels (EVENTUALLY, so it joins the drag or the edit that changed them)
+// `syncDimensions`, which relabels (AFTER_COMMIT, so it joins the drag or the edit that changed them)
 // once the pointer is up. "Measure selected lines" sums lengths (cable runs).
 import { newElementWith } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";

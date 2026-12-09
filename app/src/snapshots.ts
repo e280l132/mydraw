@@ -114,6 +114,22 @@ export function addSnapshot(filePath: string, content: string, opts: { auto: boo
   }
 }
 
+let snapshotQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * addSnapshot after the current IPC reply, in order (one at a time), so a save is not held up by
+ * reading and hashing the previous version. Listing / naming snapshots waits for the queue.
+ */
+export function queueSnapshot(filePath: string, content: string, auto: boolean): void {
+  snapshotQueue = snapshotQueue.then(() => new Promise<void>((resolve) => setImmediate(() => {
+    addSnapshot(filePath, content, { auto });
+    resolve();
+  })));
+}
+
+/** Resolves once every queued snapshot is written. */
+export const snapshotsWritten = (): Promise<unknown> => snapshotQueue;
+
 /** Name (or with null, unname) a snapshot. */
 export function renameSnapshot(filePath: string, id: string, name: string | null): void {
   if (!SNAPSHOT_ID.test(id)) throw new Error("invalid snapshot id");
