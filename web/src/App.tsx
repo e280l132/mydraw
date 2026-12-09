@@ -1458,6 +1458,10 @@ export function App() {
       // Frames are pages in mydraw (Pages panel, exports): one word for one idea.
       const wrapLabel = wrap?.querySelector(".context-menu-item__label");
       if (wrapLabel) wrapLabel.textContent = "Make a page from selection";
+      // Excalidraw says "Edit arrow" for any arrow element, also a straight link without arrowheads
+      // (the "Straight line" link style): name what it does, for arrows and lines alike.
+      const pointsLabel = at(menu, "toggleLinearEditor")?.querySelector(".context-menu-item__label");
+      if (pointsLabel) pointsLabel.textContent = "Edit points";
       if (arrange) (wrap ?? at(menu, "sendBackward") ?? at(menu, "flipHorizontal"))?.before(arrange);
       if (link) (wrap ?? at(menu, "hyperlink") ?? at(menu, "copyElementLink"))?.before(link);
       // Ours, above Duplicate / Lock / Delete.

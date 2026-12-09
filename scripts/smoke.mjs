@@ -7726,6 +7726,7 @@ step("Label › (context menu): middle, start and end labels of an arrow, a line
       await page.screenshot({ path: path.join(shots, "editlabel-debug.png") });
       console.log("[editlabel]", p, await page.evaluate(() => ({ sel: Object.keys(window.__mydrawTest.api().getAppState().selectedElementIds), menu: [...document.querySelectorAll(".context-menu li")].map((l) => l.textContent.trim()).slice(0, 30) })));
     }
+    assert.equal((await page.textContent('.context-menu li[data-testid="toggleLinearEditor"] .context-menu-item__label')).trim(), "Edit points", "Excalidraw's Edit arrow / Edit line reads Edit points");
     await page.hover(".context-menu .md-ctx-labelsub");
     await page.waitForSelector(`.context-menu .md-ctx-labelsub ${item}`, { state: "visible" });
     assert.equal((await page.textContent(`.context-menu ${item}`)).trim(), menuLabel);
