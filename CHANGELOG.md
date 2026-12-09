@@ -4,8 +4,16 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
-## 0.9.1
+## 0.10
 
+- Ask Claude asks before drawing: when a request for a new diagram is vague, Claude shows a short outline and a few questions as clickable choices (the style as picture cards), with its own pick preselected; **Build** draws it. **Ask me first** always asks, "just draw it" skips the questions, and Preferences → **Ask before drawing** sets When unclear / Always / Never
+- Diagrams in seven styles, picked from the request: showcase, blueprint (formal cloud docs), network map (core in the middle, sites around it), whiteboard (grid paper, captions beside icons), hand-drawn (workshop sketches, request / response flows), **C4** (people, systems, containers, components with their technology) and **dark** (dark panel, neon accents)
+- Claude picks the right kind of diagram: mind maps, org charts, timelines, sequence diagrams, state machines, data models (ERD), flowcharts, swimlane processes, cycles and concept maps each get their own layout, arrows and colours
+- Cloud diagrams: a load balancer spanning two availability zones sits across both public subnets; gateways sit on the VPC border; bigger technology badges
+- Network maps with a data centre or core router linked to several sites are drawn as a hub with the sites around it
+- Right-click an arrow or line → **Label ›** to add or edit its middle, start or end label and type it straight away; lines can have a label too. Excalidraw's Edit arrow / Edit line now reads **Edit points**
+- Fixed: the font size slider closed as soon as you dragged it while editing an arrow's label
+- Fixed: autosave never overwrites a file another program changed in the meantime (it reports the conflict instead), and a cancelled Save As keeps the drawing's version history
 - Autosave does less work, and no longer waits for a pause: it runs at least every 10 seconds while you keep working
 - Keep an image up to date: with autosave the image is drawn when you switch to another app, pause, close or save, not after every autosave
 - Keep an image up to date: closing a tab or quitting right after a save no longer leaves the image stale or missing

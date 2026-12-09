@@ -166,10 +166,11 @@ export function helpTopics(mac?: boolean): HelpTopic[] {
       steps: [
         "Arrange → Route arrows around shapes re-routes arrows that cut through shapes.",
         "Format → Line jumps at every crossing makes crossings hop.",
+        "Right-click an arrow or line → Label › to add or edit its middle, start or end label (ports, cardinality); Edit points moves its bend points.",
         "The Flow animation dropdown (arrows selected) animates them: dashes, packets, pulses. They play in presentations and HTML exports.",
       ],
       commands: ["arrange.routeAround", "format.jumpsEverywhere"],
-      keywords: "arrow connector route elbow jump hop crossing animate flow",
+      keywords: "arrow connector route elbow jump hop crossing animate flow label start end port cardinality points",
     },
     {
       id: "arrange",
@@ -487,12 +488,14 @@ export function helpTopics(mac?: boolean): HelpTopic[] {
       summary: "Tell Claude what to draw or change in your own words. It edits the drawing live; each step can be undone.",
       steps: [
         `Ask Claude… (${k("askClaude")}, or the button in the tab bar): type a request and press Enter.`,
+        "A vague request for a new diagram gets a few quick questions first (style as picture cards); pick and press Build. Ask me first always asks; Preferences → Ask before drawing turns it off.",
+        "Name a style to get it: blueprint, network map, whiteboard, hand-drawn, C4 or dark (showcase otherwise).",
         "Tidy with Claude arranges by meaning; Polish restyles without moving anything; Document explains the diagram.",
         `Rebuild picture as diagram (${k("imageToDiagram")}): a whiteboard photo or screenshot becomes an editable diagram.`,
         "Claude Code can drive mydraw too: Claude → Command line & Claude Code…",
       ],
       commands: ["claude.ask", "claude.tidy", "claude.polish", "claude.document"],
-      keywords: "ai claude ask prompt chat tidy polish document image",
+      keywords: "ai claude ask prompt chat tidy polish document image questions brief style blueprint whiteboard c4 dark",
     },
   ];
 }
