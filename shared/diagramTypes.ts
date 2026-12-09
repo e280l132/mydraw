@@ -331,6 +331,11 @@ export function applyTypePreset(spec: DiagramSpec): { spec: DiagramSpec; trace: 
   if (!structured || p.algorithm === "layered") setTop("algorithm", p.algorithm);
   // A pool's lanes are laid out as blocks along the flow and then tiled as rows (horizontal pool) or
   // columns (vertical): the flow has to run across them, so rows need "down" and columns "right".
+  // A network of sites round a core (a WAN): the hub layout, core in the middle, sites around it.
+  if (type === "network" && !structured && siteHub(spec)) {
+    setTop("algorithm", "radial");
+    setTop("routing", "straight");
+  }
   const pool = spec.zones?.find((z) => z.pool);
   setTop("direction", pool ? (pool.pool === "vertical" ? "right" : "down") : p.direction);
   setTop("routing", p.routing);
@@ -480,6 +485,45 @@ export function hubOf(spec: DiagramSpec): string {
 }
 
 /** The spec without what the preset filled in (what the caller wrote, kept for rebuilds). */
+/** Zone kinds that are segments of one network (VLANs, subnets), not sites round a core. */
+const SEGMENT_KINDS = /^(network|dmz|vpc|subnet|security-group|az|cluster|namespace|tier)/;
+
+/**
+ * The core of a WAN-like network: a node outside every zone linked into 3+ different top-level site
+ * zones (not VLAN / subnet segments). Null when the network is not shaped like that.
+ */
+export function siteHub(spec: Pick<DiagramSpec, "nodes" | "edges" | "zones">): string | null {
+  const zones = spec.zones ?? [];
+  const parent = new Map(zones.map((z) => [z.id, z.parent]));
+  const top = (z: string | undefined): string | undefined => {
+    for (let i = 0; z && parent.get(z) && i < 32; i++) z = parent.get(z);
+    return z;
+  };
+  const sites = new Set(zones.filter((z) => !z.parent && !z.pool && !SEGMENT_KINDS.test(z.kind ?? "")).map((z) => z.id));
+  if (sites.size < 3) return null;
+  const zoneOf = new Map(spec.nodes.map((n) => [n.id, n.zone]));
+  const siteOf = (id: string) => {
+    const t = sites.has(id) ? id : top(zoneOf.get(id));
+    return t && sites.has(t) ? t : undefined;
+  };
+  let best: string | null = null;
+  let bestN = 2;
+  for (const n of spec.nodes) {
+    if (n.zone) continue;
+    const reached = new Set<string>();
+    for (const e of spec.edges ?? []) {
+      const other = e.from === n.id ? e.to : e.to === n.id ? e.from : null;
+      const site = other ? siteOf(other) : undefined;
+      if (site) reached.add(site);
+    }
+    if (reached.size > bestN) {
+      best = n.id;
+      bestN = reached.size;
+    }
+  }
+  return best;
+}
+
 export function withoutPreset(spec: DiagramSpec, trace: PresetTrace): DiagramSpec {
   if (!trace.top.length && !trace.nodes.size && !trace.edges.size) return spec;
   const out: Record<string, unknown> = { ...spec };
@@ -554,7 +598,7 @@ export function classifyRequest(text: string): TypeGuess | null {
 // ---------- guessing the feel from a request ----------
 
 /** Style families a request can ask for; each maps to a build_diagram look and a few spec options (FEEL_GUIDE). */
-export const FEELS = ["blueprint", "netmap", "whiteboard", "handdrawn", "showcase"] as const;
+export const FEELS = ["showcase", "blueprint", "netmap", "whiteboard", "handdrawn", "c4", "dark"] as const;
 export type Feel = (typeof FEELS)[number];
 
 const FEEL_CUES: Record<Feel, RegExp> = {
@@ -563,6 +607,8 @@ const FEEL_CUES: Record<Feel, RegExp> = {
   whiteboard: /\b(whiteboard|grid paper|graph paper|working (diagram|view)|engineer'?s|draw\.?io|tech(nology)? (stack )?badges|stack badges|for the team|internal)\b/gi,
   handdrawn: /\b(hand-?drawn|sketch(y|ed)?|napkin|doodle|rough|scribble|workshop|explainer|braces?|payloads?|what (each|every) (call|request|message) (carries|sends)|informal)\b/gi,
   showcase: /\b(slides?|deck|presentation|keynote|pitch|showcase|marketing|polished|beautiful|for (the )?(board|execs?|customers))\b/gi,
+  c4: /\b(c4( model)?|context diagram|container (diagram|view)|component (diagram|view)|software system|system context)\b/gi,
+  dark: /\b(dark( mode| theme| background)?|neon|glow(ing)?|night mode|black background)\b/gi,
 };
 
 export interface FeelGuess {
@@ -573,7 +619,8 @@ export interface FeelGuess {
 /** The style family a request's words point at (whiteboard, sketch, WAN, slides, ...), or null. */
 export function classifyFeel(text: string): FeelGuess | null {
   let best: FeelGuess | null = null;
-  for (const feel of FEELS) {
+  // Showcase last: a specific style (dark, whiteboard) wins a tie with "for a slide".
+  for (const feel of [...FEELS.filter((f) => f !== "showcase"), "showcase" as const]) {
     const cues = [...new Set([...text.matchAll(FEEL_CUES[feel])].map((m) => m[0].toLowerCase().trim()))];
     if (cues.length > (best?.cues.length ?? 0)) best = { feel, cues: cues.slice(0, 4) };
   }

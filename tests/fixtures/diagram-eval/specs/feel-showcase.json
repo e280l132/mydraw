@@ -1,0 +1,129 @@
+{
+ "title": "Online shop",
+ "subtitle": "Production · request path from customers to data",
+ "direction": "right",
+ "nodes": [
+  {
+   "id": "users",
+   "label": "Customers",
+   "shape": "actor"
+  },
+  {
+   "id": "cdn",
+   "label": "CDN",
+   "icon": "Amazon CloudFront"
+  },
+  {
+   "id": "lb",
+   "label": "Load balancer",
+   "icon": "nginx",
+   "zone": "app"
+  },
+  {
+   "id": "web",
+   "label": "Storefront",
+   "emphasis": "primary",
+   "zone": "app",
+   "subtitle": "3 replicas"
+  },
+  {
+   "id": "api",
+   "label": "Orders API",
+   "zone": "app"
+  },
+  {
+   "id": "queue",
+   "label": "Order events",
+   "icon": "Kafka",
+   "zone": "app"
+  },
+  {
+   "id": "db",
+   "label": "PostgreSQL",
+   "zone": "data"
+  },
+  {
+   "id": "cache",
+   "label": "Redis",
+   "zone": "data"
+  },
+  {
+   "id": "mon",
+   "label": "Grafana"
+  }
+ ],
+ "zones": [
+  {
+   "id": "prod",
+   "label": "Production",
+   "kind": "network"
+  },
+  {
+   "id": "app",
+   "label": "App tier",
+   "kind": "tier",
+   "parent": "prod"
+  },
+  {
+   "id": "data",
+   "label": "Data tier",
+   "kind": "subnet-private",
+   "parent": "prod"
+  }
+ ],
+ "edges": [
+  {
+   "from": "users",
+   "to": "cdn",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "from": "cdn",
+   "to": "lb",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "from": "lb",
+   "to": "web",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "from": "web",
+   "to": "api",
+   "kind": "Traffic",
+   "weight": "primary"
+  },
+  {
+   "from": "api",
+   "to": "db",
+   "kind": "Traffic",
+   "weight": "primary",
+   "label": "SQL"
+  },
+  {
+   "from": "api",
+   "to": "cache",
+   "kind": "Traffic"
+  },
+  {
+   "from": "api",
+   "to": "queue",
+   "kind": "Async"
+  },
+  {
+   "from": "mon",
+   "to": "prod",
+   "kind": "Monitoring",
+   "weight": "secondary"
+  }
+ ],
+ "kinds": {
+  "Async": {
+   "style": "dashed",
+   "head": "triangle_outline"
+  }
+ }
+}

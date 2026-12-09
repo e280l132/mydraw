@@ -34,6 +34,8 @@ const opt = (name, def) => {
 const flag = (name) => args.includes(`--${name}`);
 const only = opt("only")?.split(",");
 const model = opt("model", "sonnet");
+// --no-brief: never ask before drawing (A/B against the brief, shared/brief.ts).
+const noBrief = process.argv.includes("--no-brief");
 const userData = path.resolve(opt("user-data", path.join(os.tmpdir(), "mydraw-eval")));
 const out = path.resolve(opt("out", path.join(os.tmpdir(), "mydraw-eval-out", `${mode}-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 fs.mkdirSync(out, { recursive: true });
@@ -94,43 +96,65 @@ if (mode === "specs") {
   }
 }
 
+/** One `claude -p` run as the Ask panel starts it: the tools it called and its result message. */
+function runClaude(ask, req, mcp) {
+  return new Promise((resolve) => {
+    const child = spawn("claude", ask.claudeArgs(req, mcp), { cwd: out, stdio: ["pipe", "pipe", "ignore"] });
+    child.stdin.end(ask.askStdin(req));
+    const tools = [];
+    let result = null;
+    let buf = "";
+    child.stdout.on("data", (chunk) => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        try {
+          const m = JSON.parse(line);
+          if (m.type === "assistant") for (const b of m.message.content ?? []) if (b.type === "tool_use") tools.push(b.name.replace("mcp__mydraw__", ""));
+          if (m.type === "result") result = m;
+        } catch {
+          /* not JSON */
+        }
+      }
+    });
+    child.on("close", () => resolve({ tools, result }));
+  });
+}
+
 if (mode === "ask") {
   // shared/askClaude.ts builds the same claude command line the app uses.
   const { build } = await import("esbuild");
   const bundle = path.join(out, "askClaude.mjs");
-  await build({ entryPoints: [path.join(root, "shared/askClaude.ts")], bundle: true, platform: "node", format: "esm", outfile: bundle, logLevel: "error" });
+  // Also the brief (ask before drawing, shared/brief.ts): the harness asks and answers like the panel does.
+  const entry = 'export * from "./shared/askClaude.ts"; export * from "./shared/brief.ts"; export { isHowToQuestion } from "./shared/helpTopics.ts";';
+  await build({ stdin: { contents: entry, resolveDir: root, loader: "ts" }, bundle: true, platform: "node", format: "esm", outfile: bundle, logLevel: "error" });
   const ask = await import(pathToFileURL(bundle).href);
   const prompts = JSON.parse(fs.readFileSync(path.join(root, "tests/fixtures/diagram-eval/prompts.json"), "utf8"));
   for (const p of prompts) {
     if (only && !only.includes(p.id)) continue;
     const d = await rpc("new_drawing", { title: p.id });
     const drawing = d.id ?? d;
-    const req = { mode: "ask", prompt: p.prompt, drawing: { id: drawing, title: p.id }, selection: [], keep: false, model };
+    const plan = !noBrief && ask.needsBrief({ prompt: p.prompt, setting: "auto", followUp: false, image: false, howTo: ask.isHowToQuestion(p.prompt), emptyDrawing: true });
+    const req = { mode: "ask", prompt: p.prompt, drawing: { id: drawing, title: p.id }, selection: [], keep: false, model, ...(plan ? { plan: true } : {}) };
     const mcp = ask.mcpConfigFor({ execPath: process.execPath, script: path.join(root, "mcp/dist/index.js"), userData, readOnly: false });
     const t0 = Date.now();
-    const run = await new Promise((resolve) => {
-      const child = spawn("claude", ask.claudeArgs(req, mcp), { cwd: out, stdio: ["pipe", "pipe", "ignore"] });
-      child.stdin.end(ask.askStdin(req));
-      const tools = [];
-      let result = null;
-      let buf = "";
-      child.stdout.on("data", (chunk) => {
-        buf += chunk;
-        let i;
-        while ((i = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, i);
-          buf = buf.slice(i + 1);
-          try {
-            const m = JSON.parse(line);
-            if (m.type === "assistant") for (const b of m.message.content ?? []) if (b.type === "tool_use") tools.push(b.name.replace("mcp__mydraw__", ""));
-            if (m.type === "result") result = m;
-          } catch {
-            /* not JSON */
-          }
-        }
-      });
-      child.on("close", () => resolve({ tools, result }));
-    });
+    let run = await runClaude(ask, req, mcp);
+    // Ask before drawing: answer the questions (the prompt's `answers`, else Claude's picks) and build.
+    let asked = null;
+    const brief = plan ? ask.parseBrief(run.result?.result ?? "") : null;
+    if (plan && run.result?.session_id) {
+      const answers = brief ? ask.defaultAnswers(brief) : {};
+      for (const q of brief?.questions ?? []) {
+        const given = p.answers?.[q.id] ?? p.answers?.[q.header.toLowerCase()] ?? (q.kind === "feel" ? p.answers?.feel : undefined);
+        if (given) answers[q.id] = Array.isArray(given) ? given : [given];
+      }
+      asked = brief ? brief.questions.map((q) => ({ q: q.question, a: answers[q.id] })) : [];
+      const message = brief ? ask.answersMessage(brief, answers) : "Build it as outlined.";
+      const second = await runClaude(ask, { ...req, plan: undefined, prompt: message, resume: run.result.session_id }, mcp);
+      run = { tools: [...run.tools, ...second.tools], result: second.result ? { ...second.result, total_cost_usd: (run.result.total_cost_usd ?? 0) + (second.result.total_cost_usd ?? 0) } : run.result };
+    }
     const lint = await rpc("lint_diagram", { drawing });
     const spec = await rpc("get_diagram_spec", { drawing }).catch(() => null);
     if (spec) fs.writeFileSync(path.join(out, `${p.id}-spec.json`), JSON.stringify(spec, null, 1));
@@ -147,7 +171,7 @@ if (mode === "ask") {
     const builds = run.tools.filter((t) => t === "build_diagram").length;
     const hand = run.tools.filter((t) => ["move", "connect", "update_elements", "add_elements", "delete_elements"].includes(t)).length;
     const built = spec?.spec ?? null;
-    results.push({ id: p.id, request: p.prompt, type: built ? (built.type ?? "architecture") : null, algorithm: built?.algorithm ?? null, look: built?.look ?? null, ok: run.result?.subtype === "success", cost: run.result?.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000), builds, handEdits: hand, warnings, png });
+    results.push({ id: p.id, request: p.prompt, asked, type: built ? (built.type ?? "architecture") : null, algorithm: built?.algorithm ?? null, look: built?.look ?? null, ok: run.result?.subtype === "success", cost: run.result?.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000), builds, handEdits: hand, warnings, png });
     console.log(`${p.id.padEnd(18)} ${run.result?.subtype ?? "no result"}  $${(run.result?.total_cost_usd ?? 0).toFixed(2)}  ${Math.round((Date.now() - t0) / 1000)} s  builds ${builds}  hand edits ${hand}  lint ${warnings.length}`);
   }
 }

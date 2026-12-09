@@ -124,14 +124,14 @@ describe("helpers", () => {
     expect(stderrSummary("a\n\nb\nc\nd\n")).toBe("b c d");
   });
   it("settings: model validated and merged", () => {
-    expect(normalizeAskSettings({ model: "opus" })).toEqual({ model: "opus", showActivity: true, follow: false, highlight: "normal" });
-    expect(normalizeAskSettings({ model: "x" })).toEqual({ model: "sonnet", showActivity: true, follow: false, highlight: "normal" });
-    expect(normalizeAskSettings({ showActivity: false, follow: true, model: "haiku" })).toEqual({ model: "haiku", showActivity: false, follow: true, highlight: "normal" });
+    expect(normalizeAskSettings({ model: "opus" })).toEqual({ model: "opus", showActivity: true, follow: false, highlight: "normal", brief: "auto" });
+    expect(normalizeAskSettings({ model: "x" })).toEqual({ model: "sonnet", showActivity: true, follow: false, highlight: "normal", brief: "auto" });
+    expect(normalizeAskSettings({ showActivity: false, follow: true, model: "haiku" })).toEqual({ model: "haiku", showActivity: false, follow: true, highlight: "normal", brief: "auto" });
     expect(normalizeAskSettings({ showActivity: "no" }).showActivity).toBe(true);
     expect(normalizeAskSettings({ highlight: "sticky" }).highlight).toBe("sticky");
     expect(normalizeAskSettings({ highlight: "forever" }).highlight).toBe("normal");
     // A partial patch keeps the other fields.
-    expect(mergeSettings(mergeSettings(DEFAULT_SETTINGS, { askClaude: { follow: true } }), { askClaude: { model: "opus" } }).askClaude).toEqual({ model: "opus", showActivity: true, follow: true, highlight: "normal" });
+    expect(mergeSettings(mergeSettings(DEFAULT_SETTINGS, { askClaude: { follow: true } }), { askClaude: { model: "opus" } }).askClaude).toEqual({ model: "opus", showActivity: true, follow: true, highlight: "normal", brief: "auto" });
     expect(mergeSettings(DEFAULT_SETTINGS, { askClaude: { model: "haiku" } }).askClaude.model).toBe("haiku");
     expect(mergeSettings(DEFAULT_SETTINGS, { askClaude: 5 }).askClaude.model).toBe("sonnet");
     expect(DEFAULT_SETTINGS.askClaude.model).toBe("sonnet");
@@ -153,8 +153,8 @@ describe("follow-ups, outlines and conventions", () => {
   });
   it("tells Claude about the follow-up and the outline", () => {
     expect(askSystemPrompt(req({ resume: sid }))).toMatch(/continues the conversation/);
-    expect(askSystemPrompt(req({ plan: true }))).toMatch(/PLAN FIRST/);
-    expect(askSystemPrompt(req())).not.toMatch(/PLAN FIRST/);
+    expect(askSystemPrompt(req({ plan: true }))).toMatch(/ASK FIRST/);
+    expect(askSystemPrompt(req())).not.toMatch(/ASK FIRST/);
   });
   it("adds the conventions of the domain asked about", () => {
     const aws = askSystemPrompt(req({ prompt: "3-tier web app on AWS with RDS Multi-AZ" }));

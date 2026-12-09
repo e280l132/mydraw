@@ -88,7 +88,7 @@ describe("badges", () => {
     const b = normalizeBadges([{ kind: "icon", stencil: "Dashboard Icons:grafana" }, { kind: "icon", stencil: "x", icon: "⚠" }]);
     expect(b).toEqual([{ kind: "icon", stencil: "Dashboard Icons:grafana" }, { kind: "icon", stencil: "x", icon: "⚠" }]);
     const s = showBadges(b, {});
-    expect(s.map((x) => [x.stencil, x.text, x.width])).toEqual([["Dashboard Icons:grafana", "", 18], ["x", "⚠", 18]]);
+    expect(s.map((x) => [x.stencil, x.text, x.width])).toEqual([["Dashboard Icons:grafana", "", 24], ["x", "⚠", 24]]);
   });
   it("shows values with colours; missing values hide the badge", () => {
     const s = showBadges(normalizeBadges([{ kind: "dot", key: "status" }, { kind: "text", key: "vlan" }, { kind: "progress", key: "cpu" }, { kind: "dot", key: "x", colorMap: { a: "blue" } }]), { status: "down", cpu: "95", x: "A" });

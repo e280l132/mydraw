@@ -2,6 +2,7 @@
 // the latest scene, and each scene-changing command is applied as a single updateScene call, so it
 // is one undo step and never overwrites edits the user made in the meantime (elements are merged
 // by id).
+import { badgeStencilsSettled } from "../badgeRender";
 import { cleanUpSketch } from "../sketchCleanup";
 import { elementPicture } from "../imageToDiagram";
 import { resolveActionRefs } from "../actionOps";
@@ -703,6 +704,8 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
       case "render_export": {
         const { api, tabId } = await target(p);
         const format = String(p.format);
+        // Stencil badges drawn just now (a build) may still be loading.
+        await badgeStencilsSettled();
         if (format === "excalidraw") {
           if (p.ids !== undefined || (p.scope !== undefined && p.scope !== "all")) {
             throw new Error("excalidraw export always writes the whole drawing; use save_as_stencil for a part of it");

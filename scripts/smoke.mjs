@@ -137,6 +137,21 @@ mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initiali
 const session = opt("--resume") ?? "0f8fad5b-d9cb-469f-a165-70867728950e";
 out({ type: "system", subtype: "init", session_id: session, model: "claude-" + opt("--model") + "-fake", mcp_servers: [{ name: "mydraw", status: "connected" }] });
 const drawing = /drawing: "([^"]+)"/.exec(opt("--append-system-prompt"))[1];
+// Ask before drawing (shared/brief.ts): an outline and a questions block, no changes. NOQUESTIONS = [].
+if (opt("--append-system-prompt").includes("ASK FIRST")) {
+  const questions = prompt.includes("NOQUESTIONS")
+    ? []
+    : [
+        { id: "style", header: "Style", question: "Which look?", kind: "feel", options: [{ label: "showcase" }, { label: "whiteboard" }, { label: "blueprint" }], pick: "showcase" },
+        { id: "detail", header: "Detail", question: "How much detail?", options: [{ label: "Main parts", description: "about 8 nodes" }, { label: "Everything" }], pick: "Main parts" },
+      ];
+  const fence = String.fromCharCode(96).repeat(3);
+  const text = "Architecture, left to right.\\nWeb, API, database.\\n\\n" + fence + "mydraw-questions\\n" + JSON.stringify(questions) + "\\n" + fence;
+  out({ type: "result", subtype: "success", is_error: false, session_id: session, result: text, duration_ms: 300, total_cost_usd: 0.001 });
+  mcp.kill();
+  await new Promise((r) => process.stdout.write("", r));
+  process.exit(0);
+}
 if (prompt.startsWith("Document the mydraw drawing")) {
   // A document run: read the scene, try (and fail) to change it, answer in Markdown sections.
   out({ type: "assistant", message: { content: [{ type: "tool_use", id: "d1", name: "mcp__mydraw__get_scene", input: {} }] } });
@@ -2067,6 +2082,31 @@ assert.ok(cols.tall, "lifelines column draws a tall participant box");
 assert.ok(cols.brace, "an edge note is drawn with a brace");
 assert.ok(cols.actor, "shape actor draws a person head");
 await call("zoom_to_fit");
+await call("build_diagram", {
+  look: "c4",
+  x: 0,
+  y: 2200,
+  nodes: [{ id: "c4u", label: "Member", c4: "person" }, { id: "c4api", label: "Loans API", c4: "container", tech: "Kotlin", subtitle: "Loans and holds", zone: "c4s" }],
+  zones: [{ id: "c4s", label: "Library", c4: "system" }],
+  edges: [{ from: "c4u", to: "c4api", label: "Uses [HTTPS]" }],
+});
+await call("build_diagram", { look: "dark", title: "Dark check", x: 1600, y: 2200, nodes: [{ id: "dk1", label: "In" }, { id: "dk2", label: "Out" }], edges: [{ from: "dk1", to: "dk2", weight: "primary" }] });
+const looks = await t((x) => {
+  const els = x.api().getSceneElements().filter((e) => !e.isDeleted);
+  const api = els.find((e) => e.id === "c4api");
+  const apiText = els.filter((e) => e.type === "text" && (e.containerId === "c4api" || e.customData?.mydrawSubtitleOf === "c4api")).map((e) => e.text).join("\n");
+  const zone = els.find((e) => e.id === "c4s");
+  const zoneTitle = els.find((e) => e.type === "text" && /Library/.test(e.text));
+  const dkText = els.find((e) => e.type === "text" && e.containerId === "dk1");
+  const panel = els.find((e) => e.type === "image" && e.customData?.mydrawPaper === "dark");
+  return { fill: api?.backgroundColor, apiText, textColor: els.find((e) => e.type === "text" && e.containerId === "c4api")?.strokeColor, zoneStyle: zone?.strokeStyle, zoneTitle: zoneTitle?.text, panel: !!panel, dkText: dkText?.strokeColor };
+});
+assert.equal(looks.fill, "#438dd5", "a c4 container gets the C4 container blue");
+assert.match(looks.apiText, /\[Kotlin\]/, "tech shows as a [Kotlin] line");
+assert.equal(looks.textColor, "#ffffff", "white text on a C4 box");
+assert.match(looks.zoneTitle ?? "", /\[Software System\]/, "a c4 system boundary is labelled [Software System]");
+assert.ok(looks.panel, "look dark draws a dark panel behind the diagram");
+assert.equal(looks.dkText, "#e6edf3", "look dark uses light text");
 await page.screenshot({ path: path.join(shots, "mcp-feels.png") });
 await call("activate_drawing", { drawing: "Fixes" });
 
@@ -2446,20 +2486,37 @@ step("Ask Claude box (⌥⌘J): runs claude with this app's MCP server, shows st
   await page.click(".md-ask-clear");
   assert.equal(await page.$(".md-ask-result"), null, "New conversation empties the log");
 
-  // Outline: the request says to plan, then Build it resumes the same session.
+  // Ask me first: Claude's outline + questions as chips and style cards; Build sends the answers in the same session.
   await page.fill(".md-ask-input", "3-tier web app on AWS");
   await page.click(".md-ask-outline");
-  await page.waitForSelector('.md-ask[data-ask-state="done"] .md-ask-build', { timeout: 30000 });
+  await page.waitForSelector('.md-ask[data-ask-state="done"] .md-ask-brief', { timeout: 30000 });
   const planned = JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8"));
   const planPrompt = planned.args.find((x) => x.startsWith("--append-system-prompt="));
-  assert.match(planPrompt, /PLAN FIRST/);
+  assert.match(planPrompt, /ASK FIRST/);
   assert.match(planPrompt, /Conventions for AWS architecture/, "the AWS conventions are added for an AWS request");
-  await page.click(".md-ask-build");
+  assert.match(await page.textContent(".md-ask-brief-outline"), /Web, API, database/, "the outline is shown");
+  assert.equal(await page.$$eval('[data-brief-question="style"] .md-ask-brief-opt.card img', (imgs) => imgs.length), 3, "the style question shows picture cards");
+  assert.equal(await page.$eval('[data-brief-question="style"] [aria-checked="true"]', (b) => b.dataset.briefOption), "showcase", "Claude's pick is preselected");
+  await waitFor(() => page.$$eval('[data-brief-question="style"] img', (imgs) => imgs.every((i) => i.complete && i.naturalWidth > 0)), "style thumbnails load");
+  await page.click('[data-brief-question="style"] [data-brief-option="whiteboard"]');
+  await page.click('[data-brief-question="detail"] [data-brief-option="other"]');
+  await page.fill(".md-ask-brief-other", "only the checkout path");
+  await page.click(".md-ask-brief .md-ask-build");
   await page.waitForSelector('.md-ask[data-ask-state="done"] .md-ask-thread', { timeout: 30000 });
   const built = JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8"));
-  assert.equal(built.prompt, "Build it as outlined.");
-  assert.ok(built.args.some((a) => a.startsWith("--resume=")) && !/PLAN FIRST/.test(built.args.find((x) => x.startsWith("--append-system-prompt="))), "Build it acts in the same conversation");
+  assert.match(built.prompt, /^Answers: Style: Whiteboard \(whiteboard\); Detail: only the checkout path\./, "Build sends the chosen answers");
+  assert.ok(built.args.some((a) => a.startsWith("--resume=")) && !/ASK FIRST/.test(built.args.find((x) => x.startsWith("--append-system-prompt="))), "Build acts in the same conversation");
   await page.click(".md-ask-clear");
+
+  // A vague request for a new diagram asks first by itself (Preferences: Ask before drawing = When unclear);
+  // when Claude has nothing to ask ([]), the panel builds straight on.
+  await call("new_drawing", { title: "Ask brief" });
+  await page.fill(".md-ask-input", "draw our app NOQUESTIONS");
+  await page.keyboard.press(`${MOD}+Enter`);
+  await waitFor(() => fs.existsSync(fakeClaudeLog) && JSON.parse(fs.readFileSync(fakeClaudeLog, "utf8")).prompt === "Build it as outlined.", "no questions: the panel builds at once");
+  await page.waitForSelector('.md-ask[data-ask-state="done"] .md-ask-thread', { timeout: 30000 });
+  await page.click(".md-ask-clear");
+  await call("activate_drawing", { drawing: "Ask test" });
 
   // Tidy with Claude: the recipe, with the drawing and the selection.
   await call("select", { drawing: "Ask test", ids: ["askbox"] });

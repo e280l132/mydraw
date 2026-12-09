@@ -18,6 +18,15 @@ export function setBadgeStencils(resolve: ((ref: string) => string | null) | nul
   changed();
 }
 
+/**
+ * Waits (up to `ms`) until every stencil badge picture that has been asked for has loaded or failed:
+ * exports and screenshots taken right after a build would otherwise show the fallback glyph.
+ */
+export async function badgeStencilsSettled(ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while ([...stencilImages.values()].some((e) => e && !e.ready) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+}
+
 function stencilImage(ref: string) {
   if (stencilImages.has(ref)) return stencilImages.get(ref) ?? null;
   const url = resolveStencil?.(ref) ?? null;

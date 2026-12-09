@@ -91,7 +91,7 @@ export function showBadges(badges: readonly Badge[], props: Record<string, unkno
     if (b.kind === "icon") {
       const glyph = b.icon ?? (b.stencil ? "" : (b.value ?? ""));
       if ((!glyph && !b.stencil) || (b.key && value === null)) continue;
-      out.push({ kind: "icon", position, text: glyph, color: b.color ? colorFor(b, "") : "#000000", fraction: 0, width: b.stencil ? 18 : 16, height: b.stencil ? 18 : 16, ...(b.stencil ? { stencil: b.stencil } : {}) });
+      out.push({ kind: "icon", position, text: glyph, color: b.color ? colorFor(b, "") : "#000000", fraction: 0, width: b.stencil ? 24 : 16, height: b.stencil ? 24 : 16, ...(b.stencil ? { stencil: b.stencil } : {}) });
       continue;
     }
     if (value === null) continue;

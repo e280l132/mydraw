@@ -1,6 +1,7 @@
 // Diagram generation for agent commands: icon nodes, zones, ELK-laid-out diagrams (build_diagram,
 // mermaid_to_scene, apply_template), legends and auto layout of existing elements. Like sceneOps,
 // nothing here calls updateScene: callers commit the returned elements as one undo step.
+import { applyC4, withoutC4 } from "../../../shared/c4";
 import { resolveShadowInput, withShadow } from "../../../shared/shadow";
 import { inferEdgeWeights } from "../../../shared/edgeInference";
 import { designCheck, readable, type DesignEl, type DesignResult } from "../../../shared/designCheck";
@@ -20,7 +21,7 @@ import { algorithmForShape, classifyGraph } from "../../../shared/graphShape";
 import { buildSequenceDiagram } from "./sequenceDiagram";
 import type { Box, Point } from "../../../shared/geometry";
 import { translateLayout, type LayoutAlgorithm, type LayoutDirection, type LayoutInput, type LayoutResult } from "../../../shared/layout";
-import { cellKey, gridZoneIds, layoutGrid, type GridEdgeIn } from "../../../shared/gridLayout";
+import { cellKey, gridZoneIds, layoutGrid, straddlingCells, type GridEdgeIn } from "../../../shared/gridLayout";
 import { routeDiagram, titleWalls } from "../../../shared/router";
 import { BADGE_OFFSET, pointAlong } from "../../../shared/stepBadges";
 import { layoutBest, qualitySummary, translateRoutes, VARIANTS, type LayoutBestResult } from "../../../shared/layoutBest";
@@ -497,7 +498,7 @@ function planGrid(
 
 export async function buildDiagram(
   scene: readonly El[],
-  st: AppState,
+  st0: AppState,
   spec: DiagramSpec,
   items: Record<string, LibraryItem | null>,
   opts: { diagramId?: string } = {},
@@ -510,8 +511,14 @@ export async function buildDiagram(
   const preset = applyTypePreset(spec);
   const presetTrace = preset.trace;
   spec = preset.spec;
-  if (spec.type === "sequence") return buildSequenceDiagram(scene, st, spec, (s) => storableSpec(withoutPreset(s, presetTrace)), { ...opts, items });
+  // C4 colours, shapes and "[tech]" lines (shared/c4.ts): drawn, but stored as written.
+  const authored = spec;
+  spec = applyC4(spec);
+  if (spec.type === "sequence") return buildSequenceDiagram(scene, st0, spec, (s) => storableSpec(withoutPreset(s, presetTrace)), { ...opts, items });
   const look = withTypography(lookOf(spec.look), spec.typography);
+  // A look with its own backdrop (dark) draws as if the canvas were that colour: default ink, text
+  // contrast, masks and the design check all go by the backdrop.
+  const st: AppState = look.backdrop ? { ...st0, viewBackgroundColor: look.backdrop, currentItemStrokeColor: look.ink ?? st0.currentItemStrokeColor } : st0;
   /** Icons and drawn shapes: the node's iconStyle, else hand-drawn when the look is rough (sketch). */
   const sketchOf = (n: DiagramNode): IconSketch | null => (n.iconStyle !== undefined ? n.iconStyle : look.roughness > 0 ? { ...DEFAULT_ICON_SKETCH } : null);
   const fontFor = (t: TextStyle): number => fontIdByName(t.font) ?? fontIdByName(t.fallback) ?? (st.currentItemFontFamily as number);
@@ -563,7 +570,7 @@ export async function buildDiagram(
   /** Icon nodes keep their own colours: the role colours only shapes. */
   const isIconPlan = (n: DiagramNode) => !!(n.icon && items[n.icon]);
   const strokeOf = (n: DiagramNode) => (n.emphasis === "muted" ? look.muted : (n.color ?? (isIconPlan(n) ? undefined : roleOf(n)?.stroke) ?? ink));
-  const fillOf = (n: DiagramNode) => n.fill ?? roleOf(n)?.fill ?? "#ffffff";
+  const fillOf = (n: DiagramNode) => n.fill ?? roleOf(n)?.fill ?? look.nodeFill ?? "#ffffff";
   const defaultShadow = (n: DiagramNode) => resolveShadowInput(n.emphasis === "primary" ? look.primaryShadow : n.emphasis === "muted" ? null : look.nodeShadow) ?? null;
   const opacityOf = (n: DiagramNode) => n.opacity ?? (n.emphasis === "muted" ? look.faded : undefined);
   const strokeWidthOf = (n: DiagramNode) => n.strokeWidth ?? look.nodeStroke[n.emphasis ?? "normal"];
@@ -726,6 +733,16 @@ export async function buildDiagram(
     for (let i = 0; z && i < 32; i++, z = parentOf.get(z)) if (z === zone) return true;
     return false;
   };
+  // Grid spanning nodes drawn across the AZ boundary (shared/gridLayout.ts straddlingCells): their cell zone.
+  const straddle = new Map<string, string>();
+  if (spec.grid) {
+    const ids = gridZoneIds(spec.grid);
+    const cellsOf = spec.nodes.filter((n) => n.cell).map((n) => {
+      const [row, col] = n.cell!.split("/");
+      return { id: n.id, row: row === "*" ? null : row, col: col === "*" ? null : col };
+    });
+    for (const [id, c] of straddlingCells(spec.grid, cellsOf)) straddle.set(id, ids.cell(c.row, c.col));
+  }
   const mountedOut = new Set(spec.nodes.filter((n) => n.mount).map((n) => n.id));
   /** Layout edges without mounted nodes; a path through one (a -> gateway -> b) becomes a -> b, so the flow keeps its order. */
   const flowEdges = () => {
@@ -1206,7 +1223,7 @@ export async function buildDiagram(
   /** The grey second line of a node, centred at `cx` with its top at `y`, in the node's group. */
   const subtitleEl = (n: DiagramNode, cx: number, y: number, groupIds: readonly string[]): El => {
     const [t] = convertToExcalidrawElements([
-      { type: "text", x: cx, y, text: n.subtitle!, fontSize: look.nodeSubtitle.size, fontFamily: fonts.nodeSub as never, strokeColor: readable(look.muted, plans.get(n.id)?.shape?.captionBelow || plans.get(n.id)?.icon ? zoneBackdrop(n.zone) : fillOf(n)), textAlign: "center" } as never,
+      { type: "text", x: cx, y, text: n.subtitle!, fontSize: look.nodeSubtitle.size, fontFamily: fonts.nodeSub as never, strokeColor: n.textColor && !plans.get(n.id)?.icon && !plans.get(n.id)?.shape?.captionBelow ? n.textColor : readable(look.muted, plans.get(n.id)?.shape?.captionBelow || plans.get(n.id)?.icon ? zoneBackdrop(n.zone) : fillOf(n)), textAlign: "center" } as never,
     ]);
     return { ...t, x: cx - t.width / 2, groupIds: [...groupIds], customData: { mydrawSubtitleOf: n.id }, ...(opacityOf(n) !== undefined ? { opacity: opacityOf(n) } : {}) } as El;
   };
@@ -1252,6 +1269,8 @@ export async function buildDiagram(
         labelSide: sideOf(n),
         // On a zone's outline: an opaque backing hides the outline under the icon.
         ...(n.mount ? { mask: zoneBackdrop((spec.zones ?? []).find((z) => z.id === n.mount!.zone)?.parent) } : {}),
+        // A load balancer across two AZs sits on both cells' borders: backed in its cell's colour.
+        ...(straddle.has(n.id) ? { mask: colors.get(straddle.get(n.id)!)?.fill ?? zoneBackdrop(n.zone) } : {}),
         ...(plan.icon ? { stencil: { id: plan.icon.item.id, name: plan.icon.item.name }, card: cardOf(n) } : {}),
       });
       if (n.link) els[0] = { ...els[0], link: n.link } as El;
@@ -1359,7 +1378,7 @@ export async function buildDiagram(
             roundness: shape === "ellipse" ? null : { type: 3 },
             link: n.link ?? null,
             ...(opacityOf(n) !== undefined ? { opacity: opacityOf(n) } : {}),
-            label: { text: n.label ?? n.id, fontSize: t.size, fontFamily: t.f as never, strokeColor: n.emphasis === "muted" ? stroke : readable(stroke, fillOf(n)) },
+            label: { text: n.label ?? n.id, fontSize: t.size, fontFamily: t.f as never, strokeColor: n.textColor ?? (n.emphasis === "muted" ? stroke : readable(stroke, fillOf(n))) },
           } as never,
         ],
         { regenerateIds: false },
@@ -1454,7 +1473,9 @@ export async function buildDiagram(
       // Labels in the arrow's colour, darkened when it is too light to read (orange, lime).
       ...(e.label ? { label: { text: e.label, fontSize: e.labelSize ?? look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: readable(L.color, st.viewBackgroundColor) } } : {}),
     };
-    if (e.shadow) sk.customData = withShadow(sk.customData as Loose | undefined, e.shadow);
+    // Look dark: the main path glows unless the edge says otherwise.
+    const glow = e.shadow === undefined && look.edgeGlow && e.weight === "primary" ? (resolveShadowInput("glow") ?? undefined) : undefined;
+    if (e.shadow || glow) sk.customData = withShadow(sk.customData as Loose | undefined, (e.shadow ?? glow)!);
     // Line jump at crossings: the edge's own, else the diagram's (item 26).
     const jump = e.jump !== undefined ? e.jump : spec.jump;
     // An edge's own null = never jump (also with line jumps at every crossing on).
@@ -1602,7 +1623,7 @@ export async function buildDiagram(
   const paperKind = spec.paper ?? look.paper ?? "none";
   if (paperKind !== "none" && added.length) {
     const box = paperBox(boundsOf(added));
-    const svg = paperSvg({ ...box, kind: paperKind, background: st.viewBackgroundColor });
+    const svg = paperSvg({ ...box, kind: paperKind, ...(paperKind === "dark" ? { size: 24 } : {}), background: paperKind === "dark" ? (look.backdrop ?? undefined) : st.viewBackgroundColor });
     const fileId = (await sha1Text(svg)) as FileId;
     const now = Date.now();
     const [img] = convertToExcalidrawElements([{ type: "image", fileId, x: box.x, y: box.y, width: box.width, height: box.height }]);
@@ -1613,7 +1634,7 @@ export async function buildDiagram(
   // The diagram remembers its spec (on its first element) and every element its diagram id, so
   // get_diagram_spec can return it and build_diagram {replace} can rebuild it cleanly.
   const diagramId = opts.diagramId ?? `dgm-${randomId()}`;
-  const stored = storableSpec(withoutPreset(spec, presetTrace));
+  const stored = storableSpec(withoutPreset(withoutC4(spec, authored), presetTrace));
   for (let i = 0; i < added.length; i++) {
     added[i] = { ...added[i], customData: { ...(added[i].customData ?? {}), mydrawDiagram: diagramId, ...(i === 0 ? { mydrawDiagramSpec: stored } : {}) } } as El;
   }

@@ -71,6 +71,8 @@ export interface GridLayout {
   columns: Map<string, Box>;
   /** Cells by "row/column". */
   cells: Map<string, Box>;
+  /** Spanning nodes drawn across the middle boundary, on top of two cells (they need a backing). */
+  straddling: Set<string>;
 }
 
 export const cellKey = (row: string, col: string) => `${row}/${col}`;
@@ -82,6 +84,22 @@ export function gridZoneIds(g: DiagramGrid): { outer: string | null; column: (c:
     column: (c) => `${g.id}.${c}`,
     cell: (r, c) => `${g.id}.${r}.${c}`,
   };
+}
+
+/**
+ * The spanning nodes placeGrid draws across the middle boundary (a row / column of an even-sized grid
+ * that holds nothing but spanning nodes), with the cell each one sits on most: the renderer gives
+ * them a backing in that cell's colour.
+ */
+export function straddlingCells(g: DiagramGrid, nodes: readonly { id: string; row: string | null; col: string | null }[]): Map<string, { row: string; col: string }> {
+  const out = new Map<string, { row: string; col: string }>();
+  const nC = g.columns.length;
+  const nR = g.rows.length;
+  for (const n of nodes) {
+    if (n.row !== null && n.col === null && nC >= 2 && nC % 2 === 0 && !nodes.some((m) => m.row === n.row && m.col !== null)) out.set(n.id, { row: n.row, col: g.columns[nC / 2 - 1].id });
+    if (n.col !== null && n.row === null && nR >= 2 && nR % 2 === 0 && !nodes.some((m) => m.col === n.col && m.row !== null)) out.set(n.id, { row: g.rows[nR / 2 - 1].id, col: n.col });
+  }
+  return out;
 }
 
 // Parse a node's `cell` against the grid: "row/column", "row/*" across the row, "*/column" across the column.
@@ -100,13 +118,15 @@ export function parseCell(cell: string, g: DiagramGrid): { row: string | null; c
  * cell box. Nodes of a cell sit in one line, centred. Row heights are the tallest cell of the row,
  * column widths the widest cell of the column, so rows and columns line up.
  *
- * Spanning nodes: with an even number of columns a row-spanning node sits in the gap between the
- * two middle columns, level with the row's nodes (the way AWS diagrams draw a load balancer across
- * two AZs); with an odd number, in a strip above the row. Column-spanning nodes likewise sit in the
- * gap between the two middle rows, or in a strip at the top of the column.
+ * Spanning nodes: with an even number of columns a row-spanning node sits between the two middle
+ * columns, level with the row's nodes; with an odd number, in a strip above the row. Column-spanning
+ * nodes likewise sit between the two middle rows, or in a strip at the top of the column.
  *
- * Empty cells of a row (or column) that holds nothing but spanning nodes are drawn short, beside
- * those nodes, instead of as tall empty boxes. With `edges`, the nodes of each cell are put in the
+ * A row (or column) that holds nothing but spanning nodes "straddles" (`straddles`): its cells keep
+ * their full size and the spanning nodes sit across the boundary of the two middle columns, on top of
+ * both cells, the way AWS diagrams draw a load balancer across the public subnets of two AZs (the
+ * renderer puts a backing behind them so the borders don't run through). A row that also has nodes in
+ * its cells keeps a gap between the middle columns for its spanning nodes. With `edges`, the nodes of each cell are put in the
  * order that keeps the arrows between them shortest and uncrossed (counterparts line up across AZs).
  */
 export function layoutGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOptions): GridLayout {
@@ -288,6 +308,9 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
   const emptyRow = (r: string) => rowSpan(r).length > 0 && g.columns.every((c) => !inCell(r, c.id).length);
   const emptyCol = (c: string) => colSpan(c).length > 0 && g.rows.every((r) => !inCell(r.id, c).length);
   const shortH = (r: GridBand, c: GridBand) => o.titleHeight(cellTitle(r, c)) + pad + 8;
+  // Spanning nodes across the middle boundary, on top of full-size cells (see above).
+  const straddleRow = (r: string) => midCol >= 0 && emptyRow(r);
+  const straddleCol = (c: string) => midRow >= 0 && emptyCol(c);
 
   // Cell sizes (content only, without the inset).
   const cellW = new Map<string, number>();
@@ -334,7 +357,18 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
     });
   }
   const colGaps = g.columns.map(() => colGap);
-  if (midCol >= 0) for (const r of g.rows) colGaps[midCol] = Math.max(colGaps[midCol], lineWidth(rowSpan(r.id)) + spanMargin * 2);
+  if (midCol >= 0) {
+    for (const r of g.rows) {
+      if (!rowSpan(r.id).length) continue;
+      if (!straddleRow(r.id)) {
+        colGaps[midCol] = Math.max(colGaps[midCol], lineWidth(rowSpan(r.id)) + spanMargin * 2);
+        continue;
+      }
+      // Straddling: each middle column keeps room beside the half of the line that lies on it.
+      const half = lineWidth(rowSpan(r.id)) / 2 - colGap / 2 + inset;
+      for (const i of [midCol, midCol + 1]) colW[i] = Math.max(colW[i], half + 90 + inset);
+    }
+  }
   const totalCols = () => colW.reduce((s, w) => s + w, 0) + colGaps.slice(0, nC - 1).reduce((s, w) => s + w, 0);
   // Odd column count: row-spanning nodes in a strip above the row; the row must be wide enough.
   if (midCol < 0) {
@@ -354,10 +388,20 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
   });
   // Column-spanning nodes: the gap between the middle rows, or a strip at the top of every column.
   // A column with empty cells keeps its spanning nodes between its (short) cells when they fit there.
-  const between = (c: GridBand) =>
-    midRow >= 0 && emptyCol(c.id) && rowH[midRow] - shortH(g.rows[midRow], c) + rowH[midRow + 1] - shortH(g.rows[midRow + 1], c) + rowGap >= lineHeight(colSpan(c.id)) + spanMargin;
+  const between = (c: GridBand) => straddleCol(c.id);
   const rowGaps = g.rows.map(() => rowGap);
-  if (midRow >= 0) for (const c of g.columns) if (!between(c)) rowGaps[midRow] = Math.max(rowGaps[midRow], lineHeight(colSpan(c.id)) + spanMargin * 2);
+  if (midRow >= 0) {
+    for (const c of g.columns) {
+      if (!colSpan(c.id).length) continue;
+      if (!between(c)) {
+        rowGaps[midRow] = Math.max(rowGaps[midRow], lineHeight(colSpan(c.id)) + spanMargin * 2);
+        continue;
+      }
+      // Straddling: each middle row keeps room (below its title) for the half of the line on it.
+      const half = lineHeight(colSpan(c.id)) / 2 - rowGap / 2;
+      for (const i of [midRow, midRow + 1]) rowH[i] = Math.max(rowH[i], rowTitleH(g.rows[i]) + half + pad * 2);
+    }
+  }
   const topStrip = midRow < 0 ? Math.max(0, ...g.columns.map((c) => (colSpan(c.id).length ? lineHeight(colSpan(c.id)) + rowGap * 2 : 0))) : 0;
 
   const width = totalCols();
@@ -394,7 +438,7 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
     const lineY = top + th + (h - th) / 2;
     g.columns.forEach((c, ci) => {
       let box = { x: colX[ci] + inset, y: top, width: colW[ci] - inset * 2, height: h };
-      if (!inCell(r.id, c.id).length && (emptyRow(r.id) || emptyCol(c.id))) {
+      if (!inCell(r.id, c.id).length && ((emptyRow(r.id) && !straddleRow(r.id)) || (emptyCol(c.id) && !straddleCol(c.id)))) {
         // Short: level with the row's spanning nodes, or against the outer edge of a column whose
         // spanning nodes sit between its cells.
         const sH = Math.min(h, shortH(r, c));
@@ -421,7 +465,7 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
       y += rowGaps[ri];
     }
   });
-  // Spanning nodes between a column's short cells: in the middle of the free space.
+  // Column-spanning nodes across the boundary of the two middle rows, on top of both cells.
   if (midRow >= 0) {
     for (const [i, c] of g.columns.entries()) {
       if (!between(c)) continue;
@@ -430,7 +474,10 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
       placeLine(colSpan(c.id), colX[i] + colW[i] / 2, (upper.y + upper.height + lower.y) / 2);
     }
   }
-  return { width, height, nodes: out, columns, cells };
+  const straddling = new Set<string>();
+  for (const r of g.rows) if (straddleRow(r.id)) for (const n of rowSpan(r.id)) straddling.add(n.id);
+  for (const c of g.columns) if (straddleCol(c.id)) for (const n of colSpan(c.id)) straddling.add(n.id);
+  return { width, height, nodes: out, columns, cells, straddling };
 }
 
 export { routeBetweenBoxes } from "./router";

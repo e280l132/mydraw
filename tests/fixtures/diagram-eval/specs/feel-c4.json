@@ -1,0 +1,76 @@
+{
+ "title": "Library app — containers",
+ "subtitle": "C4 level 2",
+ "look": "c4",
+ "direction": "down",
+ "nodes": [
+  {
+   "id": "member",
+   "label": "Member",
+   "c4": "person",
+   "subtitle": "Borrows and returns books"
+  },
+  {
+   "id": "web",
+   "label": "Web app",
+   "c4": "container",
+   "tech": "React",
+   "subtitle": "Search and loans in the browser",
+   "zone": "sys"
+  },
+  {
+   "id": "api",
+   "label": "Loans API",
+   "c4": "container",
+   "tech": "Kotlin, Ktor",
+   "subtitle": "Loans, holds and fines",
+   "zone": "sys"
+  },
+  {
+   "id": "db",
+   "label": "Loans DB",
+   "c4": "database",
+   "tech": "PostgreSQL",
+   "subtitle": "Members, copies, loans",
+   "zone": "sys"
+  },
+  {
+   "id": "mail",
+   "label": "Mail service",
+   "c4": "external",
+   "subtitle": "Sends due-date reminders"
+  }
+ ],
+ "zones": [
+  {
+   "id": "sys",
+   "label": "Library system",
+   "c4": "system"
+  }
+ ],
+ "edges": [
+  {
+   "from": "member",
+   "to": "web",
+   "label": "Uses [HTTPS]",
+   "weight": "primary"
+  },
+  {
+   "from": "web",
+   "to": "api",
+   "label": "Calls [JSON/HTTPS]",
+   "weight": "primary"
+  },
+  {
+   "from": "api",
+   "to": "db",
+   "label": "Reads and writes [JDBC]",
+   "weight": "primary"
+  },
+  {
+   "from": "api",
+   "to": "mail",
+   "label": "Sends reminders [SMTP]"
+  }
+ ]
+}

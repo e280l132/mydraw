@@ -3972,6 +3972,7 @@ export function App() {
           filePath={tabs.find((t) => t.id === activeId)?.filePath ?? null}
           onToast={showToast}
           model={settings?.askClaude.model ?? "sonnet"}
+          brief={settings?.askClaude.brief ?? "auto"}
           onModel={(model) => settings && onSettings({ askClaude: { ...settings.askClaude, model } })}
           onSetup={() => setSetupOpen(true)}
           onClose={() => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutGrid, parseCell, routeBetweenBoxes, routeEdges, type DiagramGrid } from "../shared/gridLayout";
+import { layoutGrid, parseCell, routeBetweenBoxes, routeEdges, straddlingCells, type DiagramGrid } from "../shared/gridLayout";
 import { normalizeSpec } from "../shared/diagram";
 import { crossesBox } from "../shared/avoidRoute";
 
@@ -175,13 +175,38 @@ describe("grid layout: order, short cells, title lanes, routing against other ar
     expect(cx("db-a")).toBeCloseTo(cx("db-b"), 0);
     expect(cx("cache-a")).toBeCloseTo(cx("cache-b"), 0);
   });
-  it("draws the empty cells of a column that only holds a spanning node short, with the node between them", () => {
+  it("puts a spanning node of an otherwise empty column across the AZ boundary, on full-size cells", () => {
     const up = lay.cells.get("a/pub")!;
     const low = lay.cells.get("b/pub")!;
-    expect(up.height).toBeLessThan(lay.cells.get("a/web")!.height);
+    expect(up.height).toBe(lay.cells.get("a/web")!.height);
     const alb = lay.nodes.get("alb")!;
-    expect(alb.y).toBeGreaterThanOrEqual(up.y + up.height);
-    expect(alb.y + alb.height).toBeLessThanOrEqual(low.y);
+    // On top of both cells: it starts inside the upper one and ends inside the lower one.
+    expect(alb.y).toBeLessThan(up.y + up.height);
+    expect(alb.y + alb.height).toBeGreaterThan(low.y);
+    expect(alb.y).toBeGreaterThan(up.y + 20);
+    expect(lay.straddling.has("alb")).toBe(true);
+  });
+  it("does the same across two AZ columns for a row of only spanning nodes", () => {
+    const g: DiagramGrid = { id: "g", rows: [{ id: "public", label: "Public subnet" }, { id: "app", label: "App subnet" }], columns: [{ id: "a", label: "AZ a" }, { id: "b", label: "AZ b" }] };
+    const ns = [
+      { id: "alb", width: 220, height: 64, row: "public", col: null },
+      { id: "app-a", width: 64, height: 64, row: "app", col: "a" },
+      { id: "app-b", width: 64, height: 64, row: "app", col: "b" },
+    ];
+    const l = layoutGrid(g, ns, { titleHeight: () => 30, titleWidth: () => 100 });
+    const left = l.cells.get("public/a")!;
+    const right = l.cells.get("public/b")!;
+    const alb = l.nodes.get("alb")!;
+    expect(left.height).toBe(l.cells.get("app/a")!.height);
+    expect(alb.x).toBeLessThan(left.x + left.width);
+    expect(alb.x + alb.width).toBeGreaterThan(right.x);
+    expect(alb.y).toBeGreaterThanOrEqual(left.y + 30);
+    expect(alb.y + alb.height).toBeLessThanOrEqual(left.y + left.height);
+    // Room beside it in each cell, and the AZ columns sit side by side (no wide gap).
+    expect(alb.x - left.x).toBeGreaterThan(60);
+    expect(right.x + right.width - (alb.x + alb.width)).toBeGreaterThan(60);
+    expect(l.columns.get("b")!.x - (l.columns.get("a")!.x + l.columns.get("a")!.width)).toBeLessThan(40);
+    expect([...straddlingCells(g, ns)]).toEqual([["alb", { row: "public", col: "a" }]]);
   });
   it("keeps the vertical lane into a node clear of the cell's title text", () => {
     const cell = lay.cells.get("b/data")!;

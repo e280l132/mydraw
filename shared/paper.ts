@@ -3,7 +3,7 @@
 // view setting, shared/grid.ts) it is part of the drawing, so every export shows it. Look "whiteboard"
 // asks for it; build_diagram `paper` sets or turns it off.
 
-export const PAPER_KINDS = ["grid", "dots", "none"] as const;
+export const PAPER_KINDS = ["grid", "dots", "dark", "none"] as const;
 export type PaperKind = (typeof PAPER_KINDS)[number];
 
 export const PAPER_KEY = "mydrawPaper";
@@ -11,7 +11,7 @@ export const PAPER_KEY = "mydrawPaper";
 export interface PaperOptions {
   width: number;
   height: number;
-  kind: "grid" | "dots";
+  kind: "grid" | "dots" | "dark";
   /** Distance between lines / dots. */
   size?: number;
   /** Every Nth line is stronger (grid). */
@@ -31,10 +31,17 @@ export function paperSvg(o: PaperOptions): string {
   const w = Math.max(1, Math.round(o.width));
   const h = Math.max(1, Math.round(o.height));
   const size = Math.max(4, o.size ?? 20);
-  const color = safeColor(o.color, "#a5b4c8");
-  const bg = safeColor(o.background, "#ffffff");
-  const parts: string[] = [`<rect width="${w}" height="${h}" fill="${bg}"/>`];
-  if (o.kind === "dots") {
+  const dark = o.kind === "dark";
+  const color = safeColor(o.color, dark ? "#2a3a5c" : "#a5b4c8");
+  const bg = safeColor(o.background, dark ? "#0b1220" : "#ffffff");
+  // Dark: a rounded panel with a faint grid (look dark), so the diagram reads on any canvas.
+  const parts: string[] = [`<rect width="${w}" height="${h}"${dark ? ' rx="18"' : ""} fill="${bg}"/>`];
+  if (dark) {
+    const lines: string[] = [];
+    for (let x = size; x < w; x += size) lines.push(`M${num(x)} 10V${h - 10}`);
+    for (let y = size; y < h; y += size) lines.push(`M10 ${num(y)}H${w - 10}`);
+    parts.push(`<path d="${lines.join("")}" stroke="${color}" stroke-width="0.6" opacity="0.5" fill="none"/>`);
+  } else if (o.kind === "dots") {
     const dots: string[] = [];
     for (let y = size; y < h; y += size) for (let x = size; x < w; x += size) dots.push(`M${num(x)} ${num(y)}h0`);
     parts.push(`<path d="${dots.join("")}" stroke="${color}" stroke-width="2.2" stroke-linecap="round" opacity="0.7"/>`);

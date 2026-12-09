@@ -2616,6 +2616,98 @@ body.md-panel-dragging * {
   overflow-wrap: anywhere;
 }
 
+/* Ask before drawing (shared/brief.ts, AskBrief.tsx): outline, choice chips, style cards. */
+.md-ask-brief {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.md-ask-brief-outline {
+  color: var(--md-muted);
+}
+.md-ask-brief-label {
+  margin-bottom: 5px;
+}
+.md-ask-brief-header {
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--md-accent);
+  margin-right: 4px;
+}
+.md-ask-brief-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.md-ask-brief-opt {
+  border: 1px solid var(--md-border);
+  background: var(--md-panel);
+  color: var(--md-fg);
+  border-radius: 14px;
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.md-ask-brief-opt:hover {
+  border-color: var(--md-accent);
+}
+.md-ask-brief-opt.on {
+  border-color: var(--md-accent);
+  background: color-mix(in srgb, var(--md-accent) 14%, var(--md-panel));
+  box-shadow: inset 0 0 0 1px var(--md-accent);
+}
+.md-ask-brief-opt.pick::after {
+  content: " ★";
+  color: var(--md-accent);
+  font-size: 10px;
+}
+.md-ask-brief-feels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+}
+.md-ask-brief-opt.card {
+  border-radius: 8px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 3px;
+}
+.md-ask-brief-opt.card img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #fff;
+  border: 1px solid var(--md-border);
+}
+.md-ask-brief-opt.card.pick::after {
+  display: none;
+}
+.md-ask-brief-card-name {
+  font-weight: 600;
+}
+.md-ask-brief-card-blurb {
+  font-size: 11px;
+  color: var(--md-muted);
+  line-height: 1.3;
+}
+.md-ask-brief-other {
+  flex: 1 1 140px;
+  min-width: 120px;
+  font: inherit;
+  padding: 3px 8px;
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background: var(--md-panel);
+  color: var(--md-fg);
+}
+
 /* Document this diagram (item 16): Claude's Markdown, then Save document… */
 .md-ask-doc-preview {
   margin: 0 0 6px;

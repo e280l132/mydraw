@@ -11,7 +11,7 @@
 import type { Flow } from "./flow";
 import type { LineStyle } from "./diagram";
 
-export const LOOKS_LIST = ["polished", "professional", "sketch", "blueprint", "whiteboard"] as const;
+export const LOOKS_LIST = ["polished", "professional", "sketch", "blueprint", "whiteboard", "c4", "dark"] as const;
 export type LookName = (typeof LOOKS_LIST)[number];
 
 export const EDGE_WEIGHTS = ["primary", "normal", "secondary"] as const;
@@ -94,11 +94,19 @@ export interface DiagramLook {
   /** Connector of secondary arrows when neither edge nor spec names a routing (null = the diagram's). */
   secondaryRouting: "curved" | null;
   /** Zone colours: by kind (cloud / vpc / subnet ...), or "pastel" = each zone without a kind or colour its own pale hue. */
-  zonePalette: "kind" | "pastel";
+  zonePalette: "kind" | "pastel" | "dark";
   /** Paper drawn behind the diagram (exports with it): grid lines, dots, or none. */
-  paper: "grid" | "dots" | null;
+  paper: "grid" | "dots" | "dark" | null;
   /** Title and subtitle sit on a tinted card (whiteboard), instead of free text. */
   titleCard: boolean;
+  /** A dark panel behind the diagram (look dark): its colour; text, contrast checks and masks use it as the background. */
+  backdrop: string | null;
+  /** Default stroke / text colour instead of the canvas's (light on a dark backdrop). */
+  ink: string | null;
+  /** Fill of plain nodes without a role colour. */
+  nodeFill: string | null;
+  /** Primary edges glow (shadow preset "glow"). */
+  edgeGlow: boolean;
 }
 
 const PRO = (font: string, size: number): TextStyle => ({ font, fallback: "Nunito", size });
@@ -138,6 +146,10 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     zonePalette: "kind",
     paper: null,
     titleCard: false,
+    backdrop: null,
+    ink: null,
+    nodeFill: null,
+    edgeGlow: false,
   },
   sketch: {
     name: "sketch",
@@ -171,6 +183,10 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     zonePalette: "kind",
     paper: null,
     titleCard: false,
+    backdrop: null,
+    ink: null,
+    nodeFill: null,
+    edgeGlow: false,
   },
   polished: {
     name: "polished",
@@ -205,6 +221,10 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     zonePalette: "kind",
     paper: null,
     titleCard: false,
+    backdrop: null,
+    ink: null,
+    nodeFill: null,
+    edgeGlow: false,
   },
   blueprint: {
     name: "blueprint",
@@ -238,6 +258,10 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     zonePalette: "kind",
     paper: null,
     titleCard: false,
+    backdrop: null,
+    ink: null,
+    nodeFill: null,
+    edgeGlow: false,
   },
   whiteboard: {
     name: "whiteboard",
@@ -271,6 +295,86 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     zonePalette: "pastel",
     paper: "grid",
     titleCard: true,
+    backdrop: null,
+    ink: null,
+    nodeFill: null,
+    edgeGlow: false,
+  },
+  // C4 model (shared/c4.ts): plain square-ish boxes in the C4 blues, thin grey labelled arrows, dashed boundaries.
+  c4: {
+    name: "c4",
+    roughness: 0,
+    title: PRO("Inter Bold", 24),
+    diagramSubtitle: PRO("Inter", 14),
+    zoneTitle: PRO("Inter SemiBold", 13),
+    nodeLabel: PRO("Inter SemiBold", 14),
+    nodeLabelBold: PRO("Inter Bold", 15),
+    caption: PRO("Inter SemiBold", 13),
+    nodeSubtitle: PRO("Inter", 11),
+    edgeLabel: PRO("Inter", 11),
+    zoneStroke: { outer: 1.5, inner: 1.25 },
+    nodeStroke: { normal: 1, primary: 2, muted: 1 },
+    edgeWidth: { primary: 2, normal: 1.25, secondary: 1 },
+    faded: 80,
+    muted: "#495057",
+    roleColors: false,
+    nodeShadow: null,
+    primaryShadow: null,
+    iconCards: false,
+    titleRule: false,
+    titleColor: "slate-900",
+    zoneGradient: false,
+    primaryGradient: false,
+    secondaryStyle: "dashed",
+    autoLegend: true,
+    legendShadow: null,
+    edgeColor: "#707070",
+    secondaryRouting: null,
+    zonePalette: "kind",
+    paper: null,
+    titleCard: false,
+    backdrop: null,
+    ink: null,
+    nodeFill: null,
+    edgeGlow: false,
+  },
+  // Dark panel with neon links: dark docs, slides, dashboards. The panel exports with the diagram.
+  dark: {
+    name: "dark",
+    roughness: 0,
+    title: { font: "Montserrat Bold", fallback: "Lilita One", size: 28 },
+    diagramSubtitle: PRO("Inter", 15),
+    zoneTitle: PRO("Inter SemiBold", 14),
+    nodeLabel: PRO("Inter SemiBold", 14),
+    nodeLabelBold: PRO("Inter Bold", 15),
+    caption: PRO("Inter SemiBold", 13),
+    nodeSubtitle: PRO("Inter", 12),
+    edgeLabel: PRO("Inter", 12),
+    zoneStroke: { outer: 1.5, inner: 1.25 },
+    nodeStroke: { normal: 1.5, primary: 2.5, muted: 1 },
+    edgeWidth: { primary: 3, normal: 2, secondary: 1.5 },
+    faded: 70,
+    muted: "#94a3b8",
+    roleColors: false,
+    nodeShadow: null,
+    primaryShadow: "glow",
+    iconCards: false,
+    titleRule: false,
+    titleColor: "#e6edf3",
+    zoneGradient: false,
+    primaryGradient: false,
+    secondaryStyle: "dashed",
+    autoLegend: true,
+    legendShadow: null,
+    edgeColor: "#22d3ee",
+    secondaryRouting: null,
+    zonePalette: "dark",
+    paper: "dark",
+    titleCard: false,
+    backdrop: "#0b1220",
+    ink: "#e6edf3",
+    nodeFill: "#16223b",
+    edgeGlow: true,
   },
 };
 

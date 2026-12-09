@@ -1,6 +1,7 @@
 // The diagram description used by build_diagram (and produced by the Mermaid parser and the
 // templates): nodes, edges, zones. Validation and defaults live here; layout in layout.ts; the
 // renderer turns a laid-out diagram into Excalidraw elements (web/src/agent/diagram.ts).
+import { C4_NODE_KINDS, C4_ZONE_KINDS, type C4NodeKind, type C4ZoneKind } from "./c4";
 import { normalizeTags } from "./layers";
 import { normalizeIconSketch, type IconSketch } from "./iconSketch";
 import { resolveShadowInput, type Shadow } from "./shadow";
@@ -87,6 +88,12 @@ export interface DiagramNode {
   labelPosition?: LabelPosition;
   /** Sit ON a zone's outline instead of inside it (an internet / NAT / VPN gateway on the VPC edge, a peering link on the boundary): the zone, the side and where along it (0-1, default 0.5). */
   mount?: NodeMount;
+  /** C4 model element (look c4): person, system, container, component, database, external: sets the standard C4 colours and shape. */
+  c4?: C4NodeKind;
+  /** Label and subtitle colour inside the node (default: the stroke colour, darkened or lightened until readable on the fill). */
+  textColor?: string;
+  /** C4 technology ("Spring Boot", "PostgreSQL"): shown as a "[Spring Boot]" line above the subtitle (the description). */
+  tech?: string;
   /** Second line under the label (an IP, a role), smaller and grey. */
   subtitle?: string;
   /** Shadow under the node (icon nodes: under the icon); null = none even with a diagram-wide shadow. */
@@ -135,6 +142,8 @@ export interface DiagramZone {
   kind?: ZoneKind;
   /** Small icon left of the title (stencil id or "Collection:query"): the AWS account / region / VPC group icons, a cloud's logo. */
   icon?: string;
+  /** C4 boundary (look c4): system, container or enterprise: dashed grey box, label suffixed "[Software System]" / "[Container]". */
+  c4?: C4ZoneKind;
   /** Set on the zones a grid adds (its outer zone, columns and cells): the grid's id. */
   grid?: string;
   /** Pinned (shared/pin.ts): the zone and its contents stay in place. */
@@ -545,6 +554,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       locked: z.locked === undefined ? undefined : z.locked !== false,
       kind: oneOf(z.kind, ZONE_KINDS, `zone ${id} kind`),
       icon: str(z.icon, `zone ${id} icon`),
+      c4: oneOf(z.c4, C4_ZONE_KINDS, `zone ${id} c4`),
       pinned: flag(z.pinned, `zone ${id} pinned`),
       folded: flag(z.folded, `zone ${id} folded`),
       pool: oneOf(z.pool, POOL_ORIENTATIONS, `zone ${id} pool`),
@@ -586,6 +596,9 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       subtitle: str(n.subtitle, `node ${id} subtitle`),
       labelPosition: oneOf(n.labelPosition ?? r.labelPosition, LABEL_POSITIONS, `node ${id} labelPosition`),
       mount: mountIn(n.mount, `node ${id} mount`),
+      c4: oneOf(n.c4, C4_NODE_KINDS, `node ${id} c4`),
+      tech: str(n.tech, `node ${id} tech`),
+      textColor: str(n.textColor, `node ${id} textColor`),
       shadow: shadowIn(n.shadow, `node ${id} shadow`),
       gradient: gradientIn(n.gradient, `node ${id} gradient`),
       fillStyle: n.fillStyle === undefined || n.fillStyle === null ? undefined : fillIn(n.fillStyle, `node ${id} fillStyle`),
@@ -928,6 +941,10 @@ export interface ZoneLook {
  * says nothing about them.
  */
 /** Pale fills and soft borders a "pastel" zone palette (look whiteboard) gives zones in turn. */
+/** Look dark: zone fills by depth and the neon outlines of top-level zones. */
+export const DARK_ZONE_FILLS = ["#111a2e", "#16223b", "#1c2a47", "#223352"] as const;
+export const DARK_ZONE_STROKES = ["#22d3ee", "#a78bfa", "#34d399", "#f472b6", "#fbbf24", "#60a5fa"] as const;
+
 export const PASTEL_ZONES: readonly { fill: string; stroke: string }[] = [
   { fill: "#fff9db", stroke: "#ffe066" },
   { fill: "#ebfbee", stroke: "#b2f2bb" },
@@ -944,12 +961,21 @@ export const PASTEL_ZONES: readonly { fill: string; stroke: string }[] = [
  * neutral grey by depth. palette "pastel": a zone without a given kind or colour gets the next pale hue
  * (kinds guessed from labels are not used: an engineer's working diagram colours groups, not tiers).
  */
-export function zoneColors(zones: readonly DiagramZone[], palette: "kind" | "pastel" = "kind"): Map<string, ZoneLook> {
+export function zoneColors(zones: readonly DiagramZone[], palette: "kind" | "pastel" | "dark" = "kind"): Map<string, ZoneLook> {
   const out = new Map<string, ZoneLook>();
   const depths = zoneDepths(zones);
   let pastel = 0;
+  let neon = 0;
   for (const z of zones) {
     const given0 = z.color && z.color !== "transparent" ? z.color : undefined;
+    // Dark: deep navy panels getting lighter with depth, each top-level zone its own neon outline.
+    if (palette === "dark") {
+      const depth = depths.get(z.id) ?? 0;
+      const kind = z.kind ?? inferZoneKind(z.label);
+      const stroke = given0 ?? DARK_ZONE_STROKES[(depth === 0 ? neon++ : Math.max(0, neon - 1)) % DARK_ZONE_STROKES.length];
+      out.set(z.id, { stroke, fill: z.fill ?? DARK_ZONE_FILLS[Math.min(depth, DARK_ZONE_FILLS.length - 1)], style: z.style ?? (kind ? ZONE_KIND_STYLES[kind].style : "solid"), ...(kind ? { kind } : {}) });
+      continue;
+    }
     if (palette === "pastel" && !z.kind && !given0 && !(z as unknown as Loose).grid) {
       const p = PASTEL_ZONES[pastel++ % PASTEL_ZONES.length];
       out.set(z.id, { stroke: p.stroke, fill: z.fill ?? p.fill, style: z.style ?? "solid" });

@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { MenuCommand, Settings } from "../../shared/types";
 import { ASK_MODEL_LABELS, ASK_MODELS, HIGHLIGHT_LABELS, HIGHLIGHTS } from "../../shared/askClaude";
+import { BRIEF_LABELS, BRIEF_SETTINGS } from "../../shared/brief";
 import { toggledSetting } from "../../shared/commands";
 
 interface Props {
@@ -141,6 +142,7 @@ export function SettingsDialog({ settings: s, onSettings, onCommand, onClose }: 
         </Group>
         <Group title="Claude">
           <Seg label="Model" value={s.askClaude.model} options={ASK_MODELS.map((m) => ({ value: m, label: ASK_MODEL_LABELS[m] }))} onChange={(model) => onSettings({ askClaude: { ...s.askClaude, model } })} />
+          <Seg label="Ask before drawing" value={s.askClaude.brief} options={BRIEF_SETTINGS.map((b) => ({ value: b, label: BRIEF_LABELS[b] }))} onChange={(brief) => onSettings({ askClaude: { ...s.askClaude, brief } })} />
           <Check label="Show what Claude changes" checked={s.askClaude.showActivity} onChange={toggle("claudeActivity")} />
           {s.askClaude.showActivity && (
             <Seg label="Highlight changes for" value={s.askClaude.highlight} options={HIGHLIGHTS.map((h) => ({ value: h, label: HIGHLIGHT_LABELS[h] }))} onChange={(highlight) => onSettings({ askClaude: { ...s.askClaude, highlight } })} />

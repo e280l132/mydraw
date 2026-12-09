@@ -4,11 +4,14 @@
 // the selection; "Document" has Claude explain the drawing read-only, and the app saves the answer as
 // <drawing>.md + .svg (web/src/docSave.ts). Drops down under the tab-bar button. Shows each step live; Cancel stops the run. Every tool call is one undo
 // step, so the user can step back through Claude's changes.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { ASK_MODEL_LABELS, ASK_MODELS, suggestModel, type AskModel, type AskRequest } from "../../shared/askClaude";
 import { askBusy, cancelAsk, clearAsk, followUpSession, startAsk, useAskState, type AskStep } from "./askRun";
 import { selectedIds } from "./uiActions";
+import { needsBrief, parseBrief, type BriefSetting } from "../../shared/brief";
+import { isHowToQuestion } from "../../shared/helpTopics";
+import { AskBrief } from "./AskBrief";
 import { revealElements } from "./AgentActivity";
 import { saveDocument, savedMessage } from "./docSave";
 import type { AskImage } from "../../shared/imageInput";
@@ -20,6 +23,8 @@ interface Props {
   /** The active drawing's file (a document is saved beside it), or null when unsaved. */
   filePath: string | null;
   model: AskModel;
+  /** Ask before drawing (Preferences): auto = when the request leaves style, type or detail open. */
+  brief?: BriefSetting;
   onModel(model: AskModel): void;
   onSetup(): void;
   onClose(): void;
@@ -117,7 +122,7 @@ function DocResult({ answer, canSave, save }: { answer: string; canSave: boolean
   );
 }
 
-export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel, onSetup, onClose, onToast, onDraft }: Props) {
+export function AskClaude({ api, drawing, filePath, model: chosenModel, brief: briefSetting = "auto", onModel, onSetup, onClose, onToast, onDraft }: Props) {
   // "Use Opus for this request" (the model hint): one run on Opus, Preferences unchanged.
   const [oneOff, setOneOff] = useState<AskModel | null>(null);
   const model = oneOff ?? chosenModel;
@@ -179,13 +184,19 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
     log.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
   }, [s.steps.length]);
 
-  /** One run. `plan`: Outline (Claude replies with an outline, changes nothing); `keep`: Tidy keeps the arrangement. */
-  const run = (mode: AskRequest["mode"], { plan = false, keep = true }: { plan?: boolean; keep?: boolean } = {}) => {
+  /**
+   * One run. `plan`: ask before drawing (Claude replies with an outline + questions, changes nothing;
+   * Ask does it by itself when the request is vague, see needsBrief); `keep`: Tidy keeps the arrangement.
+   */
+  const run = (mode: AskRequest["mode"], { plan: askFirst = false, keep = true }: { plan?: boolean; keep?: boolean } = {}) => {
     setTidyMenu(false);
     if (!api || !drawing || askBusy() || hasClaude === false) return;
     if (mode === "ask" && !text.trim()) return input.current?.focus();
-    // An outline is only asked for at the start of a conversation; follow-ups act.
+    // Questions are only asked at the start of a conversation; follow-ups act.
     const following = !!followUpSession(drawing.id);
+    const plan =
+      mode === "ask" &&
+      (askFirst ? !following : needsBrief({ prompt: text, setting: briefSetting, followUp: following, image: !!pic, howTo: isHowToQuestion(text), emptyDrawing: nodeCount === 0 }));
     // Propose as draft: a new draft tab of the drawing takes the changes (not for a read-only document,
     // an outline or a follow-up in a draft that is already the target).
     if (asDraft && onDraft && mode !== "document" && !(plan && !following) && !drawing.isDraft) {
@@ -205,11 +216,22 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
     if (mode === "ask" || mode === "image") setText("");
     if (image) setPic(null);
   };
-  /** After an outline: build it, in the same conversation. */
-  const build = () => {
+  /** After the questions: build it with the answers, in the same conversation. */
+  const build = (message = "Build it as outlined.") => {
     if (!api || !drawing || askBusy() || hasClaude === false) return;
-    void startAsk(askRequest(api, drawing, "ask", "Build it as outlined.", model));
+    void startAsk(askRequest(api, drawing, "ask", message, model));
+    setText("");
   };
+  // The brief of the last run (outline + questions), when it asked before drawing.
+  const brief = useMemo(() => (s.plan && s.status === "done" ? parseBrief(s.result) : null), [s.plan, s.status, s.result]);
+  // Nothing to ask: Claude found the request clear, so build straight on.
+  const autoBuilt = useRef<number | null>(null);
+  useEffect(() => {
+    if (brief && !brief.questions.length && s.runId !== null && autoBuilt.current !== s.runId) {
+      autoBuilt.current = s.runId;
+      build();
+    }
+  });
   const following = !!drawing && !busy && !!followUpSession(drawing.id);
 
   const scope = selCount ? `${selCount} selected` : "whole drawing";
@@ -344,8 +366,8 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
         <button className="md-find-btn primary md-ask-send" disabled={busy || !drawing || !text.trim()} onClick={() => run("ask")} title="⌘↵">
           Ask
         </button>
-        <button className="md-find-btn md-ask-outline" disabled={busy || !drawing || !text.trim() || following} onClick={() => run("ask", { plan: true })} title="Claude first replies with an outline (zones, nodes, flows) and changes nothing; then Build it or say what to change">
-          Outline
+        <button className="md-find-btn md-ask-outline" disabled={busy || !drawing || !text.trim() || following} onClick={() => run("ask", { plan: true })} title="Claude first asks a few questions (style, detail, grouping) with its own picks preselected and changes nothing; then Build">
+          Ask me first
         </button>
         <span className="md-ask-split">
           <button className="md-find-btn md-ask-tidy" disabled={busy || !drawing} onClick={() => run("tidy")} title="Claude tidies the diagram by meaning, keeping its arrangement: lines up peers, evens gaps, cleans arrows; checks with lint and a screenshot">
@@ -432,6 +454,8 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
                     }
                   }}
                 />
+              ) : brief && brief.questions.length ? (
+                <AskBrief key={s.runId ?? 0} brief={brief} extra={text} disabled={busy} onBuild={build} />
               ) : (
                 <p>{s.result}</p>
               )}
@@ -443,8 +467,8 @@ export function AskClaude({ api, drawing, filePath, model: chosenModel, onModel,
                   </button>
                 )}
                 <span className="md-find-spacer" />
-                {s.plan && s.status === "done" && (
-                  <button className="md-find-btn primary md-ask-build" onClick={build} title="Claude builds the outline (or type what to change and press Ask)">
+                {s.plan && s.status === "done" && !brief?.questions.length && (
+                  <button className="md-find-btn primary md-ask-build" onClick={() => build()} title="Claude builds the outline (or type what to change and press Ask)">
                     Build it
                   </button>
                 )}

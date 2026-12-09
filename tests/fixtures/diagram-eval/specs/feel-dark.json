@@ -1,0 +1,83 @@
+{
+ "title": "Streaming platform",
+ "subtitle": "Ingest to dashboards",
+ "look": "dark",
+ "direction": "right",
+ "nodes": [
+  {
+   "id": "devices",
+   "label": "Devices",
+   "shape": "actor"
+  },
+  {
+   "id": "gw",
+   "label": "Ingest gateway",
+   "icon": "nginx",
+   "zone": "edge"
+  },
+  {
+   "id": "kafka",
+   "label": "Kafka",
+   "icon": "Apache Kafka",
+   "zone": "core"
+  },
+  {
+   "id": "proc",
+   "label": "Stream jobs",
+   "icon": "Apache Flink",
+   "zone": "core"
+  },
+  {
+   "id": "tsdb",
+   "label": "Time series",
+   "icon": "InfluxDB",
+   "zone": "data"
+  },
+  {
+   "id": "dash",
+   "label": "Dashboards",
+   "icon": "Grafana",
+   "zone": "data"
+  }
+ ],
+ "zones": [
+  {
+   "id": "edge",
+   "label": "Edge"
+  },
+  {
+   "id": "core",
+   "label": "Processing"
+  },
+  {
+   "id": "data",
+   "label": "Serving"
+  }
+ ],
+ "edges": [
+  {
+   "from": "devices",
+   "to": "gw",
+   "weight": "primary"
+  },
+  {
+   "from": "gw",
+   "to": "kafka",
+   "weight": "primary"
+  },
+  {
+   "from": "kafka",
+   "to": "proc",
+   "weight": "primary"
+  },
+  {
+   "from": "proc",
+   "to": "tsdb",
+   "weight": "primary"
+  },
+  {
+   "from": "tsdb",
+   "to": "dash"
+  }
+ ]
+}

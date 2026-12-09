@@ -6,6 +6,7 @@ import { conventionsFor } from "./conventions";
 import { exemplarForType, exemplarText } from "./exemplars";
 import { classifyFeel, classifyRequest, isInfraType, TYPE_PRESETS, type TypeGuess } from "./diagramTypes";
 import { helpForQuestion, isHowToQuestion } from "./helpTopics";
+import { BRIEF_SETTINGS, briefPrompt, type BriefSetting } from "./brief";
 import { READ_ONLY_TOOLS } from "./agent";
 import { ARCHITECTURE_GUIDE, DESIGN_GUIDE, DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE, TYPE_GUIDE } from "./recipes";
 import { besideImage, imageUserMessage, normalizeAskImage, type AskImage } from "./imageInput";
@@ -24,6 +25,8 @@ export interface AskSettings {
   follow: boolean;
   /** How long a change stays highlighted (see HIGHLIGHT_MS); "sticky" = until the user clicks or presses Esc. */
   highlight: HighlightTime;
+  /** Ask before drawing (shared/brief.ts): auto = when the request leaves style, type or detail open. */
+  brief: BriefSetting;
 }
 
 export const HIGHLIGHTS = ["short", "normal", "long", "sticky"] as const;
@@ -32,7 +35,7 @@ export type HighlightTime = (typeof HIGHLIGHTS)[number];
 export const HIGHLIGHT_MS: Record<HighlightTime, number> = { short: 1500, normal: 4000, long: 10000, sticky: Infinity };
 export const HIGHLIGHT_LABELS: Record<HighlightTime, string> = { short: "1.5 s", normal: "4 s", long: "10 s", sticky: "Until click" };
 
-export const DEFAULT_ASK_SETTINGS: AskSettings = { model: DEFAULT_ASK_MODEL, showActivity: true, follow: false, highlight: "normal" };
+export const DEFAULT_ASK_SETTINGS: AskSettings = { model: DEFAULT_ASK_MODEL, showActivity: true, follow: false, highlight: "normal", brief: "auto" };
 
 export function normalizeAskSettings(raw: unknown, base: AskSettings = DEFAULT_ASK_SETTINGS): AskSettings {
   const out = { ...DEFAULT_ASK_SETTINGS, ...base };
@@ -42,6 +45,7 @@ export function normalizeAskSettings(raw: unknown, base: AskSettings = DEFAULT_A
   if (typeof r.showActivity === "boolean") out.showActivity = r.showActivity;
   if (typeof r.follow === "boolean") out.follow = r.follow;
   if (HIGHLIGHTS.includes(r.highlight as HighlightTime)) out.highlight = r.highlight as HighlightTime;
+  if (BRIEF_SETTINGS.includes(r.brief as BriefSetting)) out.brief = r.brief as BriefSetting;
   return out;
 }
 
@@ -66,7 +70,7 @@ export interface AskRequest {
   model: AskModel;
   /** Session id of the previous run in this box: the request continues that conversation (`claude --resume`). */
   resume?: string;
-  /** Ask only: reply with an outline first and change nothing (the user answers "build it" in a follow-up). */
+  /** Ask only: ask before drawing (shared/brief.ts): an outline + questions, nothing changed; Build follows up with the answers. */
   plan?: boolean;
   /** Propose as draft (item 31): `drawing` is a draft tab of this drawing; the changes stay in the draft. */
   draftOf?: { id: string; title: string };
@@ -159,7 +163,7 @@ export function askSystemPrompt(req: AskRequest): string {
     ...(req.resume ? ["This continues the conversation in the Ask box: the user's new message refers to what you did or proposed before. Look at the drawing again (get_scene) before changing it: the user may have edited it meanwhile."] : []),
     ...(req.plan
       ? [
-          "PLAN FIRST: do not change the drawing in this turn (reading it is fine). Reply with a short outline the user can check: the diagram type and layout you chose (and why, in a few words), the zones and how they nest, the nodes per zone, the main flow(s) and arrow kinds, and the look, in at most about 12 short lines (plain lines, no headings). End by asking whether to build it or what to change. The user's next message in this box continues from your outline.",
+          briefPrompt(!!classifyFeel(`${req.prompt}\n${req.drawing.title}`)),
         ]
       : []),
   ].join("\n");

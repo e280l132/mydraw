@@ -1,24 +1,82 @@
 {
-  "title": "How sign-in works",
-  "subtitle": "What each call carries",
-  "type": "sequence",
-  "look": "sketch",
-  "lifelines": "column",
-  "nodes": [
-    { "id": "user", "label": "User", "shape": "actor" },
-    { "id": "web", "label": "Web app", "fill": "#e5dbff" },
-    { "id": "session", "label": "Session service", "fill": "#ffdeeb" },
-    { "id": "creds", "label": "Credentials store", "fill": "#ffe3e3" },
-    { "id": "perms", "label": "Permissions store", "fill": "#ffe3e3" }
-  ],
-  "edges": [
-    { "from": "user", "to": "web", "label": "sign in", "note": "user=ana\npassword=•••" },
-    { "from": "web", "to": "session", "label": "create session", "note": "user=ana\npassword=•••" },
-    { "from": "session", "to": "creds", "label": "check password" },
-    { "from": "creds", "to": "session", "label": "userId=9876", "reply": true },
-    { "from": "session", "to": "perms", "label": "roles for 9876" },
-    { "from": "perms", "to": "session", "reply": true, "note": "doc:123 read\ndoc:456 write\nadmin no" },
-    { "from": "session", "to": "web", "label": "token", "reply": true, "note": "userId=9876\nroles=[read, write]" },
-    { "from": "web", "to": "user", "label": "signed in", "reply": true }
-  ]
+ "title": "How sign-in works",
+ "subtitle": "What each call carries",
+ "type": "sequence",
+ "look": "sketch",
+ "nodes": [
+  {
+   "id": "user",
+   "label": "User",
+   "shape": "actor"
+  },
+  {
+   "id": "web",
+   "label": "Web app",
+   "fill": "#e5dbff"
+  },
+  {
+   "id": "session",
+   "label": "Session service",
+   "fill": "#ffdeeb"
+  },
+  {
+   "id": "creds",
+   "label": "Credentials store",
+   "fill": "#ffe3e3"
+  },
+  {
+   "id": "perms",
+   "label": "Permissions store",
+   "fill": "#ffe3e3"
+  }
+ ],
+ "edges": [
+  {
+   "from": "user",
+   "to": "web",
+   "label": "sign in",
+   "note": "user=ana\npassword=•••"
+  },
+  {
+   "from": "web",
+   "to": "session",
+   "label": "create session",
+   "note": "user=ana\npassword=•••"
+  },
+  {
+   "from": "session",
+   "to": "creds",
+   "label": "check password"
+  },
+  {
+   "from": "creds",
+   "to": "session",
+   "label": "userId=9876",
+   "reply": true
+  },
+  {
+   "from": "session",
+   "to": "perms",
+   "label": "roles for 9876"
+  },
+  {
+   "from": "perms",
+   "to": "session",
+   "reply": true,
+   "note": "doc:123 read\ndoc:456 write\nadmin no"
+  },
+  {
+   "from": "session",
+   "to": "web",
+   "label": "token",
+   "reply": true,
+   "note": "userId=9876\nroles=[read, write]"
+  },
+  {
+   "from": "web",
+   "to": "user",
+   "label": "signed in",
+   "reply": true
+  }
+ ]
 }

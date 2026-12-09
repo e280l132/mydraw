@@ -42,3 +42,10 @@ describe("feel exemplars", () => {
     expect(exemplarForType("architecture", "draw our AWS setup with RDS")?.id).toBe("aws");
   });
 });
+
+describe("c4 and dark exemplars", () => {
+  it("are picked by their words", () => {
+    expect(exemplarForType("architecture", "a C4 container diagram of the shop")?.id).toBe("c4");
+    expect(exemplarForType("architecture", "our data platform on a dark background for a slide")?.id).toBe("dark");
+  });
+});
