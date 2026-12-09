@@ -4,9 +4,10 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import type { Box, Point } from "./geometry";
+import { mindmapLayout, radialLayout, timelineLayout, type TimelineAxis } from "./mindmapLayout";
 
 export type LayoutDirection = "right" | "down" | "left" | "up";
-export type LayoutAlgorithm = "layered" | "tree" | "radial" | "force" | "grid" | "circle" | "orgchart";
+export type LayoutAlgorithm = "layered" | "tree" | "radial" | "force" | "grid" | "circle" | "orgchart" | "mindmap" | "timeline";
 
 export interface LayoutNodeInput {
   id: string;
@@ -72,6 +73,8 @@ export interface LayoutResult {
   /** True when edge routes are orthogonal (layered); other algorithms give straight lines. */
   orthogonal: boolean;
   bounds: Box;
+  /** Timeline layout: the axis the renderer draws (shared/mindmapLayout.ts). */
+  axis?: TimelineAxis;
 }
 
 const ELK_ALGORITHM: Record<LayoutAlgorithm, string> = {
@@ -84,6 +87,9 @@ const ELK_ALGORITHM: Record<LayoutAlgorithm, string> = {
   circle: "rectpacking",
   // An org chart: a top-down tree, compacted so subtrees sit close together.
   orgchart: "mrtree",
+  // Own placements (shared/mindmapLayout.ts); the entries are only used for zones' inner algorithm.
+  mindmap: "mrtree",
+  timeline: "rectpacking",
 };
 
 const ELK_DIRECTION: Record<LayoutDirection, string> = { right: "RIGHT", down: "DOWN", left: "LEFT", up: "UP" };
@@ -196,6 +202,10 @@ export async function layoutGraph(input: LayoutInput): Promise<LayoutResult> {
 async function layoutOnce(input: LayoutInput): Promise<LayoutResult> {
   const algorithm = input.algorithm ?? "layered";
   if (algorithm === "circle") return circleLayout(input);
+  if (algorithm === "mindmap") return mindmapLayout(input);
+  // Zones need ELK's compound layout; a flat graph gets rings that ignore arrow direction.
+  if (algorithm === "radial" && !input.zones?.length) return radialLayout(input);
+  if (algorithm === "timeline") return timelineLayout(input);
   const spacing = input.spacing ?? 60;
   const pad = input.zonePadding ?? 24;
   const layered = algorithm === "layered";
@@ -534,6 +544,7 @@ export function translateLayout(r: LayoutResult, origin: Point): LayoutResult {
     edges: new Map([...r.edges].map(([k, pts]) => [k, pts.map((p) => ({ x: p.x + dx, y: p.y + dy }))])),
     orthogonal: r.orthogonal,
     bounds: mv(r.bounds),
+    ...(r.axis ? { axis: { y: r.axis.y + dy, x1: r.axis.x1 + dx, x2: r.axis.x2 + dx, ticks: r.axis.ticks.map((t) => ({ ...t, x: t.x + dx })) } } : {}),
   };
 }
 

@@ -6,6 +6,8 @@
 
 export interface Exemplar {
   id: string;
+  /** The diagram type it shows (shared/diagramTypes.ts). */
+  type: DiagramType;
   title: string;
   /** Words that make this example the relevant one. */
   match: RegExp;
@@ -14,11 +16,331 @@ export interface Exemplar {
   spec: Record<string, unknown>;
 }
 
+import { classifyRequest, type DiagramType } from "./diagramTypes";
+
+/** One example per diagram type other than architecture / network. */
+const TYPE_EXEMPLARS: readonly Exemplar[] = [
+  {
+    id: "decision",
+    type: "flowchart",
+    title: "Decision flowchart (refund)",
+    match: /\b(decision|flow ?chart|if|approve)\b/i,
+    teaches: "type flowchart: Start/End ovals and '?' decisions as diamonds come from the type, yes/no labels on the branches, one accent colour, no legend or icons",
+    spec: {
+      type: "flowchart",
+      title: "Refund request",
+      subtitle: "Support policy",
+      nodes: [
+        { id: "start", label: "Start" },
+        { id: "recv", label: "Customer asks for a refund" },
+        { id: "days", label: "Within 30 days?" },
+        { id: "used", label: "Item unused?" },
+        { id: "full", label: "Full refund" },
+        { id: "credit", label: "Store credit" },
+        { id: "deny", label: "Explain policy" },
+        { id: "end", label: "End" },
+      ],
+      edges: [
+        { from: "start", to: "recv" },
+        { from: "recv", to: "days" },
+        { from: "days", to: "used", label: "yes" },
+        { from: "days", to: "deny", label: "no" },
+        { from: "used", to: "full", label: "yes" },
+        { from: "used", to: "credit", label: "no" },
+        { from: "full", to: "end" },
+        { from: "credit", to: "end" },
+        { from: "deny", to: "end" },
+      ],
+    },
+  },
+  {
+    id: "lanes",
+    type: "process",
+    title: "Approval process (swimlanes)",
+    match: /\b(swim ?lanes?|process|approval|hand-?off)\b/i,
+    teaches: "type process: one lane per actor (`lanes` + node `lane`), steps left to right, a decision diamond, hand-offs crossing lanes",
+    spec: {
+      type: "process",
+      title: "Purchase approval",
+      lanes: { title: "Purchasing", lanes: [{ id: "emp", label: "Employee" }, { id: "mgr", label: "Manager" }, { id: "fin", label: "Finance" }] },
+      nodes: [
+        { id: "req", label: "Submit request", lane: "emp" },
+        { id: "review", label: "Review", lane: "mgr" },
+        { id: "ok", label: "Over budget?", lane: "mgr" },
+        { id: "cfo", label: "CFO sign-off", lane: "fin" },
+        { id: "po", label: "Issue PO", lane: "fin" },
+        { id: "notify", label: "Get notified", lane: "emp" },
+      ],
+      edges: [
+        { from: "req", to: "review" },
+        { from: "review", to: "ok" },
+        { from: "ok", to: "cfo", label: "yes" },
+        { from: "ok", to: "po", label: "no" },
+        { from: "cfo", to: "po" },
+        { from: "po", to: "notify" },
+      ],
+    },
+  },
+  {
+    id: "orgchart",
+    type: "hierarchy",
+    title: "Org chart",
+    match: /\b(org|reports?|team|hierarchy)\b/i,
+    teaches: "type hierarchy: arrows from manager to report, the top strongest (colour by level), role or name in the subtitle, no icons or legend",
+    spec: {
+      type: "hierarchy",
+      title: "Engineering",
+      subtitle: "Reporting lines, Q3",
+      nodes: [
+        { id: "cto", label: "Dana Lee", subtitle: "CTO" },
+        { id: "plat", label: "Sam Ortiz", subtitle: "Head of Platform" },
+        { id: "prod", label: "Priya Nair", subtitle: "Head of Product Eng" },
+        { id: "sre", label: "SRE team", subtitle: "4 people" },
+        { id: "infra", label: "Infra team", subtitle: "3 people" },
+        { id: "web", label: "Web team", subtitle: "6 people" },
+        { id: "mobile", label: "Mobile team", subtitle: "4 people" },
+      ],
+      edges: [
+        { from: "cto", to: "plat" },
+        { from: "cto", to: "prod" },
+        { from: "plat", to: "sre" },
+        { from: "plat", to: "infra" },
+        { from: "prod", to: "web" },
+        { from: "prod", to: "mobile" },
+      ],
+    },
+  },
+  {
+    id: "mindmap",
+    type: "mindmap",
+    title: "Mind map",
+    match: /\b(mind ?map|brainstorm|ideas)\b/i,
+    teaches: "type mindmap: the FIRST node is the centre, edges from parent to child, 3-6 topics with 2-4 short sub-points each (2-4 words per node), branch colours and curves come from the type",
+    spec: {
+      type: "mindmap",
+      title: "Launch plan",
+      nodes: [
+        { id: "c", label: "Product launch" },
+        { id: "mk", label: "Marketing" },
+        { id: "mk1", label: "Blog post" },
+        { id: "mk2", label: "Newsletter" },
+        { id: "pr", label: "Product" },
+        { id: "pr1", label: "Feature freeze" },
+        { id: "pr2", label: "Beta feedback" },
+        { id: "sp", label: "Support" },
+        { id: "sp1", label: "FAQ" },
+        { id: "sp2", label: "Status page" },
+        { id: "sa", label: "Sales" },
+        { id: "sa1", label: "Pricing page" },
+      ],
+      edges: [
+        { from: "c", to: "mk" },
+        { from: "mk", to: "mk1" },
+        { from: "mk", to: "mk2" },
+        { from: "c", to: "pr" },
+        { from: "pr", to: "pr1" },
+        { from: "pr", to: "pr2" },
+        { from: "c", to: "sp" },
+        { from: "sp", to: "sp1" },
+        { from: "sp", to: "sp2" },
+        { from: "c", to: "sa" },
+        { from: "sa", to: "sa1" },
+      ],
+    },
+  },
+  {
+    id: "sequence",
+    type: "sequence",
+    title: "Sequence (OAuth code flow)",
+    match: /\b(sequence|oauth|handshake|request|calls?)\b/i,
+    teaches: "type sequence: nodes = participants left to right, edges = messages in time order, reply: true for answers, short message labels",
+    spec: {
+      type: "sequence",
+      title: "OAuth authorization code flow",
+      nodes: [
+        { id: "user", label: "User" },
+        { id: "app", label: "Web app" },
+        { id: "idp", label: "Identity provider" },
+        { id: "api", label: "API" },
+      ],
+      edges: [
+        { from: "user", to: "app", label: "Sign in" },
+        { from: "app", to: "idp", label: "Redirect /authorize" },
+        { from: "idp", to: "user", label: "Login page" },
+        { from: "user", to: "idp", label: "Credentials" },
+        { from: "idp", to: "app", label: "Code", reply: true },
+        { from: "app", to: "idp", label: "Exchange code" },
+        { from: "idp", to: "app", label: "Tokens", reply: true },
+        { from: "app", to: "api", label: "GET /me + token" },
+        { from: "api", to: "app", label: "Profile", reply: true },
+      ],
+    },
+  },
+  {
+    id: "state",
+    type: "state",
+    title: "State machine (order)",
+    match: /\b(state|status|transitions?|lifecycle)\b/i,
+    teaches: "type state: shape start / end markers, states as boxes, transitions labelled with the event, a self-loop for 'stays in state'",
+    spec: {
+      type: "state",
+      title: "Order states",
+      nodes: [
+        { id: "s", shape: "start" },
+        { id: "new", label: "New" },
+        { id: "paid", label: "Paid" },
+        { id: "shipped", label: "Shipped" },
+        { id: "done", label: "Delivered" },
+        { id: "cancel", label: "Cancelled" },
+        { id: "e", shape: "end" },
+      ],
+      edges: [
+        { from: "s", to: "new" },
+        { from: "new", to: "paid", label: "payment ok" },
+        { from: "new", to: "new", label: "retry payment" },
+        { from: "new", to: "cancel", label: "timeout" },
+        { from: "paid", to: "shipped", label: "dispatched" },
+        { from: "paid", to: "cancel", label: "refund" },
+        { from: "shipped", to: "done", label: "signed for" },
+        { from: "done", to: "e" },
+        { from: "cancel", to: "e" },
+      ],
+    },
+  },
+  {
+    id: "erd",
+    type: "erd",
+    title: "Data model",
+    match: /\b(erd|schema|tables?|entities|data ?model)\b/i,
+    teaches: "type erd: one node per table with `fields` (PK / FK marked), edges from the 'one' side with cardinality, no edge labels needed",
+    spec: {
+      type: "erd",
+      title: "Shop schema",
+      nodes: [
+        { id: "users", label: "users", fields: ["id PK", "email", "created_at"] },
+        { id: "orders", label: "orders", fields: ["id PK", "user_id FK", "status", "total"] },
+        { id: "items", label: "order_items", fields: ["order_id FK", "product_id FK", "qty"] },
+        { id: "products", label: "products", fields: ["id PK", "name", "price"] },
+      ],
+      edges: [
+        { from: "users", to: "orders", cardinality: "1-n" },
+        { from: "orders", to: "items", cardinality: "1-n" },
+        { from: "products", to: "items", cardinality: "1-n" },
+      ],
+    },
+  },
+  {
+    id: "timeline",
+    type: "timeline",
+    title: "Roadmap timeline",
+    match: /\b(timeline|roadmap|milestones?|history)\b/i,
+    teaches: "type timeline: events in order (data.date sorts them), short label + date as subtitle, zones as phases, no edges needed",
+    spec: {
+      type: "timeline",
+      title: "2025 roadmap",
+      zones: [
+        { id: "h1", label: "H1: foundations" },
+        { id: "h2", label: "H2: growth" },
+      ],
+      nodes: [
+        { id: "a", label: "New billing", subtitle: "Feb", zone: "h1", data: { date: "2025-02" } },
+        { id: "b", label: "SSO", subtitle: "Apr", zone: "h1", data: { date: "2025-04" } },
+        { id: "c", label: "Mobile beta", subtitle: "Jun", zone: "h1", data: { date: "2025-06" } },
+        { id: "d", label: "EU region", subtitle: "Aug", zone: "h2", data: { date: "2025-08" } },
+        { id: "e", label: "Marketplace", subtitle: "Oct", zone: "h2", data: { date: "2025-10" } },
+        { id: "f", label: "v3 launch", subtitle: "Dec", zone: "h2", emphasis: "primary", data: { date: "2025-12" } },
+      ],
+    },
+  },
+  {
+    id: "cycle",
+    type: "cycle",
+    title: "Cycle",
+    match: /\b(cycle|loop|flywheel)\b/i,
+    teaches: "type cycle: steps in order with an edge from each to the next and the last back to the first",
+    spec: {
+      type: "cycle",
+      title: "Release cycle",
+      nodes: [
+        { id: "plan", label: "Plan" },
+        { id: "build", label: "Build" },
+        { id: "test", label: "Test" },
+        { id: "release", label: "Release" },
+        { id: "learn", label: "Measure & learn" },
+      ],
+      edges: [
+        { from: "plan", to: "build" },
+        { from: "build", to: "test" },
+        { from: "test", to: "release" },
+        { from: "release", to: "learn" },
+        { from: "learn", to: "plan" },
+      ],
+    },
+  },
+  {
+    id: "hub",
+    type: "hub",
+    title: "Hub and spokes",
+    match: /\b(hub|integrations?|ecosystem|stakeholders?)\b/i,
+    teaches: "type hub: the centre has the most edges, one edge per spoke, edge labels only where they add meaning",
+    spec: {
+      type: "hub",
+      title: "CRM integrations",
+      nodes: [
+        { id: "crm", label: "CRM" },
+        { id: "mail", label: "Email" },
+        { id: "cal", label: "Calendar" },
+        { id: "bill", label: "Billing" },
+        { id: "chat", label: "Chat" },
+        { id: "bi", label: "BI dashboards" },
+        { id: "web", label: "Website forms" },
+      ],
+      edges: [
+        { from: "crm", to: "mail", label: "sync" },
+        { from: "crm", to: "cal" },
+        { from: "bill", to: "crm", label: "invoices" },
+        { from: "crm", to: "chat" },
+        { from: "crm", to: "bi" },
+        { from: "web", to: "crm", label: "leads" },
+      ],
+    },
+  },
+  {
+    id: "concept",
+    type: "concept",
+    title: "Concept map",
+    match: /\b(concept|relate|knowledge)\b/i,
+    teaches: "type concept: nodes are ideas, every edge has a short verb label (the relationship), no fixed direction",
+    spec: {
+      type: "concept",
+      title: "Photosynthesis",
+      nodes: [
+        { id: "plant", label: "Plant" },
+        { id: "light", label: "Sunlight" },
+        { id: "co2", label: "CO2" },
+        { id: "water", label: "Water" },
+        { id: "chl", label: "Chlorophyll" },
+        { id: "glu", label: "Glucose" },
+        { id: "o2", label: "Oxygen" },
+      ],
+      edges: [
+        { from: "plant", to: "chl", label: "contains" },
+        { from: "chl", to: "light", label: "absorbs" },
+        { from: "plant", to: "co2", label: "takes in" },
+        { from: "plant", to: "water", label: "draws up" },
+        { from: "plant", to: "glu", label: "makes" },
+        { from: "plant", to: "o2", label: "releases" },
+      ],
+    },
+  },
+];
+
 export const EXEMPLARS: readonly Exemplar[] = [
   {
     id: "flow",
+    type: "architecture",
     title: "Simple flow (login)",
-    match: /\b(flow|login|sign[- ]?in|process|steps?|sequence|pipeline|workflow|checkout)\b/i,
+    match: /\b(flow|login|sign[- ]?in|steps?|checkout)\b/i,
     teaches: "a small diagram still gets a title block, shapes by meaning, roles, numbered steps and a primary path",
     spec: {
       title: "Sign-in flow",
@@ -40,6 +362,7 @@ export const EXEMPLARS: readonly Exemplar[] = [
   },
   {
     id: "network",
+    type: "network",
     title: "Home / office network",
     match: /\b(homelab|home ?lab|network|lan|vlans?|firewall|router|switch(es)?|wi-?fi|access points?|opnsense|pfsense|unifi|proxmox|nas|office)\b/i,
     teaches: "top-down network: WAN -> firewall -> switch trunk, one zone per VLAN, the switch feeding VLANs with unlabelled arrows (drawn as one trunk), DNS / monitoring as dotted secondary arrows that don't bend the layout",
@@ -75,6 +398,7 @@ export const EXEMPLARS: readonly Exemplar[] = [
   },
   {
     id: "events",
+    type: "architecture",
     title: "Event-driven services",
     match: /\b(event[- ]?driven|events? bus|kafka|pub\/?sub|publish(es)?|consumers?|subscribers?|topics?|sns|eventbridge|rabbitmq|nats)\b/i,
     teaches: "a producer -> topic -> consumers fan-out (left to right), each consumer with its own store beside it, async arrows dashed with open heads, external services muted on the right",
@@ -109,6 +433,7 @@ export const EXEMPLARS: readonly Exemplar[] = [
   },
   {
     id: "pipeline",
+    type: "architecture",
     title: "Data pipeline (stages)",
     match: /\b(pipelines?|etl|elt|data ?lake|lakehouse|warehouse|analytics|ingest(ion)?|batch|streaming)\b/i,
     teaches: "one zone per stage along the flow (raw and curated data are separate stages, so the flow never leaves a zone and comes back), orchestration as a secondary kind",
@@ -147,6 +472,7 @@ export const EXEMPLARS: readonly Exemplar[] = [
   },
   {
     id: "web",
+    type: "architecture",
     title: "Web application (3 tiers)",
     match: /\b(web ?app|website|3[- ]tier|three[- ]tier|frontend|backend|api|saas|shop|e-?commerce)\b/i,
     teaches: "icons for named products, zones by kind, arrow kinds with a legend, a secondary monitoring path",
@@ -185,6 +511,7 @@ export const EXEMPLARS: readonly Exemplar[] = [
   },
   {
     id: "aws",
+    type: "architecture",
     title: "AWS multi-AZ",
     match: /\b(aws|amazon|ec2|rds|s3|vpc|lambda|sqs|cloudfront|route ?53|multi[- ]?az)\b/i,
     teaches: "AWS icons, VPC > AZ grid with subnets per tier, a spanning load balancer, replication as its own kind",
@@ -228,6 +555,7 @@ export const EXEMPLARS: readonly Exemplar[] = [
   },
   {
     id: "kubernetes",
+    type: "architecture",
     title: "Kubernetes service",
     match: /\b(k8s|kubernetes|cluster|pods?|deployments?|ingress|helm|namespace|eks|gke|aks)\b/i,
     teaches: "cluster > namespace zones, one node per Deployment with replicas in the subtitle (search_stencils for Kubernetes icons when the pack is installed), typography for a report look",
@@ -258,15 +586,29 @@ export const EXEMPLARS: readonly Exemplar[] = [
       kinds: { Async: { style: "dashed", head: "triangle_outline" }, "Third-party API": { style: "dotted" } },
     },
   },
+  ...TYPE_EXEMPLARS,
 ];
 
-/** The example that fits a request best (by its words), else the 3-tier web app. */
-export function exemplarFor(text: string): Exemplar {
-  const byId = (id: string) => EXEMPLARS.find((e) => e.id === id)!;
-  return EXEMPLARS.find((e) => e.id !== "flow" && e.match.test(text)) ?? (byId("flow").match.test(text) ? byId("flow") : byId("web"));
+/**
+ * The example for a diagram type: architecture and network ones by the request's words (AWS,
+ * Kubernetes, events, ...), the others one per type. Null when nothing fits (better no example than
+ * one of the wrong kind: every diagram would come out looking like it).
+ */
+export function exemplarForType(type: DiagramType, text: string): Exemplar | null {
+  const ofType = EXEMPLARS.filter((e) => e.type === type);
+  if (type === "architecture" || type === "network") {
+    return ofType.find((e) => e.id !== "flow" && e.match.test(text)) ?? ofType.find((e) => e.match.test(text)) ?? (type === "network" ? (ofType[0] ?? null) : null);
+  }
+  return ofType[0] ?? null;
+}
+
+/** The example that fits a request best: by the diagram type its words point at (classifyRequest). */
+export function exemplarFor(text: string): Exemplar | null {
+  const guess = classifyRequest(text);
+  return guess ? exemplarForType(guess.type, text) : null;
 }
 
 /** One example as prompt text: what it teaches and its spec as compact JSON. */
 export function exemplarText(e: Exemplar): string {
-  return `Example of a showcase build_diagram spec ("${e.title}": ${e.teaches}). Adapt its style, not its content:\n${JSON.stringify(e.spec)}`;
+  return `Example build_diagram spec for a ${e.type} diagram ("${e.title}": ${e.teaches}). Adapt its style, not its content:\n${JSON.stringify(e.spec)}`;
 }

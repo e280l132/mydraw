@@ -1,0 +1,66 @@
+{
+ "type": "concept",
+ "title": "Photosynthesis",
+ "nodes": [
+  {
+   "id": "plant",
+   "label": "Plant"
+  },
+  {
+   "id": "light",
+   "label": "Sunlight"
+  },
+  {
+   "id": "co2",
+   "label": "CO2"
+  },
+  {
+   "id": "water",
+   "label": "Water"
+  },
+  {
+   "id": "chl",
+   "label": "Chlorophyll"
+  },
+  {
+   "id": "glu",
+   "label": "Glucose"
+  },
+  {
+   "id": "o2",
+   "label": "Oxygen"
+  }
+ ],
+ "edges": [
+  {
+   "from": "plant",
+   "to": "chl",
+   "label": "contains"
+  },
+  {
+   "from": "chl",
+   "to": "light",
+   "label": "absorbs"
+  },
+  {
+   "from": "plant",
+   "to": "co2",
+   "label": "takes in"
+  },
+  {
+   "from": "plant",
+   "to": "water",
+   "label": "draws up"
+  },
+  {
+   "from": "plant",
+   "to": "glu",
+   "label": "makes"
+  },
+  {
+   "from": "plant",
+   "to": "o2",
+   "label": "releases"
+  }
+ ]
+}

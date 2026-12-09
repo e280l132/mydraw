@@ -14,5 +14,15 @@
   { "id": "ml-serving", "prompt": "ML platform: a feature store fed by batch and streaming jobs, a training cluster that writes models to a model registry, a serving layer with an online inference API behind a load balancer, monitoring for drift that triggers retraining." },
   { "id": "saas-multitenant", "prompt": "Multi-tenant SaaS: customers reach a global load balancer, then regional API clusters in US and EU; each region has its own Postgres primary with a read replica and a Redis cache; a shared billing service talks to Stripe; logs go to a central observability stack." },
   { "id": "checkout-flow", "prompt": "Checkout flow as a process: customer adds to cart, signs in or continues as guest, enters shipping, chooses payment; payment succeeds or fails (retry up to 3 times); on success the order is confirmed and an email is sent." },
-  { "id": "iot", "prompt": "IoT: sensors in factories send MQTT to edge gateways, gateways forward to AWS IoT Core, rules route data to Timestream for time series and to S3 for archives, a Lambda raises alerts through SNS, Grafana shows dashboards." }
+  { "id": "iot", "prompt": "IoT: sensors in factories send MQTT to edge gateways, gateways forward to AWS IoT Core, rules route data to Timestream for time series and to S3 for archives, a Lambda raises alerts through SNS, Grafana shows dashboards." },
+  {"id": "org-chart", "prompt": "Org chart for our 40-person company: CEO; VPs of Engineering, Sales and Operations; under Engineering the Platform, Web and Mobile teams; under Sales the Enterprise and SMB teams; under Operations Finance and People."},
+  {"id": "mind-map", "prompt": "Brainstorm a mind map for planning our team offsite: venue, agenda, travel, budget, activities and follow-up, with a few ideas under each."},
+  {"id": "oauth-seq", "prompt": "Sequence diagram of the OAuth 2.0 authorization code flow with PKCE between the browser, our SPA, the authorization server and the resource API."},
+  {"id": "ticket-states", "prompt": "State machine for a support ticket: new, triaged, in progress, waiting on customer, resolved, closed, reopened, with the events that move it between states."},
+  {"id": "blog-erd", "prompt": "ER diagram for a blog: users, posts, comments, tags and a post_tags join table, with keys and cardinalities."},
+  {"id": "roadmap", "prompt": "Timeline of our 2026 product roadmap: Q1 billing revamp and SSO, Q2 mobile app beta, Q3 EU data region and public API, Q4 marketplace launch."},
+  {"id": "refund-flowchart", "prompt": "Flowchart for deciding whether to approve a refund request: purchase date, item condition, receipt, manager approval for amounts over $500."},
+  {"id": "onboarding-lanes", "prompt": "Cross-functional swimlane process for onboarding a new hire across HR, IT, the hiring manager and the new hire, from signed offer to first week."},
+  {"id": "crm-hub", "prompt": "Our CRM and its integrations: email, calendar, billing, support desk, Slack, the data warehouse, the website forms and the marketing automation tool."},
+  {"id": "devops-cycle", "prompt": "The DevOps lifecycle as a loop: plan, code, build, test, release, deploy, operate, monitor, and back to plan."}
 ]

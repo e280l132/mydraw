@@ -1,0 +1,63 @@
+{
+ "type": "hub",
+ "title": "CRM integrations",
+ "nodes": [
+  {
+   "id": "crm",
+   "label": "CRM"
+  },
+  {
+   "id": "mail",
+   "label": "Email"
+  },
+  {
+   "id": "cal",
+   "label": "Calendar"
+  },
+  {
+   "id": "bill",
+   "label": "Billing"
+  },
+  {
+   "id": "chat",
+   "label": "Chat"
+  },
+  {
+   "id": "bi",
+   "label": "BI dashboards"
+  },
+  {
+   "id": "web",
+   "label": "Website forms"
+  }
+ ],
+ "edges": [
+  {
+   "from": "crm",
+   "to": "mail",
+   "label": "sync"
+  },
+  {
+   "from": "crm",
+   "to": "cal"
+  },
+  {
+   "from": "bill",
+   "to": "crm",
+   "label": "invoices"
+  },
+  {
+   "from": "crm",
+   "to": "chat"
+  },
+  {
+   "from": "crm",
+   "to": "bi"
+  },
+  {
+   "from": "web",
+   "to": "crm",
+   "label": "leads"
+  }
+ ]
+}

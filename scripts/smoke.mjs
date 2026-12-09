@@ -1943,6 +1943,67 @@ await call("update_elements", { updates: [{ id: "zn", label: "Late title" }] });
 scene = await call("get_scene");
 assert.ok(JSON.stringify(scene).includes("Late title"), "label added to a zone without a title");
 
+step("MCP: build_diagram types (mind map, sequence, timeline, state, ERD) and auto_layout type");
+await call("new_drawing", { title: "Types" });
+const mm = await call("build_diagram", {
+  type: "mindmap",
+  title: "Plan",
+  nodes: [{ id: "mc", label: "Launch" }, { id: "m1", label: "Marketing" }, { id: "m1a" }, { id: "m2", label: "Product" }, { id: "m2a" }, { id: "m3", label: "Support" }, { id: "m4", label: "Sales" }],
+  edges: [{ from: "mc", to: "m1" }, { from: "m1", to: "m1a" }, { from: "mc", to: "m2" }, { from: "m2", to: "m2a" }, { from: "mc", to: "m3" }, { from: "mc", to: "m4" }],
+});
+assert.equal(mm.type, "mindmap", "build_diagram reports its type");
+scene = await call("get_scene");
+const mcX = el("mc").x + el("mc").width / 2;
+const sides = ["m1", "m2", "m3", "m4"].map((id) => Math.sign(el(id).x + el(id).width / 2 - mcX));
+assert.ok(sides.includes(1) && sides.includes(-1), "mind map branches on both sides of the centre");
+assert.notEqual(el("m1").backgroundColor, el("m2").backgroundColor, "mind map branches get their own colours");
+const mmSpec = await call("get_diagram_spec", { diagram: mm.diagram });
+assert.equal(mmSpec.spec.type, "mindmap", "the stored spec keeps the type");
+assert.equal(mmSpec.spec.algorithm, undefined, "the stored spec leaves out what the type filled in");
+const seqd = await call("build_diagram", {
+  type: "sequence",
+  title: "Login",
+  x: 0,
+  y: 900,
+  nodes: [{ id: "su", label: "User" }, { id: "sa", label: "App" }, { id: "sd", label: "DB" }],
+  edges: [{ id: "sm1", from: "su", to: "sa", label: "login" }, { from: "sa", to: "sd", label: "query" }, { from: "sd", to: "sa", label: "row", reply: true }, { from: "sa", to: "su", label: "ok", reply: true }],
+});
+assert.equal(seqd.type, "sequence");
+assert.equal(seqd.messages, 4, "sequence diagram draws one message per edge");
+scene = await call("get_scene");
+assert.ok(el("su").x < el("sa").x && el("sa").x < el("sd").x, "participants left to right in order");
+const tl = await call("build_diagram", {
+  type: "timeline",
+  x: 1400,
+  y: 0,
+  nodes: [{ id: "t2", label: "Beta", data: { date: "2025-06" } }, { id: "t1", label: "Alpha", data: { date: "2025-02" } }, { id: "t3", label: "GA", data: { date: "2025-10" } }],
+});
+scene = await call("get_scene");
+assert.ok(el("t1").x < el("t2").x && el("t2").x < el("t3").x, "timeline sorts events by date");
+assert.ok(tl.nodes.length === 3);
+await call("build_diagram", {
+  type: "state",
+  x: 1400,
+  y: 600,
+  nodes: [{ id: "s0", shape: "start" }, { id: "so", label: "Open" }, { id: "sc", label: "Closed" }, { id: "s9", shape: "end" }],
+  edges: [{ from: "s0", to: "so" }, { from: "so", to: "so", label: "edit" }, { from: "so", to: "sc", label: "close" }, { from: "sc", to: "s9" }],
+});
+const er = await call("build_diagram", {
+  type: "erd",
+  x: 1400,
+  y: 1200,
+  nodes: [{ id: "eu", label: "users", fields: ["id PK", "email"] }, { id: "eo", label: "orders", fields: ["id PK", "user_id FK"] }],
+  edges: [{ from: "eu", to: "eo", cardinality: "1-n" }],
+});
+scene = await call("get_scene");
+const erArrow = scene.elements.find((e) => e.type === "arrow" && er.edges.includes(e.id));
+assert.ok(erArrow && /crowfoot/.test(JSON.stringify(erArrow)), "ERD cardinality gives crow's-foot ends");
+const lo = await call("auto_layout", { type: "hierarchy", ids: ["mc", "m1", "m1a", "m2", "m2a", "m3", "m4"] });
+assert.ok(lo, "auto_layout takes a diagram type");
+await call("zoom_to_fit");
+await page.screenshot({ path: path.join(shots, "mcp-types.png") });
+await call("activate_drawing", { drawing: "Fixes" });
+
 step("MCP: zone contents follow the zone; auto_layout moves the legend; edges clear zone titles");
 scene = await call("get_scene");
 const pBefore = el("p").x;
@@ -4847,7 +4908,7 @@ await page.click(`${LIVE_PANEL} .md-layout-btn[data-layout="flow-right"]`);
 await waitFor(async () => new Set((await lbBoxes()).map((b) => b[1])).size === 1, "panel Flow right makes a row");
 await page.click(`${LIVE_PANEL} .md-layout-open`);
 await page.waitForSelector('.md-more-pop[data-more-pop="layout"] .md-layout-tile[data-layout="grid"]');
-assert.equal(await page.locator('.md-more-pop[data-more-pop="layout"] .md-layout-tile').count(), 9, "popover lists all nine layouts");
+assert.equal(await page.locator('.md-more-pop[data-more-pop="layout"] .md-layout-tile').count(), 11, "popover lists all eleven layouts");
 await page.click('.md-more-pop[data-more-pop="layout"] .md-layout-tile[data-layout="grid"]');
 await waitFor(async () => new Set((await lbBoxes()).map((b) => b[1])).size > 1, "popover Grid packs the row into rows");
 await page.screenshot({ path: path.join(shots, "layout-section.png") });

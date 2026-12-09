@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { app, type WebContents } from "electron";
-import { askStdin, changedDrawing, checkFindings, checkPrompt, claudeArgs, mcpConfigFor, normalizeAskRequest, parseStreamLine, stderrSummary, wantsCheck, type AskEvent, type AskRequest, type CheckIssue } from "../../shared/askClaude";
+import { askStdin, builtDiagram, changedDrawing, checkFindings, checkPrompt, claudeArgs, mcpConfigFor, normalizeAskRequest, parseStreamLine, stderrSummary, wantsCheck, type AskEvent, type AskRequest, type CheckIssue } from "../../shared/askClaude";
 import { READ_ONLY_TOOLS } from "../../shared/agent";
 import { platform } from "./platform";
 import { claudeEnv, findClaude } from "./setup";
@@ -150,16 +150,26 @@ export async function askStart(raw: unknown, target: WebContents, check?: AskChe
     if (run.cancelled || !one.done) return finishRun({ type: "cancelled", runId: id });
     // The check round: lint + design rules on the drawing; problems go back to the same session once.
     let findings: string[] = [];
+    // A diagram built in this run also gets the look-again round (does its type and layout fit?), problems or not.
+    let built = false;
     if (check && one.done.sessionId && wantsCheck(req, one.done.ok, changedDrawing(one.toolNames, READ_ONLY_TOOLS))) {
+      built = builtDiagram(one.toolNames);
       try {
         findings = checkFindings(await check(req.drawing.id), req.selection);
       } catch {
         findings = []; // a drawing closed meanwhile: nothing to check
+        built = false;
       }
     }
-    if (!findings.length || run.cancelled) return finishRun({ ...one.done, tools });
+    if ((!findings.length && !built) || run.cancelled) return finishRun({ ...one.done, tools });
     first = one.done;
-    send({ type: "text", runId: id, text: `The app checked the drawing and found ${findings.length} thing${findings.length === 1 ? "" : "s"} to fix; asking Claude to fix ${findings.length === 1 ? "it" : "them"}.` });
+    send({
+      type: "text",
+      runId: id,
+      text: findings.length
+        ? `The app checked the drawing and found ${findings.length} thing${findings.length === 1 ? "" : "s"} to fix; asking Claude to fix ${findings.length === 1 ? "it" : "them"}.`
+        : "Asking Claude to look at the new diagram once more.",
+    });
     const two = await round({ ...req, resume: one.done.sessionId, followUp: checkPrompt(findings), image: undefined });
     if (run.finished) return;
     if (run.cancelled) return finishRun({ type: "cancelled", runId: id });

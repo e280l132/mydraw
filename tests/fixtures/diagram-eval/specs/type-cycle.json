@@ -1,0 +1,48 @@
+{
+ "type": "cycle",
+ "title": "Release cycle",
+ "nodes": [
+  {
+   "id": "plan",
+   "label": "Plan"
+  },
+  {
+   "id": "build",
+   "label": "Build"
+  },
+  {
+   "id": "test",
+   "label": "Test"
+  },
+  {
+   "id": "release",
+   "label": "Release"
+  },
+  {
+   "id": "learn",
+   "label": "Measure & learn"
+  }
+ ],
+ "edges": [
+  {
+   "from": "plan",
+   "to": "build"
+  },
+  {
+   "from": "build",
+   "to": "test"
+  },
+  {
+   "from": "test",
+   "to": "release"
+  },
+  {
+   "from": "release",
+   "to": "learn"
+  },
+  {
+   "from": "learn",
+   "to": "plan"
+  }
+ ]
+}

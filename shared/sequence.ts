@@ -272,3 +272,48 @@ export function sequenceLayout(seq: Sequence, m: SequenceMetrics): SequenceLayou
 function groupsAbove(seq: Sequence, g: SequenceGroup): number {
   return seq.groups.filter((o) => o !== g && o.first === g.first && o.depth > g.depth).length;
 }
+
+// ---------- from a build_diagram spec ----------
+
+/** The parts of a diagram spec a sequence is read from (nodes = participants, edges = messages). */
+export interface SequenceSpec {
+  title?: string;
+  nodes: readonly { id: string; label?: string }[];
+  edges?: readonly { id?: string; from: string; to: string; label?: string; step?: number; reply?: boolean; style?: string }[];
+}
+
+/**
+ * A sequence from a build_diagram spec of type "sequence": every node a participant (in the
+ * spec's order), every edge a message, in the edges' order (or by `step` when edges have steps);
+ * `reply: true` (or a dashed edge) is an answer.
+ */
+export function specToSequence(spec: SequenceSpec): Sequence {
+  const ids = new Set(spec.nodes.map((n) => n.id));
+  const warnings: string[] = [];
+  const edges = (spec.edges ?? [])
+    .map((e, i) => ({ e, i }))
+    .filter(({ e }) => {
+      if (ids.has(e.from) && ids.has(e.to)) return true;
+      warnings.push(`message ${e.id ?? `${e.from}->${e.to}`}: both ends must be participants (nodes)`);
+      return false;
+    })
+    .sort((a, b) => (a.e.step ?? Infinity) - (b.e.step ?? Infinity) || a.i - b.i);
+  const messages: Message[] = edges.map(({ e }, i) => ({
+    from: e.from,
+    to: e.to,
+    label: e.label ?? "",
+    ...(e.id ? { arrow: e.id } : {}),
+    flowId: "spec",
+    step: i + 1,
+    depth: 0,
+    ...(e.reply || /dash/.test(e.style ?? "") ? { reply: true } : {}),
+  }));
+  return {
+    name: spec.title ?? "Sequence",
+    participants: spec.nodes.map((n) => ({ id: n.id, label: n.label ?? n.id, isZone: false })),
+    messages,
+    groups: [],
+    activations: activationsOf(messages),
+    warnings,
+  };
+}

@@ -1,0 +1,78 @@
+{
+ "type": "state",
+ "title": "Order states",
+ "nodes": [
+  {
+   "id": "s",
+   "shape": "start"
+  },
+  {
+   "id": "new",
+   "label": "New"
+  },
+  {
+   "id": "paid",
+   "label": "Paid"
+  },
+  {
+   "id": "shipped",
+   "label": "Shipped"
+  },
+  {
+   "id": "done",
+   "label": "Delivered"
+  },
+  {
+   "id": "cancel",
+   "label": "Cancelled"
+  },
+  {
+   "id": "e",
+   "shape": "end"
+  }
+ ],
+ "edges": [
+  {
+   "from": "s",
+   "to": "new"
+  },
+  {
+   "from": "new",
+   "to": "paid",
+   "label": "payment ok"
+  },
+  {
+   "from": "new",
+   "to": "new",
+   "label": "retry payment"
+  },
+  {
+   "from": "new",
+   "to": "cancel",
+   "label": "timeout"
+  },
+  {
+   "from": "paid",
+   "to": "shipped",
+   "label": "dispatched"
+  },
+  {
+   "from": "paid",
+   "to": "cancel",
+   "label": "refund"
+  },
+  {
+   "from": "shipped",
+   "to": "done",
+   "label": "signed for"
+  },
+  {
+   "from": "done",
+   "to": "e"
+  },
+  {
+   "from": "cancel",
+   "to": "e"
+  }
+ ]
+}

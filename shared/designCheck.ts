@@ -5,6 +5,7 @@
 // (design-* rules) and Ask Claude can send it back for one more round of fixes.
 import { hexToRgb } from "./colorMath";
 import { PALETTES, resolveColor } from "./palettes";
+import { isDiagramType, isInfraType } from "./diagramTypes";
 
 export const DESIGN_RULES = ["design-title", "design-legend", "design-hierarchy", "design-fonts", "design-contrast", "design-tiny-text", "design-text-overflow", "design-plain"] as const;
 export type DesignRule = (typeof DESIGN_RULES)[number];
@@ -127,8 +128,22 @@ export function readable(fg: string, bg: string | undefined, min = 4.5): string 
 const short = (s: string) => (s.length > 30 ? `${s.slice(0, 29)}…` : s);
 
 /** Check how a diagram looks. `background` is the canvas colour (default white). */
-export function designCheck(elements: readonly DesignEl[], opts: { background?: string; familyOf?: (fontFamily: number) => string | undefined } = {}): DesignResult {
+/** The type of the build_diagram diagram(s) among the elements, when they agree on one. */
+export function diagramTypeIn(elements: readonly DesignEl[]): string | undefined {
+  const types = new Set<string>();
+  for (const e of elements) {
+    const spec = e.customData?.mydrawDiagramSpec as { type?: unknown } | undefined;
+    if (spec && typeof spec === "object") types.add(typeof spec.type === "string" ? spec.type : "architecture");
+  }
+  return types.size === 1 ? [...types][0] : undefined;
+}
+
+export function designCheck(elements: readonly DesignEl[], opts: { background?: string; familyOf?: (fontFamily: number) => string | undefined; type?: string } = {}): DesignResult {
   const live = elements.filter((e) => !e.isDeleted);
+  // The diagram's type (build_diagram `type`, else the stored spec's): a mind map, org chart or
+  // timeline is not judged by the architecture rules (role colours, legend, arrow hierarchy).
+  const type = opts.type ?? diagramTypeIn(live);
+  const infra = isInfraType(isDiagramType(type) ? type : undefined);
   const map = new Map(live.map((e) => [e.id, e]));
   const issues: DesignIssue[] = [];
   const push = (rule: DesignRule, ids: string[], message: string, fix: string) => issues.push({ rule, severity: DESIGN_SEVERITY[rule], ids, message, fix });
@@ -143,7 +158,7 @@ export function designCheck(elements: readonly DesignEl[], opts: { background?: 
   const big = nodes.length >= MIN_NODES;
 
   // Title: a free text clearly larger than the labels, above the diagram.
-  if (big) {
+  if (big && type !== "mindmap") {
     const labelSize = Math.max(0, ...texts.filter((t) => t.containerId).map((t) => t.fontSize ?? 0));
     const hasTitle = texts.some((t) => !t.containerId && !t.customData?.mydrawZoneTitle && (t.fontSize ?? 0) >= Math.max(24, labelSize + 6));
     if (!hasTitle) push("design-title", [nodes[0].id], "No title: a reader can't tell what the diagram is about at a glance", "give build_diagram a `title` (and `subtitle`), or add_elements a text of 28-34 px above the diagram");
@@ -153,12 +168,12 @@ export function designCheck(elements: readonly DesignEl[], opts: { background?: 
   // Icon nodes explain themselves (icon + caption): only shape nodes' role colours need a key.
   const roles = new Set(nodes.filter((n) => n.customData?.mydrawNode !== "icon").map((n) => n.customData?.mydrawRole).filter((r) => typeof r === "string"));
   const kinds = new Set(arrows.map((a) => a.customData?.mydrawKind).filter((k) => typeof k === "string"));
-  if (big && (roles.size >= 3 || kinds.size >= 2) && !live.some(isLegend)) {
+  if (infra && big && (roles.size >= 3 || kinds.size >= 2) && !live.some(isLegend)) {
     push("design-legend", [nodes[0].id], `${kinds.size >= 2 ? `${kinds.size} arrow kinds` : `${roles.size} node roles`} but no legend`, "add_legend (or build_diagram legend: true)");
   }
 
   // Hierarchy: many arrows, all the same weight, no kinds: nothing says which path matters.
-  if (arrows.length > 6) {
+  if (infra && arrows.length > 6) {
     const widths = new Set(arrows.map((a) => a.strokeWidth ?? 2));
     const colours = new Set(arrows.map((a) => (a.strokeColor ?? "").toLowerCase()));
     if (widths.size === 1 && colours.size === 1) {
@@ -212,7 +227,7 @@ export function designCheck(elements: readonly DesignEl[], opts: { background?: 
 
   // Plain: shapes all white (or all one fill) and no icons: a colourless block diagram.
   const shapes = nodes.filter((n) => n.customData?.mydrawNode !== "icon");
-  if (big && shapes.length === nodes.length) {
+  if (infra && big && shapes.length === nodes.length) {
     const fills = new Set(shapes.map((s) => (s.backgroundColor ?? "transparent").toLowerCase()));
     if (fills.size === 1) {
       push("design-plain", [shapes[0].id], "Every node has the same fill and there are no icons: nothing tells the parts apart", "colour nodes by role (build_diagram look polished, or the polish_diagram recipe) and use icons for known products (search_stencils)");

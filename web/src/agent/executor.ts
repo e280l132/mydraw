@@ -87,7 +87,8 @@ import { ALIGN_EDGES, alignMoves, distributeMoves, isAlignEdge, type UnitMove } 
 import { isPinned, withPin } from "../../../shared/pin";
 import { titleRuleWidths } from "../../../shared/titleRule";
 import { heldInScene, pinChanges, pinUnits } from "../pinOps";
-import { autoLayout, tidyDrawing, buildDiagram, buildLegend, diagramsIn, loadIconImage, makeIconNode } from "./diagram";
+import { autoLayout, tidyDrawing, buildDiagram, buildLegend, defaultRouting, diagramsIn, loadIconImage, makeIconNode } from "./diagram";
+import { DIAGRAM_TYPES, isDiagramType, TYPE_PRESETS } from "../../../shared/diagramTypes";
 import { trueColorFile } from "../library/trueColor";
 import { parseDrawing, prepareSerialize, serializeScene } from "../scene";
 import { describeSnapshotTime } from "../../../shared/snapshots";
@@ -2074,6 +2075,15 @@ export function createAgentExecutor(host: AgentHost, reply: (r: { id: number; ok
         }
         if (p.algorithm !== undefined && !(ALGORITHMS as readonly unknown[]).includes(p.algorithm)) throw new Error(`algorithm must be one of ${ALGORITHMS.join(", ")}`);
         if (p.direction !== undefined && !["right", "down", "left", "up"].includes(String(p.direction))) throw new Error("direction must be right, down, left or up");
+        // A diagram type picks the layout that suits it (shared/diagramTypes.ts); explicit fields win.
+        if (p.type !== undefined) {
+          if (!isDiagramType(p.type)) throw new Error(`type must be one of ${DIAGRAM_TYPES.join(", ")}`);
+          if (p.type === "sequence") throw new Error("a sequence diagram is not a layout of these shapes: draw one with build_diagram {type: \"sequence\"} (or sequence_from_flow)");
+          const preset = TYPE_PRESETS[p.type];
+          p.algorithm ??= preset.algorithm ?? "layered";
+          p.direction ??= preset.direction;
+          p.routing ??= preset.routing ?? defaultRouting(p.algorithm as never);
+        }
         // Folded zones (item 23) are laid out open, then folded again.
         const r = await withFoldsOpen(api, (scene) => autoLayout(scene as never, api.getAppState(), {
           ids: Array.isArray(p.ids) ? strArray(p.ids, "ids") : undefined,

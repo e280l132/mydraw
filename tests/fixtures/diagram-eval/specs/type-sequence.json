@@ -1,0 +1,72 @@
+{
+ "type": "sequence",
+ "title": "OAuth authorization code flow",
+ "nodes": [
+  {
+   "id": "user",
+   "label": "User"
+  },
+  {
+   "id": "app",
+   "label": "Web app"
+  },
+  {
+   "id": "idp",
+   "label": "Identity provider"
+  },
+  {
+   "id": "api",
+   "label": "API"
+  }
+ ],
+ "edges": [
+  {
+   "from": "user",
+   "to": "app",
+   "label": "Sign in"
+  },
+  {
+   "from": "app",
+   "to": "idp",
+   "label": "Redirect /authorize"
+  },
+  {
+   "from": "idp",
+   "to": "user",
+   "label": "Login page"
+  },
+  {
+   "from": "user",
+   "to": "idp",
+   "label": "Credentials"
+  },
+  {
+   "from": "idp",
+   "to": "app",
+   "label": "Code",
+   "reply": true
+  },
+  {
+   "from": "app",
+   "to": "idp",
+   "label": "Exchange code"
+  },
+  {
+   "from": "idp",
+   "to": "app",
+   "label": "Tokens",
+   "reply": true
+  },
+  {
+   "from": "app",
+   "to": "api",
+   "label": "GET /me + token"
+  },
+  {
+   "from": "api",
+   "to": "app",
+   "label": "Profile",
+   "reply": true
+  }
+ ]
+}

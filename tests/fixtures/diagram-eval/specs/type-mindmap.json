@@ -1,0 +1,100 @@
+{
+ "type": "mindmap",
+ "title": "Launch plan",
+ "nodes": [
+  {
+   "id": "c",
+   "label": "Product launch"
+  },
+  {
+   "id": "mk",
+   "label": "Marketing"
+  },
+  {
+   "id": "mk1",
+   "label": "Blog post"
+  },
+  {
+   "id": "mk2",
+   "label": "Newsletter"
+  },
+  {
+   "id": "pr",
+   "label": "Product"
+  },
+  {
+   "id": "pr1",
+   "label": "Feature freeze"
+  },
+  {
+   "id": "pr2",
+   "label": "Beta feedback"
+  },
+  {
+   "id": "sp",
+   "label": "Support"
+  },
+  {
+   "id": "sp1",
+   "label": "FAQ"
+  },
+  {
+   "id": "sp2",
+   "label": "Status page"
+  },
+  {
+   "id": "sa",
+   "label": "Sales"
+  },
+  {
+   "id": "sa1",
+   "label": "Pricing page"
+  }
+ ],
+ "edges": [
+  {
+   "from": "c",
+   "to": "mk"
+  },
+  {
+   "from": "mk",
+   "to": "mk1"
+  },
+  {
+   "from": "mk",
+   "to": "mk2"
+  },
+  {
+   "from": "c",
+   "to": "pr"
+  },
+  {
+   "from": "pr",
+   "to": "pr1"
+  },
+  {
+   "from": "pr",
+   "to": "pr2"
+  },
+  {
+   "from": "c",
+   "to": "sp"
+  },
+  {
+   "from": "sp",
+   "to": "sp1"
+  },
+  {
+   "from": "sp",
+   "to": "sp2"
+  },
+  {
+   "from": "c",
+   "to": "sa"
+  },
+  {
+   "from": "sa",
+   "to": "sa1"
+  }
+ ]
+}

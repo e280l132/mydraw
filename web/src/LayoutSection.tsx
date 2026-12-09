@@ -115,6 +115,25 @@ export const LAYOUT_ICONS: Record<LayoutKindId, ReactElement> = {
       <path d="M12 6.5V12M4 17.5V12h16v5.5M12 12v5.5" />
     </Svg>
   ),
+  mindmap: (
+    <Svg>
+      <rect x="8.5" y="10" width="7" height="4" rx="2" />
+      <path d="M15.5 12c2 0 2-5 4-5M15.5 12c2 0 2 5 4 5M8.5 12c-2 0-2-5-4-5M8.5 12c-2 0-2 5-4 5" />
+      <path d="M19.5 7h2M19.5 17h2M2.5 7h2M2.5 17h2" />
+    </Svg>
+  ),
+  timeline: (
+    <Svg>
+      <path d="M1.5 12h21" />
+      <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+      <circle cx="19" cy="12" r="1.2" fill="currentColor" />
+      <rect x="2" y="3" width="6" height="4" rx="1" />
+      <rect x="9" y="17" width="6" height="4" rx="1" />
+      <rect x="16" y="3" width="6" height="4" rx="1" />
+      <path d="M5 7v4M12 13v4M19 7v4" />
+    </Svg>
+  ),
   grid: (
     <Svg>
       <rect x="3" y="3" width="7.5" height="7.5" rx="1" />

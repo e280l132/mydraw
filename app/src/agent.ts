@@ -1,6 +1,7 @@
 // Agent command dispatcher (main process). Library and file-system methods run here; everything
 // that touches a drawing is forwarded to the renderer, which owns the scene and runs commands one
 // at a time (see web/src/agent/executor.ts).
+import { TYPE_PRESETS } from "../../shared/diagramTypes";
 import { parseMermaidFlowchart } from "../../shared/mermaid";
 import { d2ToSpec } from "../../shared/d2";
 import { structurizrToSpec } from "../../shared/structurizr";
@@ -154,7 +155,10 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
     const all = deps.store.getIndex().items;
     // Automatic icons: a plain node whose label is exactly an icon's name gets the icon.
     const autoIcons: Record<string, string> = {};
-    if (spec.autoIcons !== false) {
+    // Diagram types other than architecture / network turn them off (shared/diagramTypes.ts presets);
+    // this runs before the renderer applies the preset, so ask the preset here.
+    const presetIcons = spec.type ? TYPE_PRESETS[spec.type].autoIcons : undefined;
+    if (spec.autoIcons ?? presetIcons ?? true) {
       // The icon set the diagram's words point to (AWS words -> the AWS icons), when several have one.
       const words = [spec.title, spec.subtitle, ...spec.nodes.flatMap((n) => [n.label, n.subtitle]), ...(spec.zones ?? []).map((z) => z.label)].filter(Boolean).join(" ");
       const prefer = preferredIconSet(words);

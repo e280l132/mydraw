@@ -1,0 +1,81 @@
+{
+ "type": "flowchart",
+ "title": "Refund request",
+ "subtitle": "Support policy",
+ "nodes": [
+  {
+   "id": "start",
+   "label": "Start"
+  },
+  {
+   "id": "recv",
+   "label": "Customer asks for a refund"
+  },
+  {
+   "id": "days",
+   "label": "Within 30 days?"
+  },
+  {
+   "id": "used",
+   "label": "Item unused?"
+  },
+  {
+   "id": "full",
+   "label": "Full refund"
+  },
+  {
+   "id": "credit",
+   "label": "Store credit"
+  },
+  {
+   "id": "deny",
+   "label": "Explain policy"
+  },
+  {
+   "id": "end",
+   "label": "End"
+  }
+ ],
+ "edges": [
+  {
+   "from": "start",
+   "to": "recv"
+  },
+  {
+   "from": "recv",
+   "to": "days"
+  },
+  {
+   "from": "days",
+   "to": "used",
+   "label": "yes"
+  },
+  {
+   "from": "days",
+   "to": "deny",
+   "label": "no"
+  },
+  {
+   "from": "used",
+   "to": "full",
+   "label": "yes"
+  },
+  {
+   "from": "used",
+   "to": "credit",
+   "label": "no"
+  },
+  {
+   "from": "full",
+   "to": "end"
+  },
+  {
+   "from": "credit",
+   "to": "end"
+  },
+  {
+   "from": "deny",
+   "to": "end"
+  }
+ ]
+}

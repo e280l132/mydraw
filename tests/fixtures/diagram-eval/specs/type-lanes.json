@@ -1,0 +1,81 @@
+{
+ "type": "process",
+ "title": "Purchase approval",
+ "lanes": {
+  "title": "Purchasing",
+  "lanes": [
+   {
+    "id": "emp",
+    "label": "Employee"
+   },
+   {
+    "id": "mgr",
+    "label": "Manager"
+   },
+   {
+    "id": "fin",
+    "label": "Finance"
+   }
+  ]
+ },
+ "nodes": [
+  {
+   "id": "req",
+   "label": "Submit request",
+   "lane": "emp"
+  },
+  {
+   "id": "review",
+   "label": "Review",
+   "lane": "mgr"
+  },
+  {
+   "id": "ok",
+   "label": "Over budget?",
+   "lane": "mgr"
+  },
+  {
+   "id": "cfo",
+   "label": "CFO sign-off",
+   "lane": "fin"
+  },
+  {
+   "id": "po",
+   "label": "Issue PO",
+   "lane": "fin"
+  },
+  {
+   "id": "notify",
+   "label": "Get notified",
+   "lane": "emp"
+  }
+ ],
+ "edges": [
+  {
+   "from": "req",
+   "to": "review"
+  },
+  {
+   "from": "review",
+   "to": "ok"
+  },
+  {
+   "from": "ok",
+   "to": "cfo",
+   "label": "yes"
+  },
+  {
+   "from": "ok",
+   "to": "po",
+   "label": "no"
+  },
+  {
+   "from": "cfo",
+   "to": "po"
+  },
+  {
+   "from": "po",
+   "to": "notify"
+  }
+ ]
+}

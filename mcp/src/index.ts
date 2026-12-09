@@ -6,6 +6,7 @@
 // (the app's Set up window, "Connect Claude Code", runs exactly that)
 // From a checkout (development): claude mcp add mydraw -- node ~/Projects/mydraw/mcp/dist/index.js
 import { EXEMPLARS, exemplarFor, exemplarText } from "../../shared/exemplars";
+import { DIAGRAM_TYPES, typeGuideLines } from "../../shared/diagramTypes";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { spawn } from "node:child_process";
@@ -219,14 +220,15 @@ const server = new McpServer(
       "mydraw is a local Excalidraw desktop app. These tools edit the open drawings live.",
       "Workflow: list_drawings / new_drawing / open_drawing -> get_scene to see ids -> add_elements, place_stencil, connect -> screenshot and lint_diagram to check the result -> save / export.",
       "Coordinates are scene pixels (y grows downward). Each tool call is one undo step for the user.",
-      "For a whole diagram use build_diagram (nodes, edges, zones -> automatic ELK layout, icons, elbow arrows, legend) or mermaid_to_scene / apply_template; then refine with the element tools.",
+      "For a whole diagram use build_diagram (nodes, edges, zones -> automatic layout, icons, connectors, legend) or mermaid_to_scene / apply_template; then refine with the element tools.",
+      `Pick the KIND of diagram first and give build_diagram its \`type\`: the type decides the layout (algorithm, direction), connectors, colours, meaningful shapes and whether there is a legend, so a mind map, an org chart, a timeline and a cloud architecture each look like what they are. Types:\n${typeGuideLines().join("\n")}\nExplicit spec fields (algorithm, direction, routing, look, palette, accent, legend) still win. With no type, build_diagram behaves as an architecture diagram but also tries a radial / circle / tree layout when the graph is clearly a hub, a ring or a branching tree (quality.shapeLayout).`,
       "Icons (AWS, Azure, GCP, Kubernetes, network, logos) come from the stencil library: search_stencils then place_stencil (or `icon` on a build_diagram node); connect arrows to the returned node id. Icons can be hand-drawn: iconStyle hand-drawn on place_stencil / update_elements / build_diagram nodes (build_diagram look sketch does it for every icon).",
       "Zones (VPC, subnet, VLAN, ...) are locked tinted boxes; moving a zone moves what is inside it. Give zones a `kind` (vpc, az, subnet-public, subnet-private, cluster, network, ...) for conventional colours; subnets per availability zone go in a build_diagram `grid` (rows = tiers, columns = AZs). get_conventions has the drawing conventions for AWS, Azure, GCP, Kubernetes, networks and software flows.",
       "Tidying: `tidy` keeps the arrangement (lines up rows/columns, evens gaps, fixes overlaps); auto_layout re-lays out (onlyIfBetter: true keeps a drawing that is already good); align (edge left|center|right|top|middle|bottom, optional `to`) and distribute (axis, optional gap) for peers. Each id moves with its group, label or zone contents. Judge by meaning too (entry points first, data stores last, peers in a row): the tidy_diagram prompt has the full recipe.",
       "Pins: `pin {ids}` (or pinned: true on add_elements / update_elements / build_diagram nodes and zones) keeps a shape, icon node, group or zone where it is: auto_layout, tidy, align, distribute, snap and build_diagram rebuilds never move or resize it (a pinned zone keeps its contents too) and arrange the rest around it; align uses a pinned element as the reference. get_scene shows pinned: true; layout results list `kept`. Pin what the user placed by hand before re-laying out; move / update_elements still move pinned elements when asked, and pin a node of a built diagram they place (result `pinned`), so a rebuild keeps it.",
       "Draw clean diagrams: about 40 arrows at most, one arrow to a zone instead of many to its nodes, labels only on short arrows, one colour per kind of relationship. After build_diagram read `quality` (and `advice`), run lint_diagram (it finds arrows on top of each other or through nodes, labels in the way; fix:true repairs labels and re-routes) and look at a screenshot before telling the user it is done. Save the drawing to a file when it is finished: an unsaved drawing is lost if the app quits.",
       "Styling beyond Excalidraw's own: fillStyle patterns (hachure, cross-hatch, solid, zigzag, zigzag-line, dots, dashed; fillPattern {weight, gap} sets the hatch line width and spacing apart from the border), gradient fills on rectangles/diamonds/ellipses (`gradient`: a preset like \"sky\" or {from, to, kind: linear|radial, angle}), extra dash styles (strokeStyle short-dash, long-dash, dash-dot, dash-dot-dot, fine-dot, sparse-dot), shadow kinds (drop, inner, layered, extrude = 3D, contact = ground; presets soft, drop, lifted, hard, glow, long, inner, elevated, neon, extrude, float) and text outlines. They work in add_elements, update_elements, build_diagram nodes/edges/zones and style presets, and show in every export.",
-      "Make diagrams look good: build_diagram's default look (polished) colours nodes by role (give `role` when the guess would be wrong), soft shadows, firm strokes; mark the main path's arrows weight primary and give each relationship a kind (own colour/dash) and a legend. To restyle an existing drawing without moving anything, follow the polish_diagram prompt (it has the full design guide). Every diagram, however small, should look like a showcase piece: a title + subtitle, icons for named products (search_stencils {queries} once), roles, arrow kinds and a hero path; get_examples has example specs to copy the style from, and build_diagram's `design` (and lint_diagram's design-* rules) say what still looks plain.",
+      "Make diagrams look good, in the way their type calls for: architecture and network diagrams get colour by role (give `role` when the guess would be wrong), icons for named products (search_stencils {queries} once), arrow kinds with a legend and a hero path (weight primary); other types get their own look from `type` (branch colours, levels, one accent, start/end markers) and need no icons or legend. Every diagram gets a title (a subtitle when it helps). Vary the look by audience and tone: look professional + a serif title (typography {title: \"Merriweather Bold\"}) for reports, sketch for workshops and brainstorms, polished for slides; palette / accent change the colours. To restyle an existing drawing without moving anything, follow the polish_diagram prompt. get_examples {type} has an example spec per type, and build_diagram's `design` (and lint_diagram's design-* rules) say what still looks off.",
       "Copy a look from one element to others with copy_look {from, to, parts}: the fill (with its gradient or pattern) by default; add stroke, effects (shadow, opacity) or text (font, size, colour, outline of text or labels).",
       "Fonts: list_fonts, then fontFamily by name (\"Inter Bold\", \"Caveat\") on text, labels, update_elements and style presets. Node data (ip, hostname, vlan, role, owner, url, notes): set_properties / build_diagram `data`; review with get_inventory. A label may hold `%key%` placeholders (\"web-1\\n%ip%\", or build_diagram labelTemplate \"{label}\\n%ip%\"): the canvas shows the property value and updates when it changes (get_scene labelTemplate).",
       "Live status diagrams: set_rules (conditional formatting from properties: status = down -> red fill, badges), badges on nodes (status dots, value pills, progress bars), add_data_source (a CSV / JSON file or URL whose rows fill node properties live). Real infrastructure: import_infra (docker-compose, Docker, Portainer, Kubernetes, Terraform, Proxmox; refresh re-imports keeping the layout). A built diagram can be edited as code: get_diagram_code / set_diagram_code (YAML or Mermaid; also D2 and Structurizr), keeping what the user moved.",
@@ -239,7 +241,7 @@ const server = new McpServer(
       "Repeated parts (\"a standard server node: icon, label, status badge\"): make a component once and place linked copies. create_component {ids, name} turns elements into a component (they become its first instance); place_component {name, label, properties, x/y | right_of...} adds a copy (connect arrows to its `node`); build_diagram nodes take `component`. To change every copy: edit one instance's elements (update_elements, recolor, ...) then update_component {name, ids: [that instance's ids]}; each copy keeps its own label, properties and colours. list_components lists them; get_scene shows `instanceOf` on instance members.",
       "Title block / page numbers on every page: set_master {template: \"engineering\" | \"simple\" | \"network\", anchor: {corner, dx, dy}, fields: {title, author}} (or ids of elements you drew, with {page} / {pages} / {date} / {title} / {file} / {version} / {author} in their text) puts one locked copy on every frame; export {master: false} leaves it out; get_scene shows `master` and `masterOf` (the frame) on the copies.",
       "Layers: set_layer {layer: \"Physical\"} creates one; put things in it with layer on add_elements / update_elements / build_diagram nodes and zones; set_layer {layer, visible: false} hides it (left out of exports unless export layers: \"all\"); tags on elements + set_layer {tagFilter} show a subset. get_scene shows layer and tags per element.",
-      "Sequence diagrams: sequence_from_flow {flow} draws a flow (set_flow) as a sequence diagram in a frame beside the drawing: a lifeline per node, one message per step (direction from the step's arrow, caption as label), sub-flows as boxes; it is redrawn when the flow changes. Give each step one arrow (or its two nodes) for a clean message.",
+      "Sequence diagrams: build_diagram {type: \"sequence\"} draws one directly (nodes = participants in order, edges = messages top to bottom, reply: true = dashed answer). sequence_from_flow {flow} draws an existing flow (set_flow) as a sequence diagram in a frame beside the drawing: a lifeline per node, one message per step (direction from the step's arrow, caption as label), sub-flows as boxes; it is redrawn when the flow changes. Give each step one arrow (or its two nodes) for a clean message.",
       "Swimlanes (process / cross-functional flows: who does what): create_swimlanes {lanes: [\"Customer\", \"Sales\", \"Warehouse\"], orientation: \"horizontal\" (rows) | \"vertical\" (columns), title} makes a pool of lanes (zones of kind lane inside a zone of kind pool); put shapes in a lane with add_elements zone: <lane id> (or by position), or build the whole thing with build_diagram lanes {title, orientation, lanes: [{id, label}]} + node lane. update_swimlanes {pool, add | remove | move | resize | size | orientation} changes lanes (later lanes shift, contents move with their lane). get_scene shows `pool` {orientation, lanes} and `laneOf`.",
       "Big diagrams: fold_zone {id, folded: true} collapses a zone to its title bar (contents hidden, arrows end on the zone); build_diagram zones take folded: true; get_scene marks folded zones and hidden members.",
       "Tabular facts (IP plans, port maps, VLAN lists, host inventories, revision tables) go in a table, not a grid of boxes: add_table {rows, header?, x/y | right_of...} (or build_diagram `tables`), update_table {id, set: [{r, c, text}] | insertRow | deleteCol | rows | style...}. get_scene shows a table as one element of type \"table\" with `cells` and `cellIds` (style single cells with update_elements on those ids).",
@@ -370,11 +372,22 @@ tool(
 
 tool(
   "get_examples",
-  "Example build_diagram specs of showcase-quality diagrams (a simple flow, a data pipeline by stage, a 3-tier web app, AWS multi-AZ, Kubernetes), each with what it demonstrates. Read one before building a diagram to copy its style: title block, icons, roles, kinds, weights, zones, typography. Give `id` (flow, pipeline, web, aws, kubernetes) or `about` (the request) for the closest one; nothing = all.",
-  { id: z.enum(["flow", "pipeline", "web", "aws", "kubernetes"]).optional(), about: z.string().optional().describe("The request text, to pick the closest example") },
+  `Example build_diagram specs, one or more per diagram type (${[...new Set(EXEMPLARS.map((e) => e.type))].join(", ")}), each with what it demonstrates. Read the one for your type before building to copy its style. Give \`type\`, \`id\` (${EXEMPLARS.map((e) => e.id).join(", ")}) or \`about\` (the request) for the closest one; nothing = all.`,
+  {
+    type: z.enum(DIAGRAM_TYPES).optional().describe("Examples of this diagram type"),
+    id: z.string().optional().describe("One example by id"),
+    about: z.string().optional().describe("The request text, to pick the closest example"),
+  },
   async (args: Args) => {
-    const list = typeof args.id === "string" ? EXEMPLARS.filter((e) => e.id === args.id) : typeof args.about === "string" ? [exemplarFor(args.about)] : EXEMPLARS;
-    return list.map(exemplarText).join("\n\n");
+    const list =
+      typeof args.id === "string"
+        ? EXEMPLARS.filter((e) => e.id === args.id)
+        : typeof args.type === "string"
+          ? EXEMPLARS.filter((e) => e.type === args.type)
+          : typeof args.about === "string"
+            ? [exemplarFor(args.about)].filter((e): e is NonNullable<typeof e> => !!e)
+            : EXEMPLARS;
+    return list.length ? list.map(exemplarText).join("\n\n") : "No example matches; call get_examples with a type.";
   },
   { readOnlyHint: true },
 );
@@ -921,9 +934,10 @@ const node = z
     component: z.string().optional().describe("Name or id of a component of this drawing (list_components): the node becomes a linked instance of it; label = its own label, data = its own properties"),
     iconStyle: iconStyle.optional().describe("Hand-drawn icon or drawn shape: original, pen, marker, pencil, crayon, ink, line-art, hatch, wobble, or {preset, ...tweaks}. Default: pen when look is sketch, else original"),
     shape: z
-      .enum(["rectangle", "ellipse", "diamond", "cylinder", "cloud", "document", "queue", "actor", "server", "hexagon", "folder"])
+      .enum(["rectangle", "ellipse", "diamond", "start", "end", "cylinder", "cloud", "document", "queue", "actor", "server", "hexagon", "folder"])
       .optional()
-      .describe("For nodes without an icon (default rectangle). cylinder = database, cloud = internet/SaaS, queue = message queue, document = file/report, actor = person (label under it), server = server (label under it), hexagon = service, folder = storage"),
+      .describe("For nodes without an icon (default rectangle). diamond = decision, ellipse = start/end of a flowchart, start / end = a state machine's initial dot / final ring (no label), cylinder = database, cloud = internet/SaaS, queue = message queue, document = file/report, actor = person (label under it), server = server (label under it), hexagon = service, folder = storage"),
+    fields: z.array(z.string()).optional().describe('Data models (type erd): the entity\'s fields listed under its name, e.g. ["id PK", "user_id FK", "email varchar"]'),
     emphasis: z.enum(["primary", "muted"]).optional().describe("primary: thicker border and bold label (the main components); muted: grey and thin (external or less important)"),
     subtitle: z.string().optional().describe("Second, smaller grey line under the label, e.g. an IP address or a role"),
     shadow: shadowArg,
@@ -1011,6 +1025,8 @@ const edge = z.object({
   step: z.number().int().min(1).max(99).optional().describe("Step number in a request/data flow: a numbered badge on the arrow (describe the steps in the diagram's `steps`); numbered steps also make a playable flow"),
   fromLabel: z.string().optional().describe("Small label beside the arrow's start: the source port / interface (eth0, ge-0/0/1) or cardinality (1)"),
   toLabel: z.string().optional().describe("Small label beside the arrow's end: the target port / interface or cardinality (1..*)"),
+  cardinality: z.string().optional().describe('Data models: "1-1", "1-n", "n-n", "0-n" (start-end): crow\'s-foot ends'),
+  reply: z.boolean().optional().describe("Sequence diagrams: this message answers an earlier one (dashed, open head)"),
   jump: jumpArg,
   flow: flowArg.describe("Flow animation: the dashes of this arrow march toward the arrowhead (also via the edge's kind); false = none even if its kind flows"),
   shadow: shadowArg.describe("Shadow under the arrow, e.g. \"glow\" on the one path the diagram is about"),
@@ -1021,13 +1037,19 @@ const layoutOpts = {
   keepDirection: z.boolean().optional().describe("Never switch the flow direction (see direction)"),
   layoutChoice: z.number().int().min(0).max(99).optional().describe("0 (default): the best-measuring layout; n: the n-th next distinct candidate layout (result quality.layouts says how many there are; wraps). What the Other layout button sets; kept in the spec for rebuilds"),
   algorithm: z
-    .enum(["layered", "tree", "radial", "force", "grid", "circle", "orgchart"])
+    .enum(["layered", "tree", "radial", "force", "grid", "circle", "orgchart", "mindmap", "timeline"])
     .optional()
-    .describe("Default layered (best for flows and networks). tree: a hierarchy; radial: rings around the first node; force: organic; grid: packed rows; circle: everything on one ring (rings, peer meshes); orgchart: top-down tree with compact subtrees"),
+    .describe("Default: the type's (layered without a type: best for flows and networks). tree: a hierarchy; radial: rings around the first node; force: organic; grid: packed rows; circle: everything on one ring (cycles, peer meshes); orgchart: top-down tree with compact subtrees; mindmap: the first node in the centre, branches balanced left and right; timeline: nodes in order along an axis, cards above and below"),
   spacing: z.number().optional().describe("Space between nodes, default 60"),
-  routing: z.enum(["elbow", "straight", "curved"]).optional().describe("Connector style, default elbow"),
+  routing: z.enum(["elbow", "straight", "curved"]).optional().describe("Connector style. Default: the type's; else elbow for layered / tree / org chart, curved for radial, force, circle and mind maps, straight for timelines"),
 };
 const placeOpts = {
+  type: z
+    .enum(DIAGRAM_TYPES)
+    .optional()
+    .describe(`What kind of diagram this is; it sets the layout, connectors, colours, shapes and legend the spec leaves open (explicit fields win). ${DIAGRAM_TYPES.join(", ")}. Leave it out only for architecture diagrams`),
+  palette: z.enum(["role", "branch", "depth", "mono"]).optional().describe("Node colours: role (architecture: one hue per role), branch (each branch of a mind map its own hue), depth (levels of a hierarchy, strongest at the top), mono (one accent hue). Default: the type's"),
+  accent: z.string().optional().describe("Accent hue for depth / mono / branch palettes: blue, sky, cyan, teal, emerald, green, lime, amber, orange, tangerine, red, rose, pink, fuchsia, purple, violet, indigo, brown, slate, gray"),
   x: z.number().optional().describe("Top-left corner; default right of the existing content"),
   y: z.number().optional(),
   title: z.string().optional().describe("Title text above the diagram"),
@@ -1075,7 +1097,7 @@ tool(
   "build_diagram",
   [
     "Build a whole diagram in one step (one undo step): nodes (shapes or stencil icons with captions), edges (bound arrows) and zones (nested tinted boxes like VPC > subnet),",
-    "laid out automatically with ELK (layered by default) and connected with elbow arrows that re-route when nodes move. The main 'draw me X' tool.",
+    "laid out automatically and connected with arrows that re-route when nodes move. The main 'draw me X' tool. Set `type` (architecture, network, flowchart, process, hierarchy, mindmap, sequence, state, erd, timeline, cycle, hub, concept): it picks the layout (layered flow, org chart, mind map, timeline, radial, circle, force, sequence lifelines), the connectors (elbow, curved, straight) and the colours (by role, branch, level or one accent) that suit that kind of diagram.",
     "Ids you give become element ids. It tries several layouts, keeps the cleanest (arrows moved apart, labels on free stretches) and returns ids, bounds, warnings (e.g. icons not found) and `quality`:",
     "score (lower is better), arrowsOnTopOfEachOther, arrowsThroughNodes, labelsColliding, crossings and `advice` (what to change in the spec if it is crowded), and `design` {score 0-100 (higher is better), issues [{rule, message, fix}]}: how it looks (title, legend, arrow hierarchy, fonts, contrast, text that doesn't fit). Read `quality` and `design`, then check the result with screenshot.",
     "Looks: look polished (default, the showcase look: nodes coloured by `role` (tint fill + deeper stroke of one hue per role), icons on rounded role-coloured cards, soft shadows (elevated on primary nodes, which also get a soft gradient), zones fading softly, a title block with a hairline, secondary arrows dashed, and a legend added automatically when there are 2+ roles or kinds), professional (plain white nodes) or sketch (when the user asks for hand-drawn); title + subtitle; node shapes include cylinder (database), cloud, queue, document, actor (person), server, hexagon, folder; node emphasis primary/muted and subtitle (IP, role); arrows have weight primary/normal/secondary, head/tail arrowheads (triangle, dot, diamond, crowfoot_many for ER), and a kind whose style is shared (kinds) and shown in the legend.",
@@ -1211,6 +1233,7 @@ tool(
     drawing,
     ids: ids.optional(),
     ...layoutOpts,
+    type: z.enum(DIAGRAM_TYPES).optional().describe("Lay it out as this kind of diagram: the type's algorithm, direction and connectors (hierarchy = org chart, mindmap, timeline, cycle = circle, hub = radial, concept = force, flowchart = flow down, ...); explicit algorithm / direction / routing win"),
     onlyIfBetter: z.boolean().optional().describe("Leave the drawing as it is unless the new layout scores clearly better than the current one (result has unchanged: true, scoreBefore)"),
     makeRoom: z.boolean().optional().describe("With ids: push the shapes around a selection that grew out of its way (default true)"),
     force: z.boolean().optional().describe("Run even on a grid diagram (which it would flatten; rebuild grids with build_diagram {replace} instead)"),

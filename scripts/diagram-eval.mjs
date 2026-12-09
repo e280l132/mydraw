@@ -89,7 +89,7 @@ if (mode === "specs") {
     const ms = Date.now() - t0;
     const png = path.join(out, `${id}.png`);
     savePng(await rpc("screenshot", { drawing: d.id ?? d }), png);
-    results.push({ id, score: r.quality?.score, layout: r.quality?.layout, crossings: r.quality?.crossings, emptySpace: r.quality?.emptySpace ?? null, ms, png });
+    results.push({ id, type: r.type ?? spec.type ?? "architecture", algorithm: spec.algorithm ?? null, score: r.quality?.score, layout: r.quality?.layout, crossings: r.quality?.crossings, emptySpace: r.quality?.emptySpace ?? null, ms, png, request: spec.title ?? id });
     console.log(`${id.padEnd(18)} score ${String(r.quality?.score).padStart(6)}  ${String(r.quality?.layout).padEnd(28)} ${ms} ms`);
   }
 }
@@ -140,23 +140,25 @@ if (mode === "ask") {
     } catch (e) {
       // A run that drew nothing (Claude stopped early): recorded as failed, the set carries on.
       console.log(`${p.id.padEnd(18)} no picture: ${e.message}`);
-      results.push({ id: p.id, ok: false, cost: run.result?.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000), builds: 0, handEdits: 0, warnings: [], png: null });
+      results.push({ id: p.id, request: p.prompt, ok: false, cost: run.result?.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000), builds: 0, handEdits: 0, warnings: [], png: null });
       continue;
     }
     const warnings = lint.issues.filter((x) => x.severity !== "info").map((x) => x.rule);
     const builds = run.tools.filter((t) => t === "build_diagram").length;
     const hand = run.tools.filter((t) => ["move", "connect", "update_elements", "add_elements", "delete_elements"].includes(t)).length;
-    results.push({ id: p.id, ok: run.result?.subtype === "success", cost: run.result?.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000), builds, handEdits: hand, warnings, png });
+    const built = spec?.spec ?? null;
+    results.push({ id: p.id, request: p.prompt, type: built ? (built.type ?? "architecture") : null, algorithm: built?.algorithm ?? null, look: built?.look ?? null, ok: run.result?.subtype === "success", cost: run.result?.total_cost_usd ?? null, seconds: Math.round((Date.now() - t0) / 1000), builds, handEdits: hand, warnings, png });
     console.log(`${p.id.padEnd(18)} ${run.result?.subtype ?? "no result"}  $${(run.result?.total_cost_usd ?? 0).toFixed(2)}  ${Math.round((Date.now() - t0) / 1000)} s  builds ${builds}  hand edits ${hand}  lint ${warnings.length}`);
   }
 }
 
 // ---------- judge ----------
 
-const RUBRIC = `You are judging an architecture / flow diagram for a design review. Read the image file given below with the Read tool, look at it carefully, then answer with ONLY a JSON object, no prose:
-{"mainPath": n, "balance": n, "space": n, "crossings": n, "legibility": n, "grouping": n, "overall": n, "fix": ["...", "..."]}
+const RUBRIC = `You are judging a diagram for a design review. Read the image file given below with the Read tool, look at it carefully, then answer with ONLY a JSON object, no prose:
+{"fit": n, "mainPath": n, "balance": n, "space": n, "crossings": n, "legibility": n, "grouping": n, "overall": n, "fix": ["...", "..."]}
 Scores are integers 1-10 (10 = what a senior designer would ship):
-- mainPath: the main flow is obvious at a glance and reads in one direction.
+- fit: the KIND of diagram and its layout suit the request below (an org chart reads top down, a mind map radiates from its centre, a sequence shows lifelines, a timeline runs in order, a cycle goes round, an architecture shows its tiers and paths); 1 = the wrong kind of diagram.
+- mainPath: what matters most (the main flow, the centre, the top, the critical path) is obvious at a glance.
 - balance: the composition is balanced; related things line up; no lopsided clumps.
 - space: no large empty areas and no cramping; zones fit their contents.
 - crossings: arrows don't cross each other or run through shapes; no loops or detours; fan-outs are tidy.
@@ -165,10 +167,10 @@ Scores are integers 1-10 (10 = what a senior designer would ship):
 - overall: how good the diagram is, all things considered.
 "fix": up to 4 short, concrete changes that would improve it most.`;
 
-async function judge(png) {
+async function judge(png, request) {
   return new Promise((resolve) => {
     const child = spawn("claude", ["-p", "--model", "opus", "--output-format", "json", "--allowedTools", "Read", "--max-turns", "4"], { cwd: path.dirname(png), stdio: ["pipe", "pipe", "ignore"] });
-    child.stdin.end(`${RUBRIC}\n\nImage file: ${png}`);
+    child.stdin.end(`${RUBRIC}\n\nThe request it was drawn for: ${request ?? "(unknown)"}\nImage file: ${png}`);
     let s = "";
     child.stdout.on("data", (d) => (s += d));
     child.on("close", () => {
@@ -186,7 +188,7 @@ async function judge(png) {
 if (flag("judge")) {
   for (const r of results) {
     if (!r.png) continue;
-    r.judge = await judge(r.png);
+    r.judge = await judge(r.png, r.request);
     console.log(`judge ${r.id.padEnd(18)} overall ${r.judge?.overall ?? "?"}  ${(r.judge?.fix ?? []).join(" | ")}`);
   }
 }
@@ -204,12 +206,18 @@ const summary = {
   avgMs: avg(nums("ms")),
   avgSeconds: avg(nums("seconds")),
   totalCost: avg(nums("cost")) === null ? null : Math.round(nums("cost").reduce((a, b) => a + b, 0) * 100) / 100,
-  judge: flag("judge") ? Object.fromEntries(["overall", "mainPath", "balance", "space", "crossings", "legibility", "grouping"].map((k) => [k, avg(judged(k))])) : null,
+  // Variety: how many different kinds of diagram and layouts the run produced (everything layered = the old problem).
+  variety: {
+    types: Object.fromEntries([...new Set(results.map((r) => r.type).filter(Boolean))].map((t) => [t, results.filter((r) => r.type === t).length])),
+    algorithms: [...new Set(results.map((r) => r.algorithm ?? "default"))],
+    looks: [...new Set(results.map((r) => r.look).filter(Boolean))],
+  },
+  judge: flag("judge") ? Object.fromEntries(["overall", "fit", "mainPath", "balance", "space", "crossings", "legibility", "grouping"].map((k) => [k, avg(judged(k))])) : null,
 };
 fs.writeFileSync(path.join(out, "report.json"), JSON.stringify({ summary, results }, null, 1));
-const cols = mode === "specs" ? ["score", "layout", "ms"] : ["builds", "handEdits", "seconds", "cost"];
+const cols = mode === "specs" ? ["type", "score", "layout", "ms"] : ["type", "algorithm", "builds", "handEdits", "seconds", "cost"];
 const lines = [`# Diagram eval (${mode}${mode === "ask" ? `, ${model}` : ""})`, "", `| id | ${cols.join(" | ")} | judge | fix |`, `|---|${cols.map(() => "---").join("|")}|---|---|`];
-for (const r of results) lines.push(`| ${r.id} | ${cols.map((k) => r[k] ?? "").join(" | ")} | ${r.judge?.overall ?? ""} | ${(r.judge?.fix ?? []).join("; ")} |`);
+for (const r of results) lines.push(`| ${r.id} | ${cols.map((k) => r[k] ?? "").join(" | ")} | ${r.judge ? `${r.judge.overall ?? ""} (fit ${r.judge.fit ?? "?"})` : ""} | ${(r.judge?.fix ?? []).join("; ")} |`);
 lines.push("", "```", JSON.stringify(summary, null, 1), "```");
 fs.writeFileSync(path.join(out, "report.md"), lines.join("\n"));
 

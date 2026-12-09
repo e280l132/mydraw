@@ -3,10 +3,11 @@
 // `--output-format stream-json` lines. The process itself runs in app/src/askClaude.ts, the panel is
 // web/src/AskClaude.tsx. Tested in tests/askClaude.test.ts.
 import { conventionsFor } from "./conventions";
-import { exemplarFor, exemplarText } from "./exemplars";
+import { exemplarForType, exemplarText } from "./exemplars";
+import { classifyRequest, isInfraType, TYPE_PRESETS, type TypeGuess } from "./diagramTypes";
 import { helpForQuestion, isHowToQuestion } from "./helpTopics";
 import { READ_ONLY_TOOLS } from "./agent";
-import { DESIGN_GUIDE, DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE } from "./recipes";
+import { ARCHITECTURE_GUIDE, DESIGN_GUIDE, DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE, TYPE_GUIDE } from "./recipes";
 import { besideImage, imageUserMessage, normalizeAskImage, type AskImage } from "./imageInput";
 
 /** Model aliases `claude --model` accepts. Default Sonnet: fast and cheap for drawing edits. */
@@ -148,24 +149,58 @@ export function askSystemPrompt(req: AskRequest): string {
     "Look before you change: get_scene (and screenshot when the layout matters). Each tool call is one undo step for the user, so prefer a few well-aimed calls over many tiny ones.",
     "Do not save, export, copy to the clipboard, open or create drawings, or change the stencil library, themes or presets unless the user asked for exactly that.",
     "If the request is unclear, make the smallest reasonable change and say what you assumed. Finish with 1-3 short plain sentences for the user (no headings, no lists): what you changed, or why you changed nothing.",
-    "Make every diagram you build or touch look like a showcase piece, however simple: build_diagram's default look (polished) already gives role colours, icon cards, shadows, a title block and a legend; your job is the meaning behind it: a title and subtitle, icons for every named product, `role`s where the guess would be wrong, arrow `kind`s, the hero path's edges weight primary, zone `kind`s. Follow this guide:",
+    ...typeLines(req),
+    "Make every diagram you build or touch look good as what it is: the right type and layout first, then a clear title, emphasis on what matters and a look chosen for the audience. Follow this guide:",
     DESIGN_GUIDE,
+    ...(infraLikely(req) ? ["", ARCHITECTURE_GUIDE] : []),
     ...exampleLines(req),
     ...domainLines(req),
     ...howToLines(req),
     ...(req.resume ? ["This continues the conversation in the Ask box: the user's new message refers to what you did or proposed before. Look at the drawing again (get_scene) before changing it: the user may have edited it meanwhile."] : []),
     ...(req.plan
       ? [
-          "PLAN FIRST: do not change the drawing in this turn (reading it is fine). Reply with a short outline the user can check: the zones and how they nest, the nodes per zone, the main flow(s) and arrow kinds, and the look, in at most about 12 short lines (plain lines, no headings). End by asking whether to build it or what to change. The user's next message in this box continues from your outline.",
+          "PLAN FIRST: do not change the drawing in this turn (reading it is fine). Reply with a short outline the user can check: the diagram type and layout you chose (and why, in a few words), the zones and how they nest, the nodes per zone, the main flow(s) and arrow kinds, and the look, in at most about 12 short lines (plain lines, no headings). End by asking whether to build it or what to change. The user's next message in this box continues from your outline.",
         ]
       : []),
   ].join("\n");
 }
 
-/** Ask and image runs: the example spec closest to the request (shared/exemplars.ts); more from get_examples. */
+/** The diagram type the request reads like (from its words, then the drawing's title), or null. */
+export function requestType(req: Pick<AskRequest, "prompt" | "drawing" | "mode">): TypeGuess | null {
+  if (req.mode !== "ask" && req.mode !== "image") return null;
+  return classifyRequest(req.prompt) ?? classifyRequest(req.drawing.title);
+}
+
+/** Whether the architecture rules go into the prompt: the request reads like one, or like nothing in particular. */
+function infraLikely(req: AskRequest): boolean {
+  const guess = requestType(req);
+  return !guess || isInfraType(guess.type);
+}
+
+/**
+ * Ask and image runs: what kind of diagram to draw (the type guide), the guess from the request's
+ * words, and how to treat a diagram that is already there (keep its type unless the request changes
+ * what it is).
+ */
+function typeLines(req: AskRequest): string[] {
+  if (req.mode !== "ask" && req.mode !== "image") return [];
+  const guess = requestType(req);
+  return [
+    TYPE_GUIDE,
+    guess
+      ? `The request reads like a ${guess.type} diagram (${TYPE_PRESETS[guess.type].label}; from the words ${guess.cues.map((c) => JSON.stringify(c)).join(", ")}): a guess from the wording, so confirm it or choose a better type.`
+      : "Nothing in the request's wording names a diagram type: choose the one that fits what the reader must understand.",
+    "Changing a diagram that is already there: get_diagram_spec shows its `type` (none = architecture). Keep the type for small edits; when the request changes what the diagram IS (it now shows a hierarchy, a sequence of calls, a timeline; it grew too wide or too tangled for its layout), change `type` / `algorithm` / `direction` in the spec and rebuild with build_diagram {replace}. A drawing not built by build_diagram: auto_layout with the fitting algorithm (orgchart, mindmap, radial, circle, timeline, layered + direction).",
+  ];
+}
+
+/** Ask and image runs: the example spec for the request's type (shared/exemplars.ts); more from get_examples. */
 function exampleLines(req: AskRequest): string[] {
   if (req.mode !== "ask" && req.mode !== "image") return [];
-  return ["", exemplarText(exemplarFor(`${req.prompt}\n${req.drawing.title}`)), "(More examples: the get_examples tool.)"];
+  const text = `${req.prompt}\n${req.drawing.title}`;
+  const guess = requestType(req);
+  const ex = guess ? exemplarForType(guess.type, text) : null;
+  return ex ? ["", exemplarText(ex), "(More examples, one per type: get_examples {type}.)"] : ["", "(Example specs, one per type: get_examples {type}.)"];
 }
 
 /** A "how do I …?" question: mydraw's own help on it, so Claude explains the app (menus, keys) and can offer to do it. */
@@ -179,7 +214,7 @@ function howToLines(req: AskRequest): string[] {
 
 /** Conventions of the domains the request (or the drawing's title) is about: AWS, Kubernetes, networks, ... */
 function domainLines(req: AskRequest): string[] {
-  if (req.mode !== "ask") return [];
+  if (req.mode !== "ask" || !infraLikely(req)) return [];
   const text = conventionsFor(`${req.prompt}\n${req.drawing.title}`);
   return text ? ["", text, "(More domains: the get_conventions tool.)"] : ["", "Domain conventions (AWS, Azure, GCP, Kubernetes, networks, flows) are available from the get_conventions tool when the drawing is about one of them."];
 }
@@ -400,6 +435,11 @@ export function changedDrawing(toolNames: readonly string[], readOnly: readonly 
   });
 }
 
+/** Did a run build (or rebuild) a diagram with build_diagram? */
+export function builtDiagram(toolNames: readonly string[]): boolean {
+  return toolNames.some((n) => n === "mcp__mydraw__build_diagram");
+}
+
 /** Whether a finished run gets the app's check round. */
 export function wantsCheck(req: AskRequest, ok: boolean, changed: boolean): boolean {
   return ok && changed && !req.followUp && !req.plan && req.mode !== "document";
@@ -429,9 +469,12 @@ export function checkFindings(issues: readonly CheckIssue[], selection: readonly
 /** The check round's message to Claude. */
 export function checkPrompt(findings: readonly string[]): string {
   return [
-    "The mydraw app checked the drawing after your changes (lint_diagram with its design rules) and found:",
+    findings.length ? "The mydraw app checked the drawing after your changes (lint_diagram with its design rules) and found:" : "The mydraw app checked the drawing after your changes: lint_diagram found nothing to fix.",
     ...findings,
-    "Fix these now within what the request allows (a rebuild from the spec with build_diagram {replace} is fine for a diagram you built), then take a screenshot to confirm. If one should stay as it is, say why in a few words. Finish with one short sentence on what you fixed.",
+    "Take a screenshot and look at it as the reader would: does the KIND of diagram and its layout fit the request (a hierarchy top down, a sequence of calls as lifelines, a cycle round a ring, a mind map from its centre, a flow in one direction)? Is the one thing that matters readable at a glance? If not, change `type` / `algorithm` / `direction` in the spec and rebuild once with build_diagram {replace}.",
+    findings.length
+      ? "Fix the findings within what the request allows (a rebuild from the spec with build_diagram {replace} is fine for a diagram you built), then screenshot again to confirm. If one should stay as it is, say why in a few words. Finish with one short sentence on what you fixed."
+      : "If it already fits, change nothing. Finish with one short sentence: what you changed, or that it fits.",
   ].join("\n");
 }
 

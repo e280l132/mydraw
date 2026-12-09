@@ -1,0 +1,68 @@
+{
+ "type": "hierarchy",
+ "title": "Engineering",
+ "subtitle": "Reporting lines, Q3",
+ "nodes": [
+  {
+   "id": "cto",
+   "label": "Dana Lee",
+   "subtitle": "CTO"
+  },
+  {
+   "id": "plat",
+   "label": "Sam Ortiz",
+   "subtitle": "Head of Platform"
+  },
+  {
+   "id": "prod",
+   "label": "Priya Nair",
+   "subtitle": "Head of Product Eng"
+  },
+  {
+   "id": "sre",
+   "label": "SRE team",
+   "subtitle": "4 people"
+  },
+  {
+   "id": "infra",
+   "label": "Infra team",
+   "subtitle": "3 people"
+  },
+  {
+   "id": "web",
+   "label": "Web team",
+   "subtitle": "6 people"
+  },
+  {
+   "id": "mobile",
+   "label": "Mobile team",
+   "subtitle": "4 people"
+  }
+ ],
+ "edges": [
+  {
+   "from": "cto",
+   "to": "plat"
+  },
+  {
+   "from": "cto",
+   "to": "prod"
+  },
+  {
+   "from": "plat",
+   "to": "sre"
+  },
+  {
+   "from": "plat",
+   "to": "infra"
+  },
+  {
+   "from": "prod",
+   "to": "web"
+  },
+  {
+   "from": "prod",
+   "to": "mobile"
+  }
+ ]
+}

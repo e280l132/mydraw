@@ -15,6 +15,9 @@ import { END_LABEL_KEY, endLabelRef } from "../../../shared/endLabels";
 import type { ExcalidrawImageElement, FileId } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFileData, BinaryFiles, DataURL } from "@excalidraw/excalidraw/types";
 import { tint, transposeGrid, zoneColors, zoneDepths, type DiagramEdge, type DiagramNode, type DiagramSpec } from "../../../shared/diagram";
+import { applyTypePreset, withoutPreset } from "../../../shared/diagramTypes";
+import { algorithmForShape, classifyGraph } from "../../../shared/graphShape";
+import { buildSequenceDiagram } from "./sequenceDiagram";
 import type { Box, Point } from "../../../shared/geometry";
 import { translateLayout, type LayoutAlgorithm, type LayoutDirection, type LayoutInput, type LayoutResult } from "../../../shared/layout";
 import { cellKey, gridZoneIds, layoutGrid, type GridEdgeIn } from "../../../shared/gridLayout";
@@ -348,6 +351,15 @@ interface NodePlan {
   shape?: { kind: SvgShape; captionBelow: boolean };
   /** Size of the subtitle line, when the node has one. */
   sub?: { width: number; height: number } | null;
+  /** An entity (node `fields`): height of the name band and the field list's font. */
+  entity?: { header: number; fontSize: number };
+}
+
+/** Connectors when neither the edge nor the spec says: right angles for flows and trees, curves for rings and maps. */
+export function defaultRouting(algorithm: LayoutAlgorithm | undefined): Routing {
+  if (algorithm === "radial" || algorithm === "force" || algorithm === "circle" || algorithm === "mindmap") return "curved";
+  if (algorithm === "timeline") return "straight";
+  return "elbow";
 }
 
 
@@ -360,6 +372,8 @@ const GRID_SWAP_GAIN = 0.85;
 /** The other flow direction is tried for diagrams of this many nodes (with a symptom below), kept below this share. */
 const DIRECTION_MIN_NODES = 6;
 const DIRECTION_GAIN = 0.8;
+/** A shape-suited layout (graphShape.ts) replaces the layered one only when it measures this much better. */
+const SHAPE_GAIN = 0.85;
 /** Symptoms the other direction can cure: a long thin diagram, arrows looping back, many crossings. */
 const needsOtherDirection = (m: QualityReport["metrics"]) => Math.max(m.aspect, 1 / Math.max(m.aspect, 0.01)) > 2.5 || m.detours > 0 || m.crossings >= 3;
 /** How many of ELK's best layouts are routed again by mydraw's router, and the time allowed. */
@@ -450,6 +464,12 @@ export async function buildDiagram(
   // The look (polished by default, professional or sketch) sets fonts, sizes, strokes, roughness
   // and, when polished, colours by node role and soft shadows.
   const t0 = performance.now();
+  // The diagram's type fills in what the spec leaves open (shared/diagramTypes.ts): layout, routing,
+  // colours, shapes, legend. The stored spec stays what the caller wrote (withoutPreset below).
+  const preset = applyTypePreset(spec);
+  const presetTrace = preset.trace;
+  spec = preset.spec;
+  if (spec.type === "sequence") return buildSequenceDiagram(scene, st, spec, (s) => storableSpec(withoutPreset(s, presetTrace)), opts);
   const look = withTypography(lookOf(spec.look), spec.typography);
   /** Icons and drawn shapes: the node's iconStyle, else hand-drawn when the look is rough (sketch). */
   const sketchOf = (n: DiagramNode): IconSketch | null => (n.iconStyle !== undefined ? n.iconStyle : look.roughness > 0 ? { ...DEFAULT_ICON_SKETCH } : null);
@@ -543,6 +563,22 @@ export async function buildDiagram(
         warnings.push(`icon "${item.name}" for node ${n.id} failed (${e instanceof Error ? e.message : e}); drew a shape instead`);
       }
     }
+    // A state machine's start dot / end ring: small, no label inside.
+    if (n.shape === "start" || n.shape === "end") {
+      const d = n.width ?? 30;
+      plans.set(n.id, { node: n, width: d, height: d });
+      continue;
+    }
+    // An entity: its name in a band, the fields listed under it (left aligned, mono).
+    if (n.fields?.length) {
+      const t = labelText(n);
+      const m = measureText(label, t.size, t.f);
+      const fontSize = look.nodeSubtitle.size + 1;
+      const fm = measureText(n.fields.join("\n"), fontSize, fonts.nodeSub);
+      const header = m.height + 20;
+      plans.set(n.id, { node: n, width: n.width ?? Math.max(160, m.width + 40, fm.width + 32), height: n.height ?? header + fm.height + 22, entity: { header, fontSize } });
+      continue;
+    }
     const shape = n.shape ?? "rectangle";
     if (isSvgShape(shape)) {
       if (CAPTION_SHAPES.has(shape)) {
@@ -582,7 +618,7 @@ export async function buildDiagram(
   const groups = new Map<string, NodePlan[]>();
   for (const plan of plans.values()) {
     const n = plan.node;
-    const type = plan.icon ? "icon" : plan.shape ? `shape:${plan.shape.kind}` : `native:${n.shape ?? "rectangle"}`;
+    const type = plan.icon ? "icon" : plan.entity ? "entity" : plan.shape ? `shape:${plan.shape.kind}` : `native:${n.shape ?? "rectangle"}`;
     const key = `${n.zone ?? ""}|${type}`;
     groups.set(key, [...(groups.get(key) ?? []), plan]);
   }
@@ -592,15 +628,15 @@ export async function buildDiagram(
     const h = Math.max(...list.map((p) => p.height));
     for (const p of list) {
       if (p.node.width === undefined) p.width = w;
-      if (!p.icon && !p.shape?.captionBelow && p.node.height === undefined) p.height = h;
+      if (!p.icon && !p.entity && !p.shape?.captionBelow && p.node.height === undefined) p.height = h;
     }
   }
 
-  let edges = (spec.edges ?? []).filter((e) => {
-    if (e.from !== e.to) return true;
-    warnings.push(`edge ${e.id} from "${e.from}" to itself was skipped`);
-    return false;
-  });
+  // Arrows from a node to itself (a state that stays in its state) are drawn as loops after the
+  // layout; they take no part in it.
+  const selfLoops = (spec.edges ?? []).filter((e) => e.from === e.to);
+  for (const e of selfLoops) if (!spec.nodes.some((n) => n.id === e.from)) warnings.push(`edge ${e.id} from zone "${e.from}" to itself was skipped`);
+  let edges = (spec.edges ?? []).filter((e) => e.from !== e.to);
   // No weights anywhere: the main path (entry -> data) becomes primary, monitoring arrows secondary.
   const emphasis = { primary: [] as string[], secondary: [] as string[] };
   if (spec.autoEmphasis !== false) {
@@ -883,6 +919,22 @@ export async function buildDiagram(
       directionSwitched = flipped;
     }
   }
+  // A graph with a clear shape (a hub with spokes, a ring, a branching tree) and nothing in the spec
+  // asking for a flow (no type, algorithm, direction, zones or grid): its own layout is tried too and
+  // kept when clearly cleaner (`shapeLayout`), so not every diagram comes out as a left-to-right flow.
+  let shapeLayout: { shape: string; algorithm: LayoutAlgorithm } | null = null;
+  if (!spec.type && !spec.algorithm && !spec.direction && !spec.grid && !spec.zones?.length && !spec.keepDirection && !spec.layoutChoice && !directionSwitched) {
+    const shape = classifyGraph({ nodes: spec.nodes, edges });
+    const algorithm = algorithmForShape(shape);
+    if (algorithm) {
+      const alt = await arrange({ ...spec, algorithm });
+      candidates.push({ grid: `${shape} as ${algorithm}`, score: Math.round(alt.quality.score * 10) / 10, routing: alt.routing });
+      if (alt.quality.score < chosen.quality.score * SHAPE_GAIN) {
+        chosen = alt;
+        shapeLayout = { shape, algorithm };
+      }
+    }
+  }
   spec = chosen.spec;
   const tLayout = performance.now();
   let layout: LayoutResult = chosen.layout;
@@ -1082,6 +1134,61 @@ export async function buildDiagram(
       const [container, image, ...rest] = els;
       nodeEls.push(image, container, ...rest);
       byId.set(n.id, container);
+    } else if (n.shape === "start" || n.shape === "end") {
+      // Start: a filled dot. End: a ring with a dot inside (one group, arrows bind to the ring).
+      const col = n.color ?? ink;
+      const ring = convertToExcalidrawElements(
+        [{ type: "ellipse", id: n.id, ...box, strokeColor: col, backgroundColor: n.shape === "start" ? col : (n.fill ?? "#ffffff"), fillStyle: "solid", strokeWidth: 2, roughness } as never],
+        { regenerateIds: false },
+      )[0] as El;
+      data.mydrawMarker = n.shape;
+      const made: El[] = [{ ...ring, customData: data } as El];
+      if (n.shape === "end") {
+        const g = randomId();
+        const r = box.width * 0.28;
+        const [dot] = convertToExcalidrawElements([
+          { type: "ellipse", x: box.x + box.width / 2 - r, y: box.y + box.height / 2 - r, width: r * 2, height: r * 2, strokeColor: col, backgroundColor: col, fillStyle: "solid", strokeWidth: 1, roughness } as never,
+        ]);
+        made[0] = { ...made[0], groupIds: [g] } as El;
+        made.push({ ...dot, groupIds: [g], locked: false } as El);
+      }
+      nodeEls.push(...made);
+      byId.set(n.id, made[0]);
+    } else if (plan.entity) {
+      // Entity: the box (its name as the bound label, at the top), a rule under the name, the fields.
+      const t = labelText(n);
+      const g = randomId();
+      const stroke = strokeOf(n);
+      const fill = fillOf(n);
+      const made: El[] = convertToExcalidrawElements(
+        [
+          {
+            type: "rectangle",
+            id: n.id,
+            ...box,
+            strokeColor: stroke,
+            backgroundColor: fill,
+            fillStyle: "solid",
+            strokeWidth: strokeWidthOf(n),
+            roughness,
+            roundness: { type: 3 },
+            link: n.link ?? null,
+            label: { text: n.label ?? n.id, fontSize: t.size, fontFamily: fonts.nodeBold as never, strokeColor: readable(stroke, fill), verticalAlign: "top" },
+          } as never,
+        ],
+        { regenerateIds: false },
+      ) as El[];
+      made[0] = { ...made[0], customData: { ...data, mydrawEntity: n.fields } } as El;
+      const [ruleLine] = convertToExcalidrawElements([
+        { type: "line", x: box.x, y: box.y + plan.entity.header, points: [[0, 0], [box.width, 0]], strokeColor: stroke, strokeWidth: 1, roughness } as never,
+      ]);
+      const [list] = convertToExcalidrawElements([
+        { type: "text", x: box.x + 14, y: box.y + plan.entity.header + 10, text: n.fields!.join("\n"), fontSize: plan.entity.fontSize, fontFamily: fonts.nodeSub as never, strokeColor: readable(look.muted === stroke ? ink : stroke, fill), textAlign: "left" } as never,
+      ]);
+      made.push(ruleLine as El, { ...list, customData: { mydrawEntityFields: n.id } } as El);
+      for (let i = 0; i < made.length; i++) made[i] = { ...made[i], groupIds: [g] } as El;
+      nodeEls.push(...made);
+      byId.set(n.id, made[0]);
     } else {
       const shape = (n.shape ?? "rectangle") as "rectangle" | "ellipse" | "diamond";
       const t = labelText(n);
@@ -1176,7 +1283,7 @@ export async function buildDiagram(
   for (const e of edges) {
     const a = byId.get(e.from)!;
     const b = byId.get(e.to)!;
-    const routing: Routing = e.routing ?? spec.routing ?? "elbow";
+    const routing: Routing = e.routing ?? spec.routing ?? defaultRouting(spec.algorithm);
     const given = layout.orthogonal && routing === "elbow" ? tidied.get(e.id!) : undefined;
     const L = edgeLook(e, look, kinds, ink);
     const sk: Loose = {
@@ -1208,7 +1315,64 @@ export async function buildDiagram(
     const refs = boundTo.get(el.id);
     return refs ? ({ ...el, boundElements: [...(el.boundElements ?? []), ...refs] } as El) : el;
   };
+  // Loops: an arrow leaving the node's top edge and coming back on its right side.
+  for (const e of selfLoops) {
+    const a = byId.get(e.from);
+    if (!a) continue;
+    const L = edgeLook(e, look, kinds, ink);
+    const x1 = a.x + a.width * 0.7;
+    const y1 = a.y;
+    const x2 = a.x + a.width;
+    const y2 = a.y + a.height * 0.3;
+    const reach = 34;
+    const sk: Loose = {
+      type: "arrow",
+      id: e.id,
+      x: x1,
+      y: y1,
+      points: [[0, 0], [reach * 0.4, -reach], [x2 - x1 + reach, y2 - y1 - reach * 0.4], [x2 - x1, y2 - y1]],
+      strokeColor: L.color,
+      strokeWidth: L.width,
+      opacity: L.opacity,
+      roughness,
+      roundness: { type: 2 },
+      startArrowhead: L.startArrowhead,
+      endArrowhead: L.endArrowhead,
+      startBinding: { elementId: a.id, focus: 0, gap: 2 },
+      endBinding: { elementId: a.id, focus: 0, gap: 2 },
+      customData: { mydrawSelfLoop: true, ...(e.kind ? { mydrawKind: e.kind } : {}) },
+      ...(e.label ? { label: { text: e.label, fontSize: e.labelSize ?? look.edgeLabel.size, fontFamily: fonts.edge, strokeColor: readable(L.color, st.viewBackgroundColor) } } : {}),
+    };
+    const made = convertToExcalidrawElements([sk as never], { regenerateIds: false }) as El[];
+    // The converter re-bases the points; keep the loop where it was drawn.
+    made[0] = { ...made[0], x: x1, y: y1, points: sk.points, customData: sk.customData, startBinding: sk.startBinding, endBinding: sk.endBinding } as El;
+    arrowEls.push(...made);
+    boundTo.set(a.id, [...(boundTo.get(a.id) ?? []), { id: e.id!, type: "arrow" }]);
+  }
   for (let i = 0; i < added.length; i++) added[i] = withArrows(added[i]);
+  // Timeline: the axis (an arrow to the right), a dot where each event sits on it and a stem to its card.
+  if (layout.axis) {
+    const ax = layout.axis;
+    const axisColor = resolveColor("slate-400") ?? look.muted;
+    const [line] = convertToExcalidrawElements([
+      { type: "arrow", x: ax.x1, y: ax.y, points: [[0, 0], [ax.x2 - ax.x1, 0]], strokeColor: axisColor, strokeWidth: 3, roughness, endArrowhead: "triangle", startArrowhead: null } as never,
+    ]);
+    added.push({ ...line, customData: { mydrawTimelineAxis: true } } as El);
+    for (const t of ax.ticks) {
+      const card = layout.nodes.get(t.node);
+      const node = spec.nodes.find((n) => n.id === t.node);
+      if (!card || !node) continue;
+      const col = strokeOf(node);
+      const cardEdge = t.above ? card.y + card.height : card.y;
+      const [stem] = convertToExcalidrawElements([
+        { type: "line", x: t.x, y: ax.y, points: [[0, 0], [0, cardEdge - ax.y]], strokeColor: col, strokeWidth: 1.5, strokeStyle: "dotted", roughness } as never,
+      ]);
+      const [dot] = convertToExcalidrawElements([
+        { type: "ellipse", x: t.x - 7, y: ax.y - 7, width: 14, height: 14, strokeColor: "#ffffff", backgroundColor: col, fillStyle: "solid", strokeWidth: 2, roughness } as never,
+      ]);
+      added.push({ ...stem, customData: { mydrawTimelineStem: t.node } } as El, { ...dot, customData: { mydrawTimelineTick: t.node } } as El);
+    }
+  }
   added.push(...arrowEls, ...nodeEls.map(withArrows));
 
   // Numbered flow: a badge on each stepped arrow, near its start (it covers the line, so it reads
@@ -1282,7 +1446,7 @@ export async function buildDiagram(
   // The diagram remembers its spec (on its first element) and every element its diagram id, so
   // get_diagram_spec can return it and build_diagram {replace} can rebuild it cleanly.
   const diagramId = opts.diagramId ?? `dgm-${randomId()}`;
-  const stored = storableSpec(spec);
+  const stored = storableSpec(withoutPreset(spec, presetTrace));
   for (let i = 0; i < added.length; i++) {
     added[i] = { ...added[i], customData: { ...(added[i].customData ?? {}), mydrawDiagram: diagramId, ...(i === 0 ? { mydrawDiagramSpec: stored } : {}) } } as El;
   }
@@ -1306,10 +1470,11 @@ export async function buildDiagram(
       diagram: diagramId,
       ...(pages ? { pages: pages.names } : {}),
       bounds: boundsOf(added),
-      quality: { ...qualitySummary({ quality, variant: chosen.variant }), routing: chosen.routing, ...(candidates.length > 1 ? { candidates } : {}), ...(swappedGrid ? { gridSwapped: true } : {}), ...(directionSwitched ? { directionSwitched } : {}), layouts: chosen.alternatives, layoutChoice: spec.layoutChoice ?? 0 },
+      quality: { ...qualitySummary({ quality, variant: chosen.variant }), routing: chosen.routing, ...(candidates.length > 1 ? { candidates } : {}), ...(swappedGrid ? { gridSwapped: true } : {}), ...(directionSwitched ? { directionSwitched } : {}), ...(shapeLayout ? { shapeLayout } : {}), layouts: chosen.alternatives, layoutChoice: spec.layoutChoice ?? 0 },
       ...(emphasis.primary.length || emphasis.secondary.length ? { emphasis } : {}),
       timings: { icons: Math.round(tIcons - t0), layout: Math.round(tLayout - tIcons), draw: Math.round(performance.now() - tLayout) },
-      design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor, familyOf: fontNameById })),
+      design: designSummary(designCheck(added as unknown as DesignEl[], { background: st.viewBackgroundColor, familyOf: fontNameById, type: spec.type ?? "architecture" })),
+      ...(spec.type ? { type: spec.type, presetApplied: [...presetTrace.top.filter((k) => !k.startsWith("__")), ...(presetTrace.nodes.size ? [`${presetTrace.nodes.size} node styles`] : [])] } : {}),
       warnings: warnings.length ? warnings : undefined,
     },
   };

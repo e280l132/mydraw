@@ -23,6 +23,7 @@ import { SVG_SHAPES, type SvgShape } from "./shapeSvgs";
 import { NODE_ROLES, type NodeRole } from "./nodeRoles";
 import { inferZoneKind, neutralZoneStyle, ZONE_KIND_STYLES, ZONE_KINDS, type ZoneKind } from "./zoneKinds";
 import { gridZoneIds, parseCell, type DiagramGrid, type GridBand } from "./gridLayout";
+import { cardinalityHeads, DIAGRAM_TYPES, PALETTE_MODES, type DiagramType, type PaletteMode } from "./diagramTypes";
 import { POOL_ORIENTATIONS, type PoolOrientation } from "./swimlanes";
 
 /** Excalidraw's own shapes, plus the drawn ones of shared/shapeSvgs.ts (cylinder for a database, ...). */
@@ -36,7 +37,8 @@ function iconStyleOf(v: unknown, id: string): IconSketch | null | undefined {
   }
 }
 
-export type NodeShape = "rectangle" | "ellipse" | "diamond" | SvgShape;
+/** start / end: a state machine's initial dot and final ring (small, no label inside). */
+export type NodeShape = "rectangle" | "ellipse" | "diamond" | "start" | "end" | SvgShape;
 /** Excalidraw's solid / dashed / dotted plus the extra dash styles (shared/dash.ts). */
 export type LineStyle = StrokeStyleName;
 
@@ -57,6 +59,8 @@ export interface DiagramNode {
   component?: string;
   /** A table (item 20): the node becomes a table of these rows (build_diagram `tables` make such nodes). */
   table?: DiagramTable;
+  /** An entity (data model / class): its fields listed under the name, e.g. ["id PK", "user_id FK", "email"]. */
+  fields?: string[];
   /** Recolor an SVG icon (hex). */
   iconColor?: string;
   /** Hand-drawn icon / drawn shape (null = original). Default: hand-drawn with look "sketch". */
@@ -163,6 +167,10 @@ export interface DiagramEdge {
   /** Arrowhead at the end / start (Excalidraw's: triangle, dot, diamond, crowfoot_many, ..., or none). */
   head?: Arrowhead;
   tail?: Arrowhead;
+  /** Data models: "1-1", "1-n", "n-n", "0-n" (start-end) sets crow's-foot ends (type erd and any other). */
+  cardinality?: string;
+  /** Sequence diagrams: an answer to an earlier message (dashed, open head). */
+  reply?: boolean;
   /** Small labels beside the arrow's start / end (ports, interfaces, cardinality): item 25. */
   fromLabel?: string;
   toLabel?: string;
@@ -189,6 +197,15 @@ export interface DiagramView {
 }
 
 export interface DiagramSpec {
+  /**
+   * What kind of diagram it is (shared/diagramTypes.ts): decides what the spec leaves open (layout,
+   * routing, colours, legend, shapes). None = the architecture behaviour without presets.
+   */
+  type?: DiagramType;
+  /** How nodes are coloured: role (architecture), branch, depth or mono (one accent). Default: the type's. */
+  palette?: PaletteMode;
+  /** Accent hue for depth / mono / branch palettes (a palette hue name: blue, teal, violet, ...). */
+  accent?: string;
   /** Swimlanes (item 24): one pool of lanes; normalizeSpec turns it into zones (and node `lane` into `zone`). */
   lanes?: unknown;
   nodes: DiagramNode[];
@@ -250,9 +267,9 @@ export interface DiagramSpec {
 }
 
 export const DIRECTIONS: readonly LayoutDirection[] = ["right", "down", "left", "up"];
-export const ALGORITHMS: readonly LayoutAlgorithm[] = ["layered", "tree", "radial", "force", "grid", "circle", "orgchart"];
+export const ALGORITHMS: readonly LayoutAlgorithm[] = ["layered", "tree", "radial", "force", "grid", "circle", "orgchart", "mindmap", "timeline"];
 export const ROUTINGS: readonly Routing[] = ["elbow", "straight", "curved"];
-const SHAPES: readonly NodeShape[] = ["rectangle", "ellipse", "diamond", ...SVG_SHAPES];
+const SHAPES: readonly NodeShape[] = ["rectangle", "ellipse", "diamond", "start", "end", ...SVG_SHAPES];
 const STYLES: readonly LineStyle[] = STROKE_STYLE_NAMES;
 
 /** Zone colors used in turn when a zone has none: [border, fill]. */
@@ -518,6 +535,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       icon: str(n.icon ?? n.stencil, `node ${id} icon`),
       component: str(n.component, `node ${id} component`),
       table: tableIn(n.table, id),
+      fields: fieldsIn(n.fields, id),
       iconColor: color(n.iconColor, `node ${id} iconColor`),
       iconStyle: iconStyleOf(n.iconStyle, id),
       zone: str(n.zone, `node ${id} zone`),
@@ -584,6 +602,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       weight: oneOf(e.weight, EDGE_WEIGHTS, `edge ${id} weight`),
       head: oneOf(e.head, ARROWHEADS, `edge ${id} head`),
       tail: oneOf(e.tail, ARROWHEADS, `edge ${id} tail`),
+      cardinality: cardinalityIn(e.cardinality, `edge ${id} cardinality`),
+      reply: e.reply === true ? true : undefined,
       fromLabel: str(e.fromLabel ?? e.startLabel, `edge ${id} fromLabel`),
       toLabel: str(e.toLabel ?? e.endLabel, `edge ${id} toLabel`),
       jump: jumpIn(e.jump, `edge ${id} jump`),
@@ -626,6 +646,9 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
   for (const z of zones) if (z.parent && !zoneIds.has(z.parent)) throw new Error(`zone "${z.id}": no parent zone "${z.parent}"`);
 
   return {
+    ...(r.type !== undefined && r.type !== null ? { type: oneOf(r.type, DIAGRAM_TYPES, "type") } : {}),
+    ...(r.palette !== undefined && r.palette !== null ? { palette: oneOf(r.palette, PALETTE_MODES, "palette") } : {}),
+    ...(r.accent !== undefined && r.accent !== null ? { accent: hueIn(r.accent) } : {}),
     nodes,
     edges,
     zones,
@@ -656,6 +679,32 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     autoEmphasis: r.autoEmphasis === false ? false : undefined,
     titleRule: typeof r.titleRule === "boolean" ? r.titleRule : r.titleRule === undefined || r.titleRule === null ? undefined : (() => { throw new Error("titleRule must be true or false"); })(),
   };
+}
+
+/** An entity's field list: strings (or {name, type, key}) -> "name type KEY" lines. */
+function fieldsIn(v: unknown, id: string): string[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v)) throw new Error(`node ${id} fields must be an array of strings like "id PK"`);
+  return v.map((f, i) => {
+    if (typeof f === "string" || typeof f === "number") return String(f);
+    if (f && typeof f === "object" && typeof (f as Loose).name === "string") {
+      const o = f as Loose;
+      return [o.name, o.type, o.key].filter((x) => typeof x === "string" && x).join(" ");
+    }
+    throw new Error(`node ${id} fields[${i}] must be a string like "id PK" or {name, type, key}`);
+  });
+}
+
+function cardinalityIn(v: unknown, what: string): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v !== "string" || !cardinalityHeads(v)) throw new Error(`${what} must be like "1-1", "1-n", "n-n" or "0-n"`);
+  return v;
+}
+
+/** An accent hue: a palette hue name (blue, teal, violet, ...). */
+function hueIn(v: unknown): string {
+  if (typeof v !== "string" || !resolveColor(`${v}-500`) || /^#/.test(v)) throw new Error("accent must be a palette hue name: blue, sky, cyan, teal, emerald, green, lime, amber, orange, tangerine, red, rose, pink, fuchsia, purple, violet, indigo, brown, slate, gray");
+  return v;
 }
 
 /** A number within [lo, hi] (or nothing). */

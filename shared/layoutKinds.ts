@@ -25,6 +25,8 @@ export const LAYOUT_KINDS = [
   { id: "circle", label: "Circle", algorithm: "circle", keywords: "ring round cycle loop peers mesh" },
   { id: "organic", label: "Organic", algorithm: "force", keywords: "force directed natural spring network mesh" },
   { id: "orgchart", label: "Org chart", algorithm: "orgchart", direction: "down", routing: "elbow", keywords: "organisation organization hierarchy reports team people boss" },
+  { id: "mindmap", label: "Mind map", algorithm: "mindmap", routing: "curved", keywords: "mind map brainstorm centre center branches ideas topics" },
+  { id: "timeline", label: "Timeline", algorithm: "timeline", routing: "straight", keywords: "timeline roadmap milestones history events order" },
   { id: "grid", label: "Grid", algorithm: "grid", keywords: "rows columns pack tiles matrix" },
 ] as const satisfies readonly LayoutKind[];
 

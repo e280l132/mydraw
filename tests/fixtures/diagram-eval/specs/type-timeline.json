@@ -1,0 +1,71 @@
+{
+ "type": "timeline",
+ "title": "2025 roadmap",
+ "zones": [
+  {
+   "id": "h1",
+   "label": "H1: foundations"
+  },
+  {
+   "id": "h2",
+   "label": "H2: growth"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "a",
+   "label": "New billing",
+   "subtitle": "Feb",
+   "zone": "h1",
+   "data": {
+    "date": "2025-02"
+   }
+  },
+  {
+   "id": "b",
+   "label": "SSO",
+   "subtitle": "Apr",
+   "zone": "h1",
+   "data": {
+    "date": "2025-04"
+   }
+  },
+  {
+   "id": "c",
+   "label": "Mobile beta",
+   "subtitle": "Jun",
+   "zone": "h1",
+   "data": {
+    "date": "2025-06"
+   }
+  },
+  {
+   "id": "d",
+   "label": "EU region",
+   "subtitle": "Aug",
+   "zone": "h2",
+   "data": {
+    "date": "2025-08"
+   }
+  },
+  {
+   "id": "e",
+   "label": "Marketplace",
+   "subtitle": "Oct",
+   "zone": "h2",
+   "data": {
+    "date": "2025-10"
+   }
+  },
+  {
+   "id": "f",
+   "label": "v3 launch",
+   "subtitle": "Dec",
+   "zone": "h2",
+   "emphasis": "primary",
+   "data": {
+    "date": "2025-12"
+   }
+  }
+ ]
+}
