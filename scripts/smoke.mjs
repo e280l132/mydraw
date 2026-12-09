@@ -7706,6 +7706,66 @@ assert.doesNotMatch(wrapR.text, /\n/, "shrinking the font un-wraps the label (fo
 await page.keyboard.press("Escape");
 await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
 
+step("Edit label (context menu) on an arrow and a line; font size slider while editing a label keeps working");
+{
+  await call("add_elements", {
+    elements: [
+      { type: "arrow", id: "elA", x: 1400, y: 300, points: [[0, 0], [300, 0]] },
+      { type: "line", id: "elL", x: 1400, y: 500, points: [[0, 0], [300, 100]] },
+    ],
+  });
+  const s2v = (x, y) => page.evaluate(([x, y]) => { const s = window.__mydrawTest.api().getAppState(); return { x: (x + s.scrollX) * s.zoom.value + s.offsetLeft, y: (y + s.scrollY) * s.zoom.value + s.offsetTop }; }, [x, y]);
+  await call("zoom_to_fit", { ids: ["elA", "elL"] });
+  await sleep(800); // the zoom animates: read positions once it is done
+  const typeLabel = async (sx, sy, typed, menuLabel) => {
+    const p = await s2v(sx, sy);
+    await page.mouse.click(p.x, p.y);
+    await sleep(400); // not a double-click
+    await page.mouse.click(p.x, p.y, { button: "right" });
+    if (process.env.SMOKE_DEBUG) {
+      await page.screenshot({ path: path.join(shots, "editlabel-debug.png") });
+      console.log("[editlabel]", p, await page.evaluate(() => ({ sel: Object.keys(window.__mydrawTest.api().getAppState().selectedElementIds), menu: [...document.querySelectorAll(".context-menu li")].map((l) => l.textContent.trim()).slice(0, 30) })));
+    }
+    await page.waitForSelector(".md-ctx-editlabel");
+    assert.equal((await page.textContent(".md-ctx-editlabel")).trim(), menuLabel);
+    await page.click(".md-ctx-editlabel");
+    await page.waitForSelector("textarea.excalidraw-wysiwyg", { timeout: 5000 });
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type(typed);
+  };
+  await typeLabel(1480, 300, "calls", "Add label");
+  // Font size while the label is being edited: the first drag works and the window stays open.
+  await ftOpen("fontSize");
+  const r = await page.locator(".md-ft-pop .md-ft-range").boundingBox();
+  await page.mouse.move(r.x + r.width * 0.2, r.y + r.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(r.x + r.width * (0.2 + i * 0.06), r.y + r.height / 2);
+  await page.mouse.up();
+  assert.equal(await page.locator(".md-ft-pop").count(), 1, "the font size window stays open");
+  const big = await page.evaluate(() => window.__mydrawTest.api().getSceneElements().find((e) => e.type === "text" && e.containerId === "elA"));
+  assert.equal(big?.text, "calls", "the edit was kept");
+  assert.ok(big.fontSize > 40, `the label grew on the first drag (${big?.fontSize})`);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
+  await typeLabel(1475, 525, "fibre", "Add label");
+  await page.keyboard.press("Escape");
+  const lineLabel = await page.evaluate(() => {
+    const els = window.__mydrawTest.api().getSceneElements();
+    const t = els.find((e) => e.type === "text" && e.customData?.mydrawLineLabelOf === "elL");
+    return t && { text: t.text, grouped: t.groupIds.length > 0 && els.find((e) => e.id === "elL").groupIds[0] === t.groupIds[0] };
+  });
+  assert.deepEqual(lineLabel, { text: "fibre", grouped: true }, "a line gets a label grouped with it");
+  const again = await s2v(1600, 300);
+  await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
+  await page.mouse.click(again.x, again.y);
+  await sleep(400);
+  await page.mouse.click(again.x, again.y, { button: "right" });
+  await page.waitForSelector(".md-ctx-editlabel");
+  assert.equal((await page.textContent(".md-ctx-editlabel")).trim(), "Edit label", "an arrow with a label: Edit label");
+  await page.keyboard.press("Escape");
+  await call("delete_elements", { ids: ["elA", "elL"] });
+}
+
 step("Arrow labels stay on their arrows (nested zones, zone-to-zone arrows); a detached label is put back; stale builds are reported");
 await call("new_drawing", { title: "Label check" });
 const labelBuild = await call("build_diagram", {

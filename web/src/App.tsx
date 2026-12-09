@@ -47,6 +47,7 @@ import { EditStyleDialog } from "./EditStyleDialog";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { canReplaceSelection, replaceTarget, replaceUnits } from "./replaceShape";
 import { editStyleTarget } from "./editStyle";
+import { editLabel, hasLabel, labelTarget } from "./editLabel";
 import type { El } from "./agent/sceneOps";
 import { applyPanelOrder, installPanelDrag, setArranging } from "./panelOrder";
 import { PanelFooter } from "./PanelFooter";
@@ -1426,6 +1427,15 @@ export function App() {
           );
         }
         styles.before(...items);
+      }
+      // Edit label / Add label for one arrow or line, beside Excalidraw's Edit arrow / Edit line.
+      const labelOn = labelTarget(api);
+      if (labelOn) {
+        const has = hasLabel(api, labelOn);
+        const item = make("md-ctx-editlabel", has ? "Edit label" : "Add label", "", () => editLabel(api), `Type the ${labelOn.type}'s label (a double-click on it does the same)`);
+        const near = at(menu, "toggleLinearEditor") ?? at(menu, "duplicateSelection");
+        if (near?.getAttribute("data-testid") === "toggleLinearEditor") near.after(item);
+        else near?.before(item);
       }
       // Layers and flips -> Arrange ›; Add link / Copy link to object -> Link ›.
       const arrange = ctxSubmenu(menu, "md-ctx-arrange", "Arrange", [

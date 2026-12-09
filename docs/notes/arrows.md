@@ -43,3 +43,9 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 ## Arrowhead size (follows the stroke width)
 - Excalidraw draws every arrowhead at a fixed size (arrow 25, diamond 12, others 15 px), so a thick arrow had a thin small head. `scripts/excalidrawPatch.mjs` `patchArrowheadSize` multiplies the size in `getArrowheadPoints` by `globalThis.__mydrawHeadScale?.(element) ?? 1` (installed by `web/src/headRender.ts` = `arrowheadScale` in `shared/arrowhead.ts`: 1 up to 2 px, then +15% per extra px, at most 3x). One function feeds canvas, SVG and hit bounds, so exports and the flow overlay (`FlowOverlay.drawHead`, same factor) match. Existing thick arrows get bigger heads when opened; arrows 2 px and thinner are unchanged. Row in `EXCALIDRAW-UPGRADE.md`, smoke "Arrowhead size".
 
+
+## Edit label (context menu)
+- One arrow or line selected (its own label may be selected too): the right-click menu has **Add label** / **Edit label** (`.md-ctx-editlabel`) after Excalidraw's Edit arrow / Edit line (`web/src/editLabel.ts`: `labelTarget`, `hasLabel`, `editLabel`).
+- Arrow: Excalidraw's bound text; `editLabel` selects the arrow and double-clicks the label's middle (or the arrow's midpoint, `polylineMidpoint` in `shared/lineLabel.ts`), which opens Excalidraw's editor.
+- Line: Excalidraw binds no text to lines, so the label is a free text "Label" (selected for typing) half way along, grouped with the line (new group `ll-<line id>`, or the line's own group) and marked `customData.mydrawLineLabelOf = <line id>` (`LINE_LABEL_KEY`). Adding it is one undo step, the typing another.
+- Smoke: "Edit label (context menu) on an arrow and a line".

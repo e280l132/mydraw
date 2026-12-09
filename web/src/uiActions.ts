@@ -99,3 +99,18 @@ export function setSelectionLink(api: ExcalidrawImperativeAPI, link: string | nu
   if (owners.length) commitElements(api, owners.map((e) => newElementWith(e, { link } as never)));
   return owners.length;
 }
+
+/**
+ * Finish Excalidraw's text editing (as a click elsewhere would) but keep the edited text, or the shape
+ * / arrow it labels, selected. Our floating popovers live outside Excalidraw's panel, so pressing in
+ * one blurs the editor: Excalidraw then submits and clears the selection, the panel row the popover
+ * belongs to goes away, and the popover closes mid-drag (font size of an arrow label being edited).
+ */
+export function finishTextEditing(api: ExcalidrawImperativeAPI): void {
+  const editing = api.getAppState().editingTextElement;
+  if (!editing) return;
+  const el = api.getSceneElementsIncludingDeleted().find((e) => e.id === editing.id);
+  const keep = (el?.type === "text" && el.containerId) || editing.id;
+  document.querySelector<HTMLTextAreaElement>("textarea.excalidraw-wysiwyg")?.blur();
+  api.updateScene({ appState: { selectedElementIds: { [keep]: true } } as AppState, captureUpdate: CaptureUpdateAction.NEVER });
+}

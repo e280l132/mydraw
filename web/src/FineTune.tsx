@@ -30,7 +30,7 @@ import {
 import type { El } from "./agent/sceneOps";
 import { pinPatternPatch } from "../../shared/fillPattern";
 import { fontSizeChanges, fontSizeTargets } from "./fontSizeOps";
-import { commitElements } from "./uiActions";
+import { commitElements, finishTextEditing } from "./uiActions";
 import { FloatHead, useFloating } from "./MorePopover";
 
 export type FineTuneHosts = Partial<Record<FineTuneKind, HTMLElement>>;
@@ -202,9 +202,15 @@ export function FineTune({ api, tick, hosts }: Props) {
   const [open, setOpen] = useState<FineTuneKind | null>(null);
   const anchors = useRef<Partial<Record<FineTuneKind, HTMLButtonElement | null>>>({});
 
-  // Close when the row goes away (selection without such elements) or the drawing changes.
+  // Close when the row goes away (selection without such elements) or the drawing changes. Not at
+  // once: ending a label edit redraws the panel with nothing selected for a moment before the label's
+  // arrow / shape is selected again (finishTextEditing), and the popover must survive that.
+  const hostsRef = useRef(hosts);
+  hostsRef.current = hosts;
   useEffect(() => {
-    if (open && !hosts[open]) setOpen(null);
+    if (!open || hosts[open]) return;
+    const t = setTimeout(() => setOpen((o) => (o === open && !hostsRef.current[open] ? null : o)), 200);
+    return () => clearTimeout(t);
   }, [open, hosts]);
   useEffect(() => setOpen(null), [api]);
 
@@ -245,7 +251,7 @@ export function FineTune({ api, tick, hosts }: Props) {
           kind,
         );
       })}
-      {open && hosts[open] && (
+      {open && (
         <FineTunePopover
           key={open}
           api={api}
@@ -270,6 +276,9 @@ interface PopoverProps {
 function FineTunePopover({ api, kind, els, anchor, onClose }: PopoverProps) {
   const spec = FINE_TUNE[kind];
   const list = els as unknown as TunableElement[];
+  // The portal stays in the root it opened in: while the panel redraws (a label edit ending) the anchor
+  // is briefly gone, and moving the portal would recreate the slider mid-drag.
+  const [root] = useState(() => anchor?.closest<HTMLElement>(".excalidraw") ?? document.body);
   const max = kind === "radius" ? radiusMax(list) : spec.max;
   const defaults = defaultsOnly(kind, els);
   // Default mode: the popover doesn't re-render on appState changes, so it tracks what it set.
@@ -332,6 +341,8 @@ function FineTunePopover({ api, kind, els, anchor, onClose }: PopoverProps) {
       role="dialog"
       aria-label={spec.title}
       style={f.pos ? { left: f.pos.left, top: f.pos.top } : { visibility: "hidden" }}
+      // Editing a label: end the edit first and keep its arrow / shape selected, or the popover closes.
+      onPointerDownCapture={() => finishTextEditing(api)}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
@@ -384,6 +395,6 @@ function FineTunePopover({ api, kind, els, anchor, onClose }: PopoverProps) {
       {kind === "fontSize" && !defaults && <p className="md-ft-note">Text in shapes and on arrows follows; a shape grows to fit its text.</p>}
     </div>,
     // Inside the drawing's Excalidraw root, so the app's and Excalidraw's theme variables (dark mode) apply.
-    anchor?.closest<HTMLElement>(".excalidraw") ?? document.body,
+    root,
   );
 }
