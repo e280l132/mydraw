@@ -13,7 +13,7 @@ type El = ExcalidrawElement;
 
 /** An image element that is a picture (not a stencil icon or an icon node's image). */
 export function isPicture(el: El | undefined): el is ExcalidrawImageElement {
-  return !!el && el.type === "image" && !el.isDeleted && !!(el as ExcalidrawImageElement).fileId && !el.customData?.mydrawStencil && !el.customData?.mydrawNode;
+  return !!el && el.type === "image" && !el.isDeleted && !!(el as ExcalidrawImageElement).fileId && !el.customData?.mydrawStencil && !el.customData?.mydrawNode && !el.customData?.mydrawPaper;
 }
 
 /** The one picture selected (alone), or null. */

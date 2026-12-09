@@ -2002,6 +2002,72 @@ const lo = await call("auto_layout", { type: "hierarchy", ids: ["mc", "m1", "m1a
 assert.ok(lo, "auto_layout takes a diagram type");
 await call("zoom_to_fit");
 await page.screenshot({ path: path.join(shots, "mcp-types.png") });
+
+step("MCP: build_diagram feels (whiteboard paper + side captions, mounted gateway, hub zones, column sequence)");
+await call("new_drawing", { title: "Feels" });
+await call("build_diagram", {
+  look: "whiteboard",
+  title: "Feel check",
+  nodes: [
+    { id: "fw1", label: "web", subtitle: "site", icon: routerId, labelPosition: "right", zone: "fz" },
+    { id: "fw2", label: "api", icon: routerId, labelPosition: "right", zone: "fz" },
+    { id: "fgw", label: "gateway", mount: { zone: "fz", side: "top" } },
+    { id: "fdb", label: "db", shape: "cylinder" },
+  ],
+  zones: [{ id: "fz", label: "Group" }],
+  edges: [{ from: "fgw", to: "fw1" }, { from: "fw2", to: "fdb" }, { from: "fw1", to: "fdb", weight: "secondary" }],
+});
+const feel = await t((x) => {
+  const els = x.api().getSceneElements().filter((e) => !e.isDeleted);
+  const byId = (id) => els.find((e) => e.id === id);
+  const zone = byId("fz");
+  const gw = byId("fgw");
+  return {
+    paper: els.some((e) => e.type === "image" && e.customData?.mydrawPaper === "grid" && e.locked),
+    card: els.some((e) => e.customData?.mydrawTitleCard),
+    side: byId("fw1")?.customData?.mydrawCaptionSide?.side ?? null,
+    gwMid: gw ? gw.y + gw.height / 2 : null,
+    zoneTop: zone ? zone.y : null,
+  };
+});
+assert.ok(feel.paper, "look whiteboard puts the diagram on locked grid paper");
+assert.ok(feel.card, "look whiteboard draws a title card");
+assert.equal(feel.side, "right", "labelPosition right stores the caption side");
+assert.ok(feel.gwMid !== null && feel.zoneTop !== null && Math.abs(feel.gwMid - feel.zoneTop) < 4, "a mounted node sits on its zone's top edge");
+const hub = await call("build_diagram", {
+  type: "network",
+  algorithm: "radial",
+  x: 0,
+  y: 900,
+  nodes: [{ id: "hc", label: "core" }, ...["n", "e", "s", "w"].flatMap((z) => [{ id: `h${z}1`, label: `${z}1`, zone: `hz${z}` }, { id: `h${z}2`, label: `${z}2`, zone: `hz${z}` }])],
+  zones: ["n", "e", "s", "w"].map((z) => ({ id: `hz${z}`, label: `Site ${z}` })),
+  edges: ["n", "e", "s", "w"].flatMap((z) => [{ from: "hc", to: `h${z}1` }, { from: `h${z}1`, to: `h${z}2` }]),
+});
+assert.ok(hub.nodes.length === 9);
+scene = await call("get_scene");
+const hcx = el("hc").x + el("hc").width / 2;
+const sideOfHub = ["n", "e", "s", "w"].map((z) => Math.sign(el(`h${z}1`).x + el(`h${z}1`).width / 2 - hcx));
+assert.ok(sideOfHub.includes(1) && sideOfHub.includes(-1), "radial with zones puts sites on both sides of the hub");
+const colSeq = await call("build_diagram", {
+  type: "sequence",
+  look: "sketch",
+  lifelines: "column",
+  x: 1600,
+  y: 0,
+  nodes: [{ id: "cu", label: "User", shape: "actor" }, { id: "ca", label: "App" }, { id: "cb", label: "Store" }],
+  edges: [{ from: "cu", to: "ca", label: "send", note: "a=1\nb=2" }, { from: "ca", to: "cb", label: "save" }, { from: "cb", to: "ca", reply: true }],
+});
+assert.equal(colSeq.messages, 3);
+const cols = await t((x) => {
+  const els = x.api().getSceneElements().filter((e) => !e.isDeleted);
+  const a = els.find((e) => e.id === "ca");
+  return { tall: a ? a.height > 200 : false, brace: els.some((e) => e.type === "line" && e.customData?.mydrawNoteOf), actor: els.some((e) => e.id === "cu" && e.customData?.mydrawShape === "actor") };
+});
+assert.ok(cols.tall, "lifelines column draws a tall participant box");
+assert.ok(cols.brace, "an edge note is drawn with a brace");
+assert.ok(cols.actor, "shape actor draws a person head");
+await call("zoom_to_fit");
+await page.screenshot({ path: path.join(shots, "mcp-feels.png") });
 await call("activate_drawing", { drawing: "Fixes" });
 
 step("MCP: zone contents follow the zone; auto_layout moves the legend; edges clear zone titles");

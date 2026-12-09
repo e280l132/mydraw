@@ -551,6 +551,35 @@ export function classifyRequest(text: string): TypeGuess | null {
   return best;
 }
 
+// ---------- guessing the feel from a request ----------
+
+/** Style families a request can ask for; each maps to a build_diagram look and a few spec options (FEEL_GUIDE). */
+export const FEELS = ["blueprint", "netmap", "whiteboard", "handdrawn", "showcase"] as const;
+export type Feel = (typeof FEELS)[number];
+
+const FEEL_CUES: Record<Feel, RegExp> = {
+  blueprint: /\b(blueprint|formal|reference architecture|landing zone|official|documentation|docs?|well-architected|audit|compliance|for (the )?(wiki|confluence|runbook))\b/gi,
+  netmap: /\b(wan|mpls|sd-?wan|topology|circuits?|ip addresses|ips|links? by type|link types?|core (router|switch)|branch offices?|regional (offices|sites)|sites? map|network map)\b/gi,
+  whiteboard: /\b(whiteboard|grid paper|graph paper|working (diagram|view)|engineer'?s|draw\.?io|tech(nology)? (stack )?badges|stack badges|for the team|internal)\b/gi,
+  handdrawn: /\b(hand-?drawn|sketch(y|ed)?|napkin|doodle|rough|scribble|workshop|explainer|braces?|payloads?|what (each|every) (call|request|message) (carries|sends)|informal)\b/gi,
+  showcase: /\b(slides?|deck|presentation|keynote|pitch|showcase|marketing|polished|beautiful|for (the )?(board|execs?|customers))\b/gi,
+};
+
+export interface FeelGuess {
+  feel: Feel;
+  cues: string[];
+}
+
+/** The style family a request's words point at (whiteboard, sketch, WAN, slides, ...), or null. */
+export function classifyFeel(text: string): FeelGuess | null {
+  let best: FeelGuess | null = null;
+  for (const feel of FEELS) {
+    const cues = [...new Set([...text.matchAll(FEEL_CUES[feel])].map((m) => m[0].toLowerCase().trim()))];
+    if (cues.length > (best?.cues.length ?? 0)) best = { feel, cues: cues.slice(0, 4) };
+  }
+  return best;
+}
+
 /** The type guide for prompts: one line per type, when to pick it and what it gives. */
 export function typeGuideLines(): string[] {
   return DIAGRAM_TYPES.map((t) => `- ${t} (${TYPE_PRESETS[t].label}): ${TYPE_PRESETS[t].when} -> ${TYPE_PRESETS[t].gives}`);

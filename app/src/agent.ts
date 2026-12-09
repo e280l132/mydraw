@@ -174,6 +174,7 @@ export function setupAgent(deps: AgentDeps): (method: string, params: Record<str
       };
     }
     for (const n of spec.nodes) if (n.icon && !(n.icon in items)) items[n.icon] = lookupStencil(all, n.icon, true);
+    for (const z of spec.zones ?? []) if (z.icon && !(z.icon in items)) items[z.icon] = lookupStencil(all, z.icon, true);
     const built = renderer("build_diagram", { drawing: params.drawing, zoom: params.zoom, replace: params.replace, keepPositions: params.keepPositions, adopt: params.adopt, flows: params.flows, spec, items, renameOnClash });
     return Object.keys(autoIcons).length ? built.then((r) => (r && typeof r === "object" ? { ...(r as object), autoIcons } : r)) : built;
   }

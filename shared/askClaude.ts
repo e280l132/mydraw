@@ -4,7 +4,7 @@
 // web/src/AskClaude.tsx. Tested in tests/askClaude.test.ts.
 import { conventionsFor } from "./conventions";
 import { exemplarForType, exemplarText } from "./exemplars";
-import { classifyRequest, isInfraType, TYPE_PRESETS, type TypeGuess } from "./diagramTypes";
+import { classifyFeel, classifyRequest, isInfraType, TYPE_PRESETS, type TypeGuess } from "./diagramTypes";
 import { helpForQuestion, isHowToQuestion } from "./helpTopics";
 import { READ_ONLY_TOOLS } from "./agent";
 import { ARCHITECTURE_GUIDE, DESIGN_GUIDE, DOCUMENT_RECIPE, IMAGE_RECIPE, POLISH_RECIPE, TIDY_RECIPE, TYPE_GUIDE } from "./recipes";
@@ -190,8 +190,17 @@ function typeLines(req: AskRequest): string[] {
     guess
       ? `The request reads like a ${guess.type} diagram (${TYPE_PRESETS[guess.type].label}; from the words ${guess.cues.map((c) => JSON.stringify(c)).join(", ")}): a guess from the wording, so confirm it or choose a better type.`
       : "Nothing in the request's wording names a diagram type: choose the one that fits what the reader must understand.",
+    feelLine(req),
     "Changing a diagram that is already there: get_diagram_spec shows its `type` (none = architecture). Keep the type for small edits; when the request changes what the diagram IS (it now shows a hierarchy, a sequence of calls, a timeline; it grew too wide or too tangled for its layout), change `type` / `algorithm` / `direction` in the spec and rebuild with build_diagram {replace}. A drawing not built by build_diagram: auto_layout with the fitting algorithm (orgchart, mindmap, radial, circle, timeline, layered + direction).",
   ];
+}
+
+/** The feel the request's words point at (design guide "Feel"), as a guess Claude confirms. */
+function feelLine(req: AskRequest): string {
+  const feel = classifyFeel(`${req.prompt}\n${req.drawing.title}`);
+  return feel
+    ? `Its feel reads like ${feel.feel} (from the words ${feel.cues.map((c) => JSON.stringify(c)).join(", ")}): follow that family in the design guide's Feel step unless the drawing already has a look to keep.`
+    : "No feel is named: use the showcase feel for a new diagram, or keep the look a drawing already has.";
 }
 
 /** Ask and image runs: the example spec for the request's type (shared/exemplars.ts); more from get_examples. */

@@ -28,6 +28,8 @@ export interface Message {
   depth: number;
   /** Drawn dashed with an open head: the answer to an earlier message (to -> from of the previous one). */
   reply?: boolean;
+  /** A note under the message's arrow, held by a curly brace (what a request carries: fields, tokens). */
+  note?: string;
 }
 
 export interface SequenceGroup {
@@ -151,6 +153,10 @@ export interface SequenceMetrics {
   head: (p: Participant) => { width: number; height: number };
   /** Width of a message / note / group label. */
   label: (text: string) => number;
+  /** Height of a message label or note (several lines make a taller row); default one line. */
+  labelHeight?: (text: string) => number;
+  /** Participants drawn as tall columns (boxes from the head to the bottom) instead of a head and a lifeline: arrows run between the columns' edges. */
+  columns?: boolean;
 }
 
 export interface Placed {
@@ -167,7 +173,7 @@ export interface SequenceLayout {
   /** Lifeline centre x and its top / bottom. */
   lifelines: { id: string; x: number; y1: number; y2: number }[];
   /** Messages in order: x1 = sender's side, x2 = receiver's side; y = the arrow's line. Self = loop to the right. */
-  rows: { index: number; x1: number; x2: number; y: number; self: boolean; note: boolean; labelY: number }[];
+  rows: { index: number; x1: number; x2: number; y: number; self: boolean; note: boolean; labelY: number; noteY?: number }[];
   activations: (Placed & { participant: string })[];
   groups: (Placed & { name: string; depth: number })[];
 }
@@ -184,6 +190,9 @@ export const SEQ = {
   activationWidth: 12,
   tail: 32,
   selfWidth: 36,
+  /** Room for a brace note under a message: gap above it and the brace's width. */
+  noteGap: 8,
+  brace: 14,
 } as const;
 
 /** Positions for a sequence (origin 0, 0; the caller offsets it into its frame). */
@@ -198,11 +207,13 @@ export function sequenceLayout(seq: Sequence, m: SequenceMetrics): SequenceLayou
     centre.push(i === 0 ? x + w / 2 : centre[i - 1] + Math.max(SEQ.minColumn, cols[i - 1].width) / 2 + SEQ.gap + w / 2);
     x = centre[i] + w / 2;
   });
+  const colHalf = (i: number) => (m.columns ? Math.max(SEQ.minColumn, cols[i].width) / 2 : 0);
   for (const msg of seq.messages) {
     if (!msg.from || !msg.to) continue;
     const a = index.get(msg.from)!;
     const b = index.get(msg.to)!;
-    const need = m.label(msg.label) + 2 * SEQ.pad;
+    // Columns: the label sits between the two columns' edges, not their centres.
+    const need = Math.max(m.label(msg.label), msg.note ? m.label(msg.note) + SEQ.brace + 6 : 0) + 2 * SEQ.pad + colHalf(a) + colHalf(b);
     if (a === b) {
       // A self message's label sits right of the loop: room up to the next lifeline.
       if (a + 1 < centre.length) {
@@ -228,12 +239,16 @@ export function sequenceLayout(seq: Sequence, m: SequenceMetrics): SequenceLayou
     y += (groupStarts.get(i) ?? 0) * SEQ.groupTop;
     const self = !!msg.from && msg.from === msg.to;
     const note = !msg.from || !msg.to;
-    const h = self ? SEQ.selfRow : SEQ.row;
+    const lineH = m.labelHeight ? m.labelHeight("X") : 16;
+    // A label of several lines needs a taller row (the label sits above the arrow); a brace note adds its height below it.
+    const extra = msg.label && m.labelHeight ? Math.max(0, m.labelHeight(msg.label) - lineH) : 0;
+    const noteH = msg.note ? (m.labelHeight ? m.labelHeight(msg.note) : lineH) + SEQ.noteGap * 2 : 0;
+    const h = (self ? SEQ.selfRow : SEQ.row) + extra + noteH;
     rowTop.push(y);
-    const line = y + (self ? h / 2 - 12 : h - 16);
+    const line = y + (self ? (h - noteH) / 2 - 12 + extra / 2 : h - 16 - noteH);
     const x1 = msg.from ? centre[index.get(msg.from)!] : SEQ.pad;
     const x2 = msg.to ? centre[index.get(msg.to)!] : centre.length ? centre[centre.length - 1] : SEQ.pad + SEQ.minColumn;
-    rows.push({ index: i, x1, x2, y: line, self, note, labelY: self ? y + 2 : line - SEQ.labelGap });
+    rows.push({ index: i, x1, x2, y: line, self, note, labelY: self ? y + 2 : line - SEQ.labelGap, ...(msg.note ? { noteY: line + (self ? 32 : 0) + SEQ.noteGap } : {}) });
     y += h;
     rowBottom.push(y);
   });
@@ -279,7 +294,7 @@ function groupsAbove(seq: Sequence, g: SequenceGroup): number {
 export interface SequenceSpec {
   title?: string;
   nodes: readonly { id: string; label?: string }[];
-  edges?: readonly { id?: string; from: string; to: string; label?: string; step?: number; reply?: boolean; style?: string }[];
+  edges?: readonly { id?: string; from: string; to: string; label?: string; step?: number; reply?: boolean; style?: string; note?: string }[];
 }
 
 /**
@@ -307,6 +322,7 @@ export function specToSequence(spec: SequenceSpec): Sequence {
     step: i + 1,
     depth: 0,
     ...(e.reply || /dash/.test(e.style ?? "") ? { reply: true } : {}),
+    ...(e.note ? { note: e.note } : {}),
   }));
   return {
     name: spec.title ?? "Sequence",

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Diagram quality test set (docs/notes/diagrams.md, "Evaluation").
 //
-//   node scripts/diagram-eval.mjs specs [--judge] [--only a,b] [--out dir] [--compare old/report.json]
+//   node scripts/diagram-eval.mjs specs [--judge] [--only a,b] [--specs dir] [--out dir] [--compare old/report.json]
 //   node scripts/diagram-eval.mjs ask   [--judge] [--only a,b] [--model sonnet|opus] [--out dir] [--compare ...]
 //
 // specs: builds every spec in tests/fixtures/diagram-eval/specs (the layout engine alone, no model cost)
@@ -78,7 +78,7 @@ const savePng = (shot, file) => fs.writeFileSync(file, Buffer.from(shot.png, "ba
 const results = [];
 
 if (mode === "specs") {
-  const dir = path.join(root, "tests/fixtures/diagram-eval/specs");
+  const dir = path.resolve(opt("specs", path.join(root, "tests/fixtures/diagram-eval/specs")));
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
     const id = f.replace(/\.json$/, "");
     if (only && !only.includes(id)) continue;
@@ -155,9 +155,10 @@ if (mode === "ask") {
 // ---------- judge ----------
 
 const RUBRIC = `You are judging a diagram for a design review. Read the image file given below with the Read tool, look at it carefully, then answer with ONLY a JSON object, no prose:
-{"fit": n, "mainPath": n, "balance": n, "space": n, "crossings": n, "legibility": n, "grouping": n, "overall": n, "fix": ["...", "..."]}
+{"fit": n, "look": n, "mainPath": n, "balance": n, "space": n, "crossings": n, "legibility": n, "grouping": n, "overall": n, "fix": ["...", "..."]}
 Scores are integers 1-10 (10 = what a senior designer would ship):
 - fit: the KIND of diagram and its layout suit the request below (an org chart reads top down, a mind map radiates from its centre, a sequence shows lifelines, a timeline runs in order, a cycle goes round, an architecture shows its tiers and paths); 1 = the wrong kind of diagram.
+- look: the look and feel suits the request's audience, formality and medium (a formal document figure, a network map, an engineer's working diagram on grid paper, a hand-drawn whiteboard explainer, a slide showcase): typography, line treatment, label placement, colour and background all say the same thing; 1 = a generic default style when the request clearly asks for another feel.
 - mainPath: what matters most (the main flow, the centre, the top, the critical path) is obvious at a glance.
 - balance: the composition is balanced; related things line up; no lopsided clumps.
 - space: no large empty areas and no cramping; zones fit their contents.
@@ -212,12 +213,12 @@ const summary = {
     algorithms: [...new Set(results.map((r) => r.algorithm ?? "default"))],
     looks: [...new Set(results.map((r) => r.look).filter(Boolean))],
   },
-  judge: flag("judge") ? Object.fromEntries(["overall", "fit", "mainPath", "balance", "space", "crossings", "legibility", "grouping"].map((k) => [k, avg(judged(k))])) : null,
+  judge: flag("judge") ? Object.fromEntries(["overall", "fit", "look", "mainPath", "balance", "space", "crossings", "legibility", "grouping"].map((k) => [k, avg(judged(k))])) : null,
 };
 fs.writeFileSync(path.join(out, "report.json"), JSON.stringify({ summary, results }, null, 1));
 const cols = mode === "specs" ? ["type", "score", "layout", "ms"] : ["type", "algorithm", "builds", "handEdits", "seconds", "cost"];
 const lines = [`# Diagram eval (${mode}${mode === "ask" ? `, ${model}` : ""})`, "", `| id | ${cols.join(" | ")} | judge | fix |`, `|---|${cols.map(() => "---").join("|")}|---|---|`];
-for (const r of results) lines.push(`| ${r.id} | ${cols.map((k) => r[k] ?? "").join(" | ")} | ${r.judge ? `${r.judge.overall ?? ""} (fit ${r.judge.fit ?? "?"})` : ""} | ${(r.judge?.fix ?? []).join("; ")} |`);
+for (const r of results) lines.push(`| ${r.id} | ${cols.map((k) => r[k] ?? "").join(" | ")} | ${r.judge ? `${r.judge.overall ?? ""} (fit ${r.judge.fit ?? "?"}, look ${r.judge.look ?? "?"})` : ""} | ${(r.judge?.fix ?? []).join("; ")} |`);
 lines.push("", "```", JSON.stringify(summary, null, 1), "```");
 fs.writeFileSync(path.join(out, "report.md"), lines.join("\n"));
 
@@ -230,7 +231,7 @@ if (cmp) {
     const o = byId.get(r.id);
     if (!o) continue;
     const d = (a, b) => (typeof a === "number" && typeof b === "number" ? (a - b > 0 ? "+" : "") + Math.round((a - b) * 10) / 10 : "");
-    console.log(`${r.id.padEnd(18)} score ${d(r.score, o.score).padStart(7)}  judge ${d(r.judge?.overall, o.judge?.overall).padStart(5)}`);
+    console.log(`${r.id.padEnd(18)} score ${d(r.score, o.score).padStart(7)}  judge ${d(r.judge?.overall, o.judge?.overall).padStart(5)}  look ${d(r.judge?.look, o.judge?.look).padStart(5)}`);
   }
   console.log("summary judge overall", old.summary.judge?.overall, "->", summary.judge?.overall, " avg score", old.summary.avgScore, "->", summary.avgScore);
 }

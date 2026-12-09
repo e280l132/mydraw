@@ -1,0 +1,194 @@
+{
+ "title": "Production account \u2014 us-east-2",
+ "subtitle": "Ingress, app tier and data tier across two availability zones",
+ "look": "blueprint",
+ "direction": "down",
+ "nodes": [
+  {
+   "id": "internet",
+   "label": "Internet",
+   "shape": "cloud",
+   "subtitle": "customers \u00b7 partners"
+  },
+  {
+   "id": "waf",
+   "label": "AWS WAF",
+   "icon": "AWS/Services/Security Identity/AWS WAF.svg",
+   "labelPosition": "right",
+   "subtitle": "managed rules"
+  },
+  {
+   "id": "igw",
+   "label": "Internet gateway",
+   "icon": "AWS/Resources/Networking Content Delivery/Amazon VPC Internet Gateway.svg",
+   "mount": {
+    "zone": "vpc",
+    "side": "top"
+   }
+  },
+  {
+   "id": "alb",
+   "label": "Public ALB",
+   "icon": "AWS/Resources/Networking Content Delivery/Elastic Load Balancing Application Load Balancer.svg",
+   "labelPosition": "right",
+   "subtitle": "app.example.com",
+   "cell": "public/*"
+  },
+  {
+   "id": "app-a",
+   "label": "Orders service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "cell": "app/a"
+  },
+  {
+   "id": "app-b",
+   "label": "Orders service",
+   "icon": "AWS/Services/Containers/Amazon Elastic Container Service.svg",
+   "cell": "app/b"
+  },
+  {
+   "id": "db-a",
+   "label": "Aurora writer",
+   "icon": "AWS/Services/Databases/Amazon Aurora.svg",
+   "cell": "data/a"
+  },
+  {
+   "id": "db-b",
+   "label": "Aurora reader",
+   "icon": "AWS/Services/Databases/Amazon Aurora.svg",
+   "cell": "data/b"
+  },
+  {
+   "id": "dx",
+   "label": "Direct Connect",
+   "icon": "AWS/Services/Networking Content Delivery/AWS Direct Connect.svg",
+   "mount": {
+    "zone": "vpc",
+    "side": "bottom"
+   }
+  },
+  {
+   "id": "ad",
+   "label": "Active Directory",
+   "shape": "server",
+   "zone": "dc"
+  }
+ ],
+ "zones": [
+  {
+   "id": "acct",
+   "label": "AWS account \u2014 Production",
+   "kind": "cloud",
+   "icon": "AWS/Groups/AWS Cloud logo.svg"
+  },
+  {
+   "id": "region",
+   "label": "Region us-east-2",
+   "kind": "region",
+   "parent": "acct",
+   "icon": "AWS/Groups/Region.svg"
+  },
+  {
+   "id": "vpc",
+   "label": "VPC 10.20.0.0/16",
+   "kind": "vpc",
+   "parent": "region",
+   "icon": "AWS/Groups/Virtual private cloud VPC.svg"
+  },
+  {
+   "id": "dc",
+   "label": "On-prem datacenter",
+   "kind": "onprem",
+   "icon": "AWS/Groups/Corporate data center.svg"
+  }
+ ],
+ "grid": {
+  "id": "g",
+  "parent": "vpc",
+  "rows": [
+   {
+    "id": "public",
+    "label": "Public subnet",
+    "kind": "subnet-public"
+   },
+   {
+    "id": "app",
+    "label": "App subnet",
+    "kind": "subnet-private"
+   },
+   {
+    "id": "data",
+    "label": "Data subnet",
+    "kind": "subnet-private"
+   }
+  ],
+  "columns": [
+   {
+    "id": "a",
+    "label": "AZ a",
+    "kind": "az"
+   },
+   {
+    "id": "b",
+    "label": "AZ b",
+    "kind": "az"
+   }
+  ]
+ },
+ "edges": [
+  {
+   "from": "internet",
+   "to": "waf",
+   "weight": "primary"
+  },
+  {
+   "from": "waf",
+   "to": "igw",
+   "weight": "primary"
+  },
+  {
+   "from": "igw",
+   "to": "alb",
+   "weight": "primary"
+  },
+  {
+   "from": "alb",
+   "to": "app-a",
+   "weight": "primary"
+  },
+  {
+   "from": "alb",
+   "to": "app-b",
+   "weight": "primary"
+  },
+  {
+   "from": "app-a",
+   "to": "db-a"
+  },
+  {
+   "from": "app-b",
+   "to": "db-a"
+  },
+  {
+   "from": "db-a",
+   "to": "db-b",
+   "kind": "Replication"
+  },
+  {
+   "from": "dx",
+   "to": "ad",
+   "kind": "Private link",
+   "label": "1 Gbps"
+  }
+ ],
+ "kinds": {
+  "Replication": {
+   "color": "#1971c2",
+   "style": "dashed"
+  },
+  "Private link": {
+   "color": "#7048e8",
+   "weight": "primary"
+  }
+ }
+}

@@ -31,3 +31,14 @@ describe("exemplars", () => {
     expect(exemplarText(EXEMPLARS[0])).toContain('"title":"Sign-in flow"');
   });
 });
+
+describe("feel exemplars", () => {
+  it("are picked by the request's feel", () => {
+    expect(exemplarForType("network", "our WAN with MPLS links to branch offices")?.id).toBe("netmap");
+    expect(exemplarForType("architecture", "an Azure SaaS as a whiteboard working diagram")?.id).toBe("whiteboard");
+    expect(exemplarForType("architecture", "AWS landing zone for the wiki documentation")?.id).toBe("blueprint");
+    expect(exemplarForType("sequence", "a hand-drawn sketch of the login with the payloads")?.id).toBe("handdrawn");
+    expect(exemplarForType("sequence", "sequence diagram of the OAuth flow")?.id).toBe("sequence");
+    expect(exemplarForType("architecture", "draw our AWS setup with RDS")?.id).toBe("aws");
+  });
+});

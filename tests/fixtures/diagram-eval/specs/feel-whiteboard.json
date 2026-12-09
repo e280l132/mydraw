@@ -1,0 +1,37 @@
+{
+  "title": "SHOPLINE ARCHITECTURE",
+  "subtitle": "working diagram · nov",
+  "look": "whiteboard",
+  "nodes": [
+    { "id": "dns", "label": "Azure DNS", "icon": "Dashboard Icons/Cloud/Azure Front Door.svg" },
+    { "id": "fd", "label": "Front Door", "icon": "Dashboard Icons/Cloud/Azure Front Door.svg" },
+    { "id": "web", "label": "www", "subtitle": "landing page", "icon": "Dashboard Icons/Cloud/Azure Storage Accounts.svg", "labelPosition": "right", "zone": "static", "badges": [{ "kind": "icon", "stencil": "Dashboard Icons/Development/Angular.svg", "position": "top-right" }] },
+    { "id": "app", "label": "app", "subtitle": "customer app", "icon": "Dashboard Icons/Cloud/Azure Storage Accounts.svg", "labelPosition": "right", "zone": "static", "badges": [{ "kind": "icon", "stencil": "Dashboard Icons/Other/Typescript.svg", "position": "top-right" }] },
+    { "id": "assets", "label": "assets", "subtitle": "icons & images", "icon": "Dashboard Icons/Cloud/Azure Storage Accounts.svg", "labelPosition": "right", "zone": "static" },
+    { "id": "api", "label": "Shop API", "icon": "Dashboard Icons/Cloud/App Service.svg", "labelPosition": "right", "zone": "plan", "badges": [{ "kind": "icon", "stencil": "Dashboard Icons/Development/Dotnet.svg", "position": "top-right" }] },
+    { "id": "worker", "label": "Order worker", "icon": "Dashboard Icons/Cloud/Azure Functions.svg", "labelPosition": "right", "zone": "plan", "badges": [{ "kind": "icon", "stencil": "Dashboard Icons/Development/Dotnet.svg", "position": "top-right" }] },
+    { "id": "kv", "label": "Key Vault", "icon": "Dashboard Icons/Cloud/Azure Keyvault.svg" },
+    { "id": "bus", "label": "Service Bus", "icon": "Dashboard Icons/Cloud/Azure Service Bus.svg" },
+    { "id": "sql", "label": "Azure SQL", "icon": "Dashboard Icons/Cloud/Azure Sql Db.svg" },
+    { "id": "cosmos", "label": "Cosmos DB", "icon": "Dashboard Icons/Cloud/Azure Cosmos Db.svg" },
+    { "id": "gh", "label": "GitHub", "icon": "Dashboard Icons/Version Control Systems/Github.svg", "zone": "ci" }
+  ],
+  "zones": [
+    { "id": "static", "label": "Storage accounts" },
+    { "id": "plan", "label": "App Service plan (Linux)" },
+    { "id": "ci", "label": "CI/CD" }
+  ],
+  "edges": [
+    { "from": "dns", "to": "fd" },
+    { "from": "fd", "to": "static" },
+    { "from": "app", "to": "api" },
+    { "from": "api", "to": "sql", "label": "writes" },
+    { "from": "api", "to": "bus", "label": "events" },
+    { "from": "bus", "to": "worker" },
+    { "from": "worker", "to": "cosmos" },
+    { "from": "api", "to": "kv", "kind": "Secrets" },
+    { "from": "worker", "to": "kv", "kind": "Secrets" },
+    { "from": "gh", "to": "plan", "kind": "Deploy", "label": "deploy" }
+  ],
+  "kinds": { "Secrets": { "color": "#e03131", "weight": "secondary" }, "Deploy": { "style": "dotted", "color": "#343a40" } }
+}

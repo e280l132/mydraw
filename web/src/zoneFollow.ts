@@ -70,12 +70,13 @@ export function followZones(
     const dy = z.y - p.y;
     if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
     if (Math.abs(z.width - p.w) > 0.01 || Math.abs(z.height - p.h) > 0.01) {
-      // Resized: the contents stay, the title keeps its place at the zone's top-left corner.
-      const title = live.find((m) => m.customData?.mydrawZoneTitle === z.id);
-      const q = title && prev.get(title.id);
-      if (title && q && Math.abs(title.x - q.x) < 0.01 && Math.abs(title.y - q.y) < 0.01) {
-        claimed.add(title.id);
-        moves.push({ id: title.id, dx, dy });
+      // Resized: the contents stay, the title (and its header icon) keep their place at the zone's top-left corner.
+      for (const t of live.filter((m) => m.customData?.mydrawZoneTitle === z.id || m.customData?.mydrawZoneIcon === z.id)) {
+        const q = prev.get(t.id);
+        if (q && Math.abs(t.x - q.x) < 0.01 && Math.abs(t.y - q.y) < 0.01) {
+          claimed.add(t.id);
+          moves.push({ id: t.id, dx, dy });
+        }
       }
       continue;
     }

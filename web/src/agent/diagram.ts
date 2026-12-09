@@ -51,6 +51,8 @@ import { svgToDataURL } from "../../../shared/recolor";
 import { CAPTION_SHAPES, CAPTION_SHAPE_SIZE, isSvgShape, SHAPE_PADDING, shapeSvg, type ShapeSvgOptions, type SvgShape } from "../../../shared/shapeSvgs";
 import { edgeLook, kindStyles, lookOf, withTypography, type TextStyle } from "../../../shared/diagramLook";
 import { withOutline } from "../../../shared/textOutline";
+import { PAPER_KEY, paperBox, paperSvg } from "../../../shared/paper";
+import { CAPTION_SIDE_KEY, sideCaptionAt, sideIconAt, sideNodeSize, type CaptionSide } from "../../../shared/sideCaption";
 import { fontIdByName, fontNameById } from "../fontRegistry";
 import {
   applyUpdates,
@@ -91,6 +93,9 @@ const MAX_LEGEND_ICONS = 10;
 const PLACE_GAP = 120;
 const ZONE_TITLE_X = 14;
 const ZONE_TITLE_Y = 10;
+/** Header icon of a zone (zone `icon`): its size and the gap to the title. */
+const ZONE_ICON_SIZE = 22;
+const ZONE_ICON_GAP = 7;
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const HEX6 = /^#[0-9a-f]{6}$/i;
@@ -146,6 +151,8 @@ export interface IconNodeOptions {
   opacity?: number;
   /** Draw the node as a rounded card (role tint fill, deeper border) holding icon and caption. */
   card?: IconCard | null;
+  /** Caption beside the icon instead of under it (shared/sideCaption.ts). */
+  labelSide?: "right" | "left" | null;
 }
 
 /** The card an icon node sits on (polished look). */
@@ -160,7 +167,11 @@ export interface IconCard {
 const CARD_PAD = { x: 14, top: 14, gap: 8, bottom: 6 };
 
 /** Size of an icon node for an image size and caption (without building it); `card` adds the card's padding. */
-export function iconNodeSize(iw: number, ih: number, caption: { width: number; height: number } | null, card = false): { width: number; height: number } {
+export function iconNodeSize(iw: number, ih: number, caption: { width: number; height: number } | null, card = false, side: "right" | "left" | null = null): { width: number; height: number } {
+  if (side) {
+    const s = sideNodeSize(iw, ih, caption, card);
+    return { width: s.width, height: s.height };
+  }
   if (card) {
     return {
       width: Math.max(iw + CARD_PAD.x * 2, caption ? caption.width + CARD_PAD.x * 2 : 0, 96),
@@ -181,9 +192,11 @@ export function makeIconNode(o: IconNodeOptions): El[] {
   const fontSize = o.fontSize ?? CAPTION_FONT_SIZE;
   const cap = o.caption ? measureText(o.caption, fontSize, o.fontFamily) : null;
   const card = o.labelInside ? null : (o.card ?? null);
-  const natural = o.labelInside ? { width: o.image.width, height: o.image.height } : iconNodeSize(o.image.width, o.image.height, cap, !!card);
+  const side = o.labelInside ? null : (o.labelSide ?? null);
+  const natural = o.labelInside ? { width: o.image.width, height: o.image.height } : iconNodeSize(o.image.width, o.image.height, cap, !!card, side);
   const width = Math.max(natural.width, o.width ?? 0);
   const height = natural.height;
+  const sideData: CaptionSide | null = side ? { side, inset: sideNodeSize(o.image.width, o.image.height, cap, !!card).inset } : null;
   const id = o.id ?? randomId();
   const made = convertToExcalidrawElements(
     [
@@ -208,8 +221,8 @@ export function makeIconNode(o: IconNodeOptions): El[] {
                 fontSize,
                 fontFamily: o.fontFamily as never,
                 strokeColor: o.strokeColor,
-                textAlign: "center",
-                verticalAlign: o.labelInside ? "middle" : "bottom",
+                textAlign: side === "right" ? "left" : side === "left" ? "right" : "center",
+                verticalAlign: o.labelInside || side ? "middle" : "bottom",
               },
             }
           : {}),
@@ -221,19 +234,29 @@ export function makeIconNode(o: IconNodeOptions): El[] {
   const container = {
     ...made[0],
     groupIds: [g],
-    customData: { ...(o.customData ?? {}), mydrawNode: "icon", ...(o.stencil ? { mydrawStencil: o.stencil } : {}), ...(card ? { mydrawCard: true } : {}) },
+    customData: {
+      ...(o.customData ?? {}),
+      mydrawNode: "icon",
+      ...(o.stencil ? { mydrawStencil: o.stencil } : {}),
+      ...(card ? { mydrawCard: true } : {}),
+      ...(sideData ? { [CAPTION_SIDE_KEY]: sideData } : {}),
+    },
   } as El;
+  const iconAt = side ? sideIconAt(container, o.image.width, o.image.height, side, !!card) : null;
   const image = {
     ...o.image,
-    x: o.x + (container.width - o.image.width) / 2,
-    y: o.labelInside ? o.y : o.y + (card ? CARD_PAD.top : 4),
+    x: iconAt ? iconAt.x : o.x + (container.width - o.image.width) / 2,
+    y: iconAt ? iconAt.y : o.labelInside ? o.y : o.y + (card ? CARD_PAD.top : 4),
     groupIds: [g],
     frameId: null,
     ...(o.opacity !== undefined ? { opacity: o.opacity } : {}),
   } as El;
   const out: El[] = [container, image];
   const text = made.find((e) => e.type === "text");
-  if (text) out.push({ ...text, groupIds: [g], ...(o.opacity !== undefined ? { opacity: o.opacity } : {}) } as El);
+  if (text) {
+    const at = side ? sideCaptionAt(container, text) : null;
+    out.push({ ...text, ...(at ?? {}), groupIds: [g], ...(o.opacity !== undefined ? { opacity: o.opacity } : {}) } as El);
+  }
   return out;
 }
 
@@ -245,7 +268,7 @@ async function sha1Text(text: string): Promise<string> {
 }
 
 /** A drawn shape, hand-drawn when `sketch` is given (the original stays in customData, like icons). */
-async function sketchedShape(drawn: { image: El; file: BinaryFileData }, sketch: IconSketch | null): Promise<{ image: El; file: BinaryFileData }> {
+export async function sketchedShape(drawn: { image: El; file: BinaryFileData }, sketch: IconSketch | null): Promise<{ image: El; file: BinaryFileData }> {
   if (!sketch) return drawn;
   const r = await restyledIcon(drawn.image as ExcalidrawImageElement, drawn.file, { sketch });
   return r ? { image: r.element as El, file: r.file ?? drawn.file } : drawn;
@@ -281,6 +304,8 @@ export interface ZoneOptions {
   customData?: Loose;
   /** What the title sits on when the zone's own fill is transparent (the parent zone's fill). */
   backdrop?: string;
+  /** Header icon left of the title (an image element, already sized). */
+  icon?: El | null;
 }
 
 /** A zone: tinted rectangle + title text (grouped, locked by default). Returns [rect, title?]. */
@@ -309,13 +334,28 @@ export function makeZone(o: ZoneOptions): El[] {
   const data: Loose = { ...(o.customData ?? {}), mydrawZone: true, ...(isDashId(o.style) ? { [DASH_KEY]: o.style } : {}) };
   if (o.parent) data.mydrawZoneId = o.parent;
   const out: El[] = [{ ...rect, locked, groupIds: [g], customData: data } as El];
+  const iconW = o.icon ? o.icon.width + ZONE_ICON_GAP : 0;
+  let titleDy = 0;
+  if (o.icon) {
+    const th = o.label ? measureText(o.label, o.fontSize ?? ZONE_FONT_SIZE, o.fontFamily).height : o.icon.height;
+    titleDy = Math.max(0, (o.icon.height - th) / 2);
+    out.push({
+      ...o.icon,
+      x: o.box.x + ZONE_TITLE_X,
+      y: o.box.y + ZONE_TITLE_Y + Math.max(0, (th - o.icon.height) / 2),
+      locked,
+      groupIds: [g],
+      frameId: null,
+      customData: { ...(o.icon.customData ?? {}), mydrawZoneIcon: id },
+    } as El);
+  }
   if (o.label) {
     const [title] = convertToExcalidrawElements([
       {
         type: "text",
         id: `${id}.title`,
-        x: o.box.x + ZONE_TITLE_X,
-        y: o.box.y + ZONE_TITLE_Y,
+        x: o.box.x + ZONE_TITLE_X + iconW,
+        y: o.box.y + ZONE_TITLE_Y + titleDy,
         text: o.label,
         fontSize: o.fontSize ?? ZONE_FONT_SIZE,
         fontFamily: o.fontFamily as never,
@@ -328,10 +368,11 @@ export function makeZone(o: ZoneOptions): El[] {
   return out;
 }
 
-export function zoneTitleSize(label: string | undefined, fontFamily: number, fontSize = ZONE_FONT_SIZE): { titleHeight: number; minWidth: number } {
-  if (!label) return { titleHeight: 4, minWidth: 80 };
-  const m = measureText(label, fontSize, fontFamily);
-  return { titleHeight: m.height + ZONE_TITLE_Y + 4, minWidth: m.width + ZONE_TITLE_X * 2 + 16 };
+export function zoneTitleSize(label: string | undefined, fontFamily: number, fontSize = ZONE_FONT_SIZE, icon = 0): { titleHeight: number; minWidth: number } {
+  if (!label && !icon) return { titleHeight: 4, minWidth: 80 };
+  const m = label ? measureText(label, fontSize, fontFamily) : { width: 0, height: 0 };
+  const iw = icon ? icon + ZONE_ICON_GAP : 0;
+  return { titleHeight: Math.max(m.height, icon) + ZONE_TITLE_Y + 4, minWidth: m.width + iw + ZONE_TITLE_X * 2 + 16 };
 }
 
 // ---------- diagrams ----------
@@ -469,7 +510,7 @@ export async function buildDiagram(
   const preset = applyTypePreset(spec);
   const presetTrace = preset.trace;
   spec = preset.spec;
-  if (spec.type === "sequence") return buildSequenceDiagram(scene, st, spec, (s) => storableSpec(withoutPreset(s, presetTrace)), opts);
+  if (spec.type === "sequence") return buildSequenceDiagram(scene, st, spec, (s) => storableSpec(withoutPreset(s, presetTrace)), { ...opts, items });
   const look = withTypography(lookOf(spec.look), spec.typography);
   /** Icons and drawn shapes: the node's iconStyle, else hand-drawn when the look is rough (sketch). */
   const sketchOf = (n: DiagramNode): IconSketch | null => (n.iconStyle !== undefined ? n.iconStyle : look.roughness > 0 ? { ...DEFAULT_ICON_SKETCH } : null);
@@ -542,6 +583,9 @@ export async function buildDiagram(
     };
   };
 
+  /** Caption beside the icon (labelPosition right / left), or null = under it. */
+  const sideOf = (n: DiagramNode): "right" | "left" | null => (n.labelPosition === "right" || n.labelPosition === "left" ? n.labelPosition : null);
+
   // Measure nodes; load icons; plan drawn shapes.
   const plans = new Map<string, NodePlan>();
   for (const n of spec.nodes) {
@@ -556,7 +600,7 @@ export async function buildDiagram(
         // The subtitle is the caption's second line, inside the node (an arrow leaving the bottom
         // would otherwise run through a subtitle drawn under it).
         const cap = label ? measureText(captionOf(n), c.size, c.f) : null;
-        const size = iconNodeSize(icon.image.width, icon.image.height, cap, !!cardOf(n));
+        const size = iconNodeSize(icon.image.width, icon.image.height, cap, !!cardOf(n), sideOf(n));
         plans.set(n.id, { node: n, width: size.width, height: size.height, icon: { ...icon, item } });
         continue;
       } catch (e) {
@@ -585,7 +629,7 @@ export async function buildDiagram(
         const img = CAPTION_SHAPE_SIZE[shape as "actor" | "server"];
         const c = captionText(n);
         const cap = label ? measureText(captionOf(n), c.size, c.f) : null;
-        const size = iconNodeSize(img.width, img.height, cap);
+        const size = iconNodeSize(img.width, img.height, cap, false, sideOf(n));
         plans.set(n.id, { node: n, width: size.width, height: size.height, shape: { kind: shape, captionBelow: true } });
       } else {
         const t = labelText(n);
@@ -618,7 +662,7 @@ export async function buildDiagram(
   const groups = new Map<string, NodePlan[]>();
   for (const plan of plans.values()) {
     const n = plan.node;
-    const type = plan.icon ? "icon" : plan.entity ? "entity" : plan.shape ? `shape:${plan.shape.kind}` : `native:${n.shape ?? "rectangle"}`;
+    const type = plan.icon ? `icon:${sideOf(n) ?? "below"}` : plan.entity ? "entity" : plan.shape ? `shape:${plan.shape.kind}` : `native:${n.shape ?? "rectangle"}`;
     const key = `${n.zone ?? ""}|${type}`;
     groups.set(key, [...(groups.get(key) ?? []), plan]);
   }
@@ -675,7 +719,47 @@ export async function buildDiagram(
         return [e.id!, { width: m.width + 8, height: m.height + 4 }] as const;
       }),
   );
-  const titleSizeOf = (l: string | undefined) => zoneTitleSize(l, fonts.zone, look.zoneTitle.size);
+  /** Whether a node (or zone) id lies inside a zone, at any depth. */
+  const insideZone = (id: string, zone: string): boolean => {
+    const parentOf = new Map((spec.zones ?? []).map((z) => [z.id, z.parent]));
+    let z: string | undefined = spec.nodes.find((n) => n.id === id)?.zone ?? parentOf.get(id);
+    for (let i = 0; z && i < 32; i++, z = parentOf.get(z)) if (z === zone) return true;
+    return false;
+  };
+  const mountedOut = new Set(spec.nodes.filter((n) => n.mount).map((n) => n.id));
+  /** Layout edges without mounted nodes; a path through one (a -> gateway -> b) becomes a -> b, so the flow keeps its order. */
+  const flowEdges = () => {
+    const kept = edges.filter((e) => !mountedOut.has(e.from) && !mountedOut.has(e.to));
+    for (const m of mountedOut) {
+      const ins = edges.filter((e) => e.to === m && !mountedOut.has(e.from));
+      const outs = edges.filter((e) => e.from === m && !mountedOut.has(e.to));
+      for (const i of ins) for (const o of outs) if (i.from !== o.to) kept.push({ ...o, from: i.from, label: undefined });
+      // Only one side (a link out of the zone, like a private line to on-prem): link the zone itself, so the
+      // other end lands on the side of the zone the node sits on rather than anywhere.
+      const zone = spec.nodes.find((n) => n.id === m)?.mount?.zone;
+      if (!zone) continue;
+      const outside = (id: string) => !insideZone(id, zone);
+      if (!ins.length) for (const o of outs) if (outside(o.to)) kept.push({ ...o, from: zone, label: undefined });
+      if (!outs.length) for (const i of ins) if (outside(i.from)) kept.push({ ...i, to: zone, label: undefined });
+    }
+    return kept;
+  };
+  // Zone header icons (zone `icon`), loaded before the layout so the title strip makes room for them.
+  const zoneIcons = new Map<string, { image: El; files: BinaryFileData[] }>();
+  for (const z of spec.zones ?? []) {
+    if (!z.icon) continue;
+    const item = items[z.icon];
+    if (!item) {
+      warnings.push(`no icon found for "${z.icon}" (zone ${z.id})`);
+      continue;
+    }
+    try {
+      zoneIcons.set(z.id, await loadIconImage(item, { size: ZONE_ICON_SIZE, fontFamily: fonts.zone, strokeColor: ink, sketch: look.roughness > 0 ? { ...DEFAULT_ICON_SKETCH } : null }));
+    } catch (e) {
+      warnings.push(`zone icon "${item.name}" for ${z.id} failed (${e instanceof Error ? e.message : e})`);
+    }
+  }
+  const titleSizeOf = (l: string | undefined, zoneId?: string) => zoneTitleSize(l, fonts.zone, look.zoneTitle.size, zoneId && zoneIcons.has(zoneId) ? ZONE_ICON_SIZE : 0);
 
   /**
    * Lay out one version of the spec and route its arrows: ELK (best of a few option sets), the
@@ -683,8 +767,11 @@ export async function buildDiagram(
    * diagram routed by mydraw's router alone; whichever routing measures better is kept. The score
    * is measured on the routes as drawn.
    */
-  const arrange = async (sp: DiagramSpec) => {
-    const zs = new Map((sp.zones ?? []).map((z) => [z.id, titleSizeOf(z.label)]));
+  const arrange = async (sp0: DiagramSpec) => {
+    // Nodes on a zone's outline (node `mount`) take no part in the layout: placed on the outline after it.
+    const sp: DiagramSpec = mountedOut.size ? { ...sp0, nodes: sp0.nodes.filter((n) => !mountedOut.has(n.id)) } : sp0;
+    const edges = flowEdges();
+    const zs = new Map((sp.zones ?? []).map((z) => [z.id, titleSizeOf(z.label, z.id)]));
     // A grid (tiers x availability zones) is laid out on its own and enters ELK as one fixed node;
     // its nodes and zones are put back after the layout.
     const grid = sp.grid ? planGrid(sp, plans, titleSizeOf, edges.map((e) => ({ from: e.from, to: e.to, weight: edgeWeight(e) }))) : null;
@@ -882,7 +969,7 @@ export async function buildDiagram(
       }
     }
     const choice = (sp.layoutChoice ?? 0) % alternatives;
-    const { layoutChoice: _c, ...rest } = sp;
+    const { layoutChoice: _c, ...rest } = sp0;
     void _c;
     return { spec: choice ? { ...rest, layoutChoice: choice } : rest, layout, routes, quality, variant, routing, alternatives };
   };
@@ -938,6 +1025,34 @@ export async function buildDiagram(
   spec = chosen.spec;
   const tLayout = performance.now();
   let layout: LayoutResult = chosen.layout;
+  // Nodes on a zone's outline (node `mount`: a gateway on the VPC edge): laid out inside the zone, now
+  // centred on its side. Their arrows are routed again when drawn (the layout's routes ended inside).
+  const mountedIds = new Set<string>();
+  {
+    const nodes = new Map(layout.nodes);
+    for (const n of spec.nodes) {
+      const z = n.mount ? layout.zones.get(n.mount.zone) : undefined;
+      const plan = plans.get(n.id);
+      const b = nodes.get(n.id) ?? (plan ? { x: 0, y: 0, width: plan.width, height: plan.height } : undefined);
+      if (!n.mount || !z || !b) continue;
+      const at = n.mount.at ?? 0.5;
+      const c =
+        n.mount.side === "top" ? { x: z.x + z.width * at, y: z.y }
+        : n.mount.side === "bottom" ? { x: z.x + z.width * at, y: z.y + z.height }
+        : n.mount.side === "left" ? { x: z.x, y: z.y + z.height * at }
+        : { x: z.x + z.width, y: z.y + z.height * at };
+      nodes.set(n.id, { ...b, x: c.x - b.width / 2, y: c.y - b.height / 2 });
+      mountedIds.add(n.id);
+    }
+    if (mountedIds.size) {
+      const all = [...nodes.values(), ...layout.zones.values()];
+      const x1 = Math.min(...all.map((b) => b.x));
+      const y1 = Math.min(...all.map((b) => b.y));
+      const x2 = Math.max(...all.map((b) => b.x + b.width));
+      const y2 = Math.max(...all.map((b) => b.y + b.height));
+      layout = { ...layout, nodes, bounds: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 } };
+    }
+  }
 
   // Where: given, else right of the existing content, top-aligned.
   const live = scene.filter((e) => !e.isDeleted);
@@ -955,11 +1070,17 @@ export async function buildDiagram(
   const titleColor = spec.titleColor ?? ((look.titleColor && resolveColor(look.titleColor)) || ink);
   const rule = (spec.titleRule ?? look.titleRule) && !!(spec.title || spec.subtitle);
   let blockWidth = layout.bounds.width;
+  // Whiteboard: title and subtitle on a tinted card (drawn behind them once their size is known).
+  const cardPad = look.titleCard && (spec.title || spec.subtitle) ? { x: 18, y: 12 } : null;
+  const cardAt = { ...origin };
+  const titleEls: El[] = [];
+  if (cardPad) origin = { x: origin.x + cardPad.x, y: origin.y + cardPad.y };
   if (spec.title) {
     const [t] = convertToExcalidrawElements([
       { type: "text", x: origin.x, y: origin.y, text: spec.title, fontSize: look.title.size, fontFamily: fonts.title as never, strokeColor: titleColor },
     ]);
     added.push(t);
+    titleEls.push(t);
     titleId = t.id;
     blockWidth = Math.max(blockWidth, t.width);
     origin = { x: origin.x, y: origin.y + t.height + (spec.subtitle ? 6 : rule ? 14 : 24) };
@@ -969,8 +1090,34 @@ export async function buildDiagram(
       { type: "text", x: origin.x, y: origin.y, text: spec.subtitle, fontSize: look.diagramSubtitle.size, fontFamily: fonts.subtitle as never, strokeColor: readable(look.muted, st.viewBackgroundColor) },
     ]);
     added.push(t);
+    titleEls.push(t);
     blockWidth = Math.max(blockWidth, t.width);
     origin = { x: origin.x, y: origin.y + t.height + (rule ? 14 : 24) };
+  }
+  if (cardPad && titleEls.length) {
+    const b = boundsOf(titleEls);
+    const [card] = convertToExcalidrawElements([
+      {
+        type: "rectangle",
+        x: cardAt.x,
+        y: cardAt.y,
+        width: b.x + b.width - cardAt.x + cardPad.x,
+        height: b.y + b.height - cardAt.y + cardPad.y,
+        strokeColor: "#a5d8ff",
+        backgroundColor: "#e7f5ff",
+        fillStyle: "solid",
+        strokeWidth: 1,
+        roughness,
+        roundness: { type: 3 },
+      } as never,
+    ]);
+    // Behind the title texts, grouped with them.
+    const g = randomId();
+    const at = added.indexOf(titleEls[0]);
+    added.splice(at, 0, { ...card, customData: { mydrawTitleCard: true } } as El);
+    for (let i = at; i < added.length; i++) if (titleEls.includes(added[i])) added[i] = { ...added[i], groupIds: [g] } as El;
+    added[at] = { ...added[at], groupIds: [g] } as El;
+    origin = { x: cardAt.x, y: cardAt.y + card.height + (rule ? 14 : 28) };
   }
   if (rule) {
     const [line] = convertToExcalidrawElements([
@@ -994,12 +1141,13 @@ export async function buildDiagram(
   layout = translateLayout(layout, origin);
   const quality = chosen.quality;
   // The routes (arrows moved apart, labels on free stretches) move with the layout.
-  const tidied = new Map(translateRoutes([...chosen.routes.values()], layout.bounds.x - before.x, layout.bounds.y - before.y).map((r) => [r.id, r]));
+  const keptRoutes = [...chosen.routes.values()].filter((r) => !edges.some((e) => e.id === r.id && (mountedIds.has(e.from) || mountedIds.has(e.to))));
+  const tidied = new Map(translateRoutes(keptRoutes, layout.bounds.x - before.x, layout.bounds.y - before.y).map((r) => [r.id, r]));
 
   const byId: ElMap = new Map();
   // Zones, outermost first so inner ones draw on top.
   const depths = zoneDepths(spec.zones ?? []);
-  const colors = zoneColors(spec.zones ?? []);
+  const colors = zoneColors(spec.zones ?? [], look.zonePalette);
   // Lanes of a pool (item 24): zebra fills in the spec's order.
   const poolIds = new Set((spec.zones ?? []).filter((z) => z.pool).map((z) => z.id));
   const laneIndex = new Map<string, number>();
@@ -1027,6 +1175,7 @@ export async function buildDiagram(
       fontFamily: fonts.zone,
       fontSize: look.zoneTitle.size,
       backdrop: zoneBackdrop(z.parent),
+      icon: zoneIcons.get(z.id)?.image ?? null,
       locked: z.locked,
       parent: z.parent,
       ...(c.kind || z.grid || z.pool || laneIndex.has(z.id)
@@ -1049,6 +1198,7 @@ export async function buildDiagram(
     }
     if (z.fillStyle) els[0] = { ...els[0], fillStyle: z.fillStyle as never } as El;
     if (z.shadow) els[0] = { ...els[0], customData: withShadow(els[0].customData as Loose | undefined, z.shadow) } as El;
+    files.push(...(zoneIcons.get(z.id)?.files ?? []));
     added.push(...els);
     byId.set(z.id, els[0]);
   }
@@ -1099,6 +1249,9 @@ export async function buildDiagram(
         width: box.width,
         customData: data,
         opacity: opacityOf(n),
+        labelSide: sideOf(n),
+        // On a zone's outline: an opaque backing hides the outline under the icon.
+        ...(n.mount ? { mask: zoneBackdrop((spec.zones ?? []).find((z) => z.id === n.mount!.zone)?.parent) } : {}),
         ...(plan.icon ? { stencil: { id: plan.icon.item.id, name: plan.icon.item.name }, card: cardOf(n) } : {}),
       });
       if (n.link) els[0] = { ...els[0], link: n.link } as El;
@@ -1283,9 +1436,11 @@ export async function buildDiagram(
   for (const e of edges) {
     const a = byId.get(e.from)!;
     const b = byId.get(e.to)!;
-    const routing: Routing = e.routing ?? spec.routing ?? defaultRouting(spec.algorithm);
-    const given = layout.orthogonal && routing === "elbow" ? tidied.get(e.id!) : undefined;
     const L = edgeLook(e, look, kinds, ink);
+    // Side links (secondary or dotted) as curves in looks that say so (whiteboard), unless the edge or spec names a routing.
+    const side = (e.weight ?? (e.kind ? kinds.get(e.kind)?.weight : undefined)) === "secondary" || L.style === "dotted";
+    const routing: Routing = e.routing ?? spec.routing ?? (look.secondaryRouting && side ? look.secondaryRouting : defaultRouting(spec.algorithm));
+    const given = layout.orthogonal && routing === "elbow" ? tidied.get(e.id!) : undefined;
     const sk: Loose = {
       type: "arrow",
       id: e.id,
@@ -1441,6 +1596,18 @@ export async function buildDiagram(
       y += Math.max(t.height, 24) + 10;
     });
     added.push(...rows.map((el) => ({ ...el, groupIds: [...el.groupIds, g], customData: { ...(el.customData ?? {}), mydrawSteps: true } }) as El));
+  }
+
+  // Paper (whiteboard grid, dots): one locked image behind everything, part of the drawing and its exports.
+  const paperKind = spec.paper ?? look.paper ?? "none";
+  if (paperKind !== "none" && added.length) {
+    const box = paperBox(boundsOf(added));
+    const svg = paperSvg({ ...box, kind: paperKind, background: st.viewBackgroundColor });
+    const fileId = (await sha1Text(svg)) as FileId;
+    const now = Date.now();
+    const [img] = convertToExcalidrawElements([{ type: "image", fileId, x: box.x, y: box.y, width: box.width, height: box.height }]);
+    files.push({ id: fileId, dataURL: svgToDataURL(svg) as DataURL, mimeType: TRUE_COLOR_SVG_MIME, created: now, lastRetrieved: now });
+    added.unshift({ ...img, status: "saved", roughness: 0, locked: true, customData: { [PAPER_KEY]: paperKind } } as El);
   }
 
   // The diagram remembers its spec (on its first element) and every element its diagram id, so

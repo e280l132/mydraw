@@ -112,6 +112,23 @@ export function patchLabelPosition(code) {
   return code.replace(LABEL_POSITION, (all, arrow, text) => `${all}{const __at=globalThis.__mydrawLabelAt?.(${arrow},${text});if(__at)return __at;}`);
 }
 
+// ---------- side captions ----------
+// An icon node whose caption sits beside the icon (build_diagram node `labelPosition: right | left`,
+// customData.mydrawCaptionSide) keeps it there: computeBoundTextPosition (every re-layout of a
+// container's bound text: move, resize, text edit, restore) first asks
+// `globalThis.__mydrawBoundTextAt(container, text)` (web/src/labelRender.ts) and keeps its answer.
+// dev:  var computeBoundTextPosition = (container, boundTextElement, elementsMap) => {
+//         if (isArrowElement(container)) { return LinearElementEditor.getBoundTextElementPosition(container, boundTextElement, elementsMap);
+// prod: (e,t,n)=>{if(X(e))return z.getBoundTextElementPosition(e,t,n);
+const SIDE_CAPTION = /\((\w+),\s*(\w+),\s*(\w+)\)\s*=>\s*\{(?=\s*if\s*\(\w+\(\1\)\)\s*\{?\s*return\s+\w+\.getBoundTextElementPosition\(\s*\1,\s*\2,\s*\3\s*\))/g;
+
+/** Chunk: returns the patched source, or null unless computeBoundTextPosition is found exactly once. */
+export function patchSideCaption(code) {
+  const m = [...code.matchAll(SIDE_CAPTION)];
+  if (m.length !== 1) return null;
+  return code.replace(SIDE_CAPTION, (all, container, text) => `${all}{const __s=globalThis.__mydrawBoundTextAt?.(${container},${text});if(__s)return __s;}`);
+}
+
 // ---------- hit filter (element pipeline) ----------
 // Hidden elements (a pipeline `skip` stage) must not be clicked, hovered or marquee-selected. Two spots
 // ask `globalThis.__mydrawHitFilter(el)` (true = ignore):
@@ -337,7 +354,11 @@ export function excalidrawPanelPin(chunkPaths, indexPaths = []) {
     if (labelled === null) {
       throw new Error(`mydraw: Excalidraw's LinearElementEditor.getBoundTextElementPosition not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Arrow label position").`);
     }
-    const out = patchPinDrag(labelled);
+    const captioned = patchSideCaption(labelled);
+    if (captioned === null) {
+      throw new Error(`mydraw: Excalidraw's computeBoundTextPosition not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Side captions").`);
+    }
+    const out = patchPinDrag(captioned);
     if (out === null) {
       throw new Error(`mydraw: Excalidraw's dragSelectedElements not found (exactly once) in ${id}. Update scripts/excalidrawPatch.mjs (EXCALIDRAW-UPGRADE.md, "Pinned units").`);
     }

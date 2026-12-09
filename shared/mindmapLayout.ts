@@ -41,7 +41,7 @@ function zonesAround(input: LayoutInput, nodes: Map<string, Box>, pad: number): 
   return out;
 }
 
-function boundsOf(boxes: Iterable<Box>): Box {
+export function boundsOf(boxes: Iterable<Box>): Box {
   const all = [...boxes];
   if (!all.length) return { x: 0, y: 0, width: 0, height: 0 };
   const x = Math.min(...all.map((b) => b.x));
@@ -49,7 +49,7 @@ function boundsOf(boxes: Iterable<Box>): Box {
   return { x, y, width: Math.max(...all.map((b) => b.x + b.width)) - x, height: Math.max(...all.map((b) => b.y + b.height)) - y };
 }
 
-function straightEdges(input: LayoutInput, nodes: Map<string, Box>, zones: Map<string, Box>): Map<string, Point[]> {
+export function straightEdges(input: LayoutInput, nodes: Map<string, Box>, zones: Map<string, Box>): Map<string, Point[]> {
   const centre = (id: string): Point => {
     const b = nodes.get(id) ?? zones.get(id) ?? { x: 0, y: 0, width: 0, height: 0 };
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };

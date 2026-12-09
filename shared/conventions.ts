@@ -23,6 +23,7 @@ export const CONVENTIONS: Record<ConventionDomain, Convention> = {
       "Databases: primary in one AZ cell and standby / replica in the other, joined by a short dashed Replication arrow (kind Replication). Caches beside the app tier.",
       "To change a built diagram (transpose the grid, move a node to another tier, add a tier), get_diagram_spec and rebuild with build_diagram {replace}.",
       "Icons: AWS stencils (\"Amazon EC2\", \"Elastic Load Balancing\", \"Amazon RDS\", \"Amazon Route 53\", \"Amazon VPC NAT Gateway\", \"Amazon VPC Internet Gateway\", \"Amazon S3\"); captions short (\"Web\", \"App\", \"RDS primary\"), the AZ goes in the subtitle only when the cell does not already say it.",
+      "Gateways on the edge: Internet / NAT / VPN gateways and Direct Connect get node `mount: {zone: <vpc id>, side: top|bottom|left|right}` so they sit on the VPC outline. Zones get a header `icon` (\"AWS Cloud logo\", \"Region\", \"Virtual private cloud VPC\", \"Corporate data center\"). For formal docs use look blueprint and icon captions on the right (`labelPosition: \"right\"`, the hostname as `subtitle`).",
       "Arrows: kinds Traffic (primary, the request path), Replication (dashed), DNS / Management (secondary). Number the request path with edge `step` and explain it in `steps` when the user wants to understand the flow.",
     ],
   },
@@ -33,6 +34,7 @@ export const CONVENTIONS: Record<ConventionDomain, Convention> = {
       "Nesting: Subscription / Resource group (kind cloud or group) > Region (kind region) > VNet (kind vpc) > subnets (kind subnet-private, or subnet-public for internet-facing ones); availability zones as a build_diagram `grid` (columns kind az) when zone redundancy matters.",
       "Front Door / Traffic Manager / DNS outside the region; Application Gateway or Load Balancer in its own subnet; App Service / AKS / VMs in app subnets; Azure SQL / Cosmos DB in a data subnet or behind private endpoints.",
       "Icons: Azure stencils (\"Virtual Machine\", \"App Service\", \"Azure SQL\", \"Application Gateway\", \"Key Vault\"). Arrows: Traffic primary, Replication dashed, Management secondary.",
+      "Working diagrams for engineers: look whiteboard, groups per App Service plan / storage account / environment holding icon rows (`labelPosition: \"right\"`, what it serves as `subtitle`), the stack of each app as an icon badge ({kind: \"icon\", stencil: \"Dashboard Icons:dotnet\", position: \"top-right\"}), Key Vault / config links secondary.",
     ],
   },
   gcp: {
@@ -59,6 +61,7 @@ export const CONVENTIONS: Record<ConventionDomain, Convention> = {
     guide: [
       "Top to bottom: Internet / ISP at the top, then modem, router / firewall, core switch, then one zone per VLAN or segment (kind network; DMZ kind dmz; the house or site kind onprem). Put the VLAN id and subnet in the zone label (\"VLAN 20 IoT · 10.0.20.0/24\").",
       "Hosts carry their IP / hostname in `data` and show it with `showData: [\"ip\"]`; servers that host containers or VMs get a nested zone (kind group) holding them.",
+      "WAN / multi-site maps: the core router in the middle and one zone per site around it (type network, `algorithm: \"radial\"`: the hub is placed centrally, zones around it, carriers / ISPs as `shape: \"cloud\"` above); one edge `kind` per circuit class (\"10G fibre\", \"MPLS 1G\", \"IPsec backup\", \"LAN\"), each with its own colour and weight, and the speed as the edge label; every device labelled with name and address (`subtitle` \"10.20.0.1\"); a title block (set_master) for a document.",
       "Arrows: physical links (kind Ethernet, solid), Wi-Fi (dashed), VPN tunnels (kind VPN, dotted, secondary). Use network stencils (router, switch, firewall, access point, NAS, server) and logos for apps.",
     ],
   },

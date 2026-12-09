@@ -14,9 +14,11 @@ export interface Exemplar {
   /** What the example demonstrates. */
   teaches: string;
   spec: Record<string, unknown>;
+  /** The style family it shows (design guide "Feel"); none = the showcase default. */
+  feel?: Feel;
 }
 
-import { classifyRequest, type DiagramType } from "./diagramTypes";
+import { classifyFeel, classifyRequest, type DiagramType, type Feel } from "./diagramTypes";
 
 /** One example per diagram type other than architecture / network. */
 const TYPE_EXEMPLARS: readonly Exemplar[] = [
@@ -587,6 +589,166 @@ export const EXEMPLARS: readonly Exemplar[] = [
     },
   },
   ...TYPE_EXEMPLARS,
+  {
+    id: "blueprint",
+    type: "architecture",
+    feel: "blueprint",
+    title: "Cloud blueprint (formal docs)",
+    match: /\b(blueprint|landing zone|reference architecture|formal)\b/i,
+    teaches: "look blueprint: nested zones with kind + header icon, a gateway mounted on the VPC outline, icons with the caption on the right and a host subtitle, a grid of tiers x AZs, a thick primary path and coloured side-link kinds",
+    spec: {
+      title: "Billing platform — eu-west-1",
+      subtitle: "Reference architecture",
+      look: "blueprint",
+      direction: "down",
+      nodes: [
+        { id: "users", label: "Customers", shape: "actor" },
+        { id: "igw", label: "Internet gateway", icon: "Amazon VPC Internet Gateway", mount: { zone: "vpc", side: "top" } },
+        { id: "alb", label: "ALB", subtitle: "billing.example.net", icon: "Application Load Balancer", labelPosition: "right", cell: "public/*" },
+        { id: "api-a", label: "Billing API", icon: "Amazon Elastic Container Service", cell: "app/a" },
+        { id: "api-b", label: "Billing API", icon: "Amazon Elastic Container Service", cell: "app/b" },
+        { id: "db", label: "RDS primary", icon: "Amazon RDS", cell: "data/a" },
+        { id: "db2", label: "RDS standby", icon: "Amazon RDS", cell: "data/b" },
+      ],
+      zones: [
+        { id: "acct", label: "AWS account — billing-prod", kind: "cloud", icon: "AWS Cloud logo" },
+        { id: "vpc", label: "VPC 10.8.0.0/16", kind: "vpc", parent: "acct", icon: "Virtual private cloud VPC" },
+      ],
+      grid: {
+        parent: "vpc",
+        rows: [
+          { id: "public", label: "Public subnet", kind: "subnet-public" },
+          { id: "app", label: "App subnet", kind: "subnet-private" },
+          { id: "data", label: "Data subnet", kind: "subnet-private" },
+        ],
+        columns: [
+          { id: "a", label: "AZ a", kind: "az" },
+          { id: "b", label: "AZ b", kind: "az" },
+        ],
+      },
+      edges: [
+        { from: "users", to: "igw", weight: "primary" },
+        { from: "igw", to: "alb", weight: "primary" },
+        { from: "alb", to: "api-a", weight: "primary" },
+        { from: "alb", to: "api-b", weight: "primary" },
+        { from: "api-a", to: "db" },
+        { from: "api-b", to: "db" },
+        { from: "db", to: "db2", kind: "Replication" },
+      ],
+      kinds: { Replication: { color: "#1971c2", style: "dashed" } },
+    },
+  },
+  {
+    id: "netmap",
+    type: "network",
+    feel: "netmap",
+    title: "Network map (WAN hub)",
+    match: /\b(wan|mpls|sites?|branch|topology|circuits?)\b/i,
+    teaches: "algorithm radial with zones: the core in the middle, one zone per site around it, carriers as clouds above; edge kinds per link type with the speed as label; leaves with name + address subtitles",
+    spec: {
+      type: "network",
+      title: "Retail WAN",
+      subtitle: "Core and three store regions",
+      look: "professional",
+      algorithm: "radial",
+      routing: "straight",
+      nodes: [
+        { id: "core", label: "dc-core-1", subtitle: "172.16.0.1", icon: "Router", emphasis: "primary" },
+        { id: "isp", label: "Carrier", shape: "cloud" },
+        { id: "a-r", label: "alpha-edge", subtitle: "172.16.10.1", icon: "Router", zone: "alpha" },
+        { id: "a-s", label: "alpha-sw", subtitle: "172.16.10.2", icon: "Switch", zone: "alpha" },
+        { id: "b-r", label: "beta-edge", subtitle: "172.16.20.1", icon: "Router", zone: "beta" },
+        { id: "b-s", label: "beta-sw", subtitle: "172.16.20.2", icon: "Switch", zone: "beta" },
+        { id: "c-r", label: "gamma-edge", subtitle: "172.16.30.1", icon: "Router", zone: "gamma" },
+        { id: "c-s", label: "gamma-sw", subtitle: "172.16.30.2", icon: "Switch", zone: "gamma" },
+      ],
+      zones: [
+        { id: "alpha", label: "Region Alpha", color: "#e8a33d", fill: "#fff4dc" },
+        { id: "beta", label: "Region Beta", color: "#3bb3a8", fill: "#e3f6f3" },
+        { id: "gamma", label: "Region Gamma", color: "#7950f2", fill: "#f3f0ff" },
+      ],
+      edges: [
+        { from: "isp", to: "core", kind: "Internet 10G", label: "10G", weight: "primary" },
+        { from: "core", to: "a-r", kind: "MPLS", label: "500M" },
+        { from: "core", to: "b-r", kind: "MPLS", label: "500M" },
+        { from: "core", to: "c-r", kind: "MPLS", label: "500M" },
+        { from: "a-r", to: "b-r", kind: "VPN backup" },
+        { from: "a-r", to: "a-s", kind: "LAN" },
+        { from: "b-r", to: "b-s", kind: "LAN" },
+        { from: "c-r", to: "c-s", kind: "LAN" },
+      ],
+      kinds: {
+        "Internet 10G": { color: "#7b1e1e", weight: "primary" },
+        MPLS: { color: "#c2255c", weight: "primary" },
+        "VPN backup": { color: "#e8590c", style: "dashed" },
+        LAN: { color: "#1c4fd8" },
+      },
+    },
+  },
+  {
+    id: "whiteboard",
+    type: "architecture",
+    feel: "whiteboard",
+    title: "Engineer's whiteboard",
+    match: /\b(whiteboard|working|badges?|draw\.?io|internal)\b/i,
+    teaches: "look whiteboard (grid paper, mono text, pastel groups, title card, curved dotted side links): icon rows with labelPosition right inside groups, tech badges for each service's stack, secondary edges for config/secrets",
+    spec: {
+      title: "PARCEL TRACKER",
+      subtitle: "working diagram",
+      look: "whiteboard",
+      nodes: [
+        { id: "spa", label: "web", subtitle: "tracking page", icon: "React", labelPosition: "right", zone: "front" },
+        { id: "mobile", label: "mobile", subtitle: "courier app", icon: "Flutter", labelPosition: "right", zone: "front" },
+        { id: "api", label: "Tracking API", icon: "Azure App Service", labelPosition: "right", zone: "back", badges: [{ kind: "icon", stencil: "Dashboard Icons:go", position: "top-right" }] },
+        { id: "events", label: "Event consumer", icon: "Azure Functions", labelPosition: "right", zone: "back", badges: [{ kind: "icon", stencil: "Dashboard Icons:python", position: "top-right" }] },
+        { id: "hub", label: "Event Hubs", icon: "Azure Event Hub" },
+        { id: "db", label: "PostgreSQL", icon: "PostgreSQL" },
+        { id: "kv", label: "Key Vault", icon: "Azure Keyvault" },
+      ],
+      zones: [
+        { id: "front", label: "Clients" },
+        { id: "back", label: "Container Apps env" },
+      ],
+      edges: [
+        { from: "front", to: "api", weight: "primary" },
+        { from: "api", to: "db", weight: "primary" },
+        { from: "hub", to: "events" },
+        { from: "events", to: "db" },
+        { from: "api", to: "kv", kind: "Secrets", weight: "secondary" },
+        { from: "events", to: "kv", kind: "Secrets", weight: "secondary" },
+      ],
+      kinds: { Secrets: { color: "#e03131" } },
+    },
+  },
+  {
+    id: "handdrawn",
+    type: "sequence",
+    feel: "handdrawn",
+    title: "Hand-drawn interaction flow",
+    match: /\b(payloads?|carries|sketch|hand-?drawn|explainer|workshop)\b/i,
+    teaches: "type sequence in look sketch with lifelines column (tall service columns), an actor head, short message labels and the payload as an edge note (drawn with a brace), replies dashed",
+    spec: {
+      type: "sequence",
+      title: "Placing an order",
+      subtitle: "What each call carries",
+      look: "sketch",
+      lifelines: "column",
+      nodes: [
+        { id: "shopper", label: "Shopper", shape: "actor" },
+        { id: "shop", label: "Shop front", fill: "#e5dbff" },
+        { id: "orders", label: "Orders", fill: "#ffdeeb" },
+        { id: "stock", label: "Stock", fill: "#d3f9d8" },
+      ],
+      edges: [
+        { from: "shopper", to: "shop", label: "checkout", note: "cart=3 items\ncard=•••• 4242" },
+        { from: "shop", to: "orders", label: "create order", note: "items=[a, b, c]" },
+        { from: "orders", to: "stock", label: "reserve" },
+        { from: "stock", to: "orders", reply: true, note: "a ok\nb ok\nc backorder" },
+        { from: "orders", to: "shop", label: "order 5531", reply: true },
+        { from: "shop", to: "shopper", label: "confirmation", reply: true },
+      ],
+    },
+  },
 ];
 
 /**
@@ -595,7 +757,11 @@ export const EXEMPLARS: readonly Exemplar[] = [
  * one of the wrong kind: every diagram would come out looking like it).
  */
 export function exemplarForType(type: DiagramType, text: string): Exemplar | null {
-  const ofType = EXEMPLARS.filter((e) => e.type === type);
+  // A feel the words ask for (whiteboard, WAN, sketch, formal docs) picks that family's example of the type.
+  const feel = classifyFeel(text)?.feel;
+  const styled = feel ? FEEL_EXEMPLARS.find((e) => e.feel === feel && e.type === type) : undefined;
+  if (styled) return styled;
+  const ofType = EXEMPLARS.filter((e) => e.type === type && !e.feel);
   if (type === "architecture" || type === "network") {
     return ofType.find((e) => e.id !== "flow" && e.match.test(text)) ?? ofType.find((e) => e.match.test(text)) ?? (type === "network" ? (ofType[0] ?? null) : null);
   }
@@ -607,6 +773,9 @@ export function exemplarFor(text: string): Exemplar | null {
   const guess = classifyRequest(text);
   return guess ? exemplarForType(guess.type, text) : null;
 }
+
+/** One example per style family (design guide "Feel"); chosen when a request's words ask for that feel. */
+export const FEEL_EXEMPLARS: readonly Exemplar[] = EXEMPLARS.filter((e) => e.feel);
 
 /** One example as prompt text: what it teaches and its spec as compact JSON. */
 export function exemplarText(e: Exemplar): string {

@@ -25,6 +25,8 @@ import { inferZoneKind, neutralZoneStyle, ZONE_KIND_STYLES, ZONE_KINDS, type Zon
 import { gridZoneIds, parseCell, type DiagramGrid, type GridBand } from "./gridLayout";
 import { cardinalityHeads, DIAGRAM_TYPES, PALETTE_MODES, type DiagramType, type PaletteMode } from "./diagramTypes";
 import { POOL_ORIENTATIONS, type PoolOrientation } from "./swimlanes";
+import { LABEL_POSITIONS, type LabelPosition } from "./sideCaption";
+import { PAPER_KINDS, type PaperKind } from "./paper";
 
 /** Excalidraw's own shapes, plus the drawn ones of shared/shapeSvgs.ts (cylinder for a database, ...). */
 /** A node's iconStyle (agent input), validated; undefined = the look decides. */
@@ -81,6 +83,10 @@ export interface DiagramNode {
   kind?: string;
   /** "primary": thicker border, bold label; "muted": grey and thin. */
   emphasis?: NodeEmphasis;
+  /** Icon nodes (and person / server shapes): caption under the icon (default), or beside it on the right / left (icon + text rows, a name and host next to a load balancer). */
+  labelPosition?: LabelPosition;
+  /** Sit ON a zone's outline instead of inside it (an internet / NAT / VPN gateway on the VPC edge, a peering link on the boundary): the zone, the side and where along it (0-1, default 0.5). */
+  mount?: NodeMount;
   /** Second line under the label (an IP, a role), smaller and grey. */
   subtitle?: string;
   /** Shadow under the node (icon nodes: under the icon); null = none even with a diagram-wide shadow. */
@@ -127,6 +133,8 @@ export interface DiagramZone {
   locked?: boolean;
   /** What the zone is (vpc, az, subnet-public, ...): sets its colours and dash. Guessed from the label when absent. */
   kind?: ZoneKind;
+  /** Small icon left of the title (stencil id or "Collection:query"): the AWS account / region / VPC group icons, a cloud's logo. */
+  icon?: string;
   /** Set on the zones a grid adds (its outer zone, columns and cells): the grid's id. */
   grid?: string;
   /** Pinned (shared/pin.ts): the zone and its contents stay in place. */
@@ -171,6 +179,8 @@ export interface DiagramEdge {
   cardinality?: string;
   /** Sequence diagrams: an answer to an earlier message (dashed, open head). */
   reply?: boolean;
+  /** Sequence diagrams: a note under the message, held by a curly brace (the payload: fields, tokens, ids; several lines). */
+  note?: string;
   /** Small labels beside the arrow's start / end (ports, interfaces, cardinality): item 25. */
   fromLabel?: string;
   toLabel?: string;
@@ -234,6 +244,8 @@ export interface DiagramSpec {
   legendIcons?: "auto" | "all" | "none";
   /** Title text above the diagram. */
   title?: string;
+  /** Caption position of every icon node that has none of its own (below, right, left). */
+  labelPosition?: LabelPosition;
   /** A line under the title. */
   subtitle?: string;
   /** What each numbered step does (steps[0] = step 1), listed with its badge under the diagram. */
@@ -248,6 +260,10 @@ export interface DiagramSpec {
   views?: DiagramView[];
   /** "polished" (default: colour by role, soft shadows), "professional" (plain, white nodes) or "sketch" (hand-drawn). */
   look?: LookName;
+  /** Paper behind the diagram, part of the drawing and its exports: grid, dots, none. Default: the look's (whiteboard = grid). */
+  paper?: PaperKind;
+  /** Sequence diagrams: participants as a head and a dashed lifeline (default), or as tall columns the messages run between (service-to-service data flows). */
+  lifelines?: "line" | "column";
   /** Default shadow for every node (a node's own `shadow` wins). */
   shadow?: Shadow | null;
   /** Default line jump for every arrow (an edge's own `jump` wins): "arc", "gap" or {style, size}. */
@@ -289,6 +305,24 @@ export function tint(hex: string, amount = 0.9): string {
 }
 
 type Loose = Record<string, unknown>;
+
+export const MOUNT_SIDES = ["top", "bottom", "left", "right"] as const;
+export interface NodeMount {
+  zone: string;
+  side: (typeof MOUNT_SIDES)[number];
+  /** Where along the side, 0 = start (left / top) to 1 = end; default 0.5. */
+  at?: number;
+}
+
+function mountIn(v: unknown, what: string): NodeMount | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error(`${what} must be {zone, side: top|bottom|left|right, at?}`);
+  const o = v as Loose;
+  if (typeof o.zone !== "string" || !o.zone) throw new Error(`${what} needs a zone id`);
+  const side = oneOf(o.side ?? "top", MOUNT_SIDES, `${what} side`)!;
+  const at = o.at === undefined ? undefined : typeof o.at === "number" && Number.isFinite(o.at) ? Math.min(1, Math.max(0, o.at)) : (() => { throw new Error(`${what} at must be a number 0-1`); })();
+  return { zone: o.zone, side, ...(at !== undefined ? { at } : {}) };
+}
 
 /** A drill-down link: an http(s) address or a path to a .excalidraw drawing (see shared/links.ts). */
 function link(v: unknown, what: string): string | undefined {
@@ -510,6 +544,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       style: oneOf(z.style, STYLES, `zone ${id} style`),
       locked: z.locked === undefined ? undefined : z.locked !== false,
       kind: oneOf(z.kind, ZONE_KINDS, `zone ${id} kind`),
+      icon: str(z.icon, `zone ${id} icon`),
       pinned: flag(z.pinned, `zone ${id} pinned`),
       folded: flag(z.folded, `zone ${id} folded`),
       pool: oneOf(z.pool, POOL_ORIENTATIONS, `zone ${id} pool`),
@@ -549,6 +584,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       kind: str(n.kind, `node ${id} kind`),
       emphasis: oneOf(n.emphasis, NODE_EMPHASES, `node ${id} emphasis`),
       subtitle: str(n.subtitle, `node ${id} subtitle`),
+      labelPosition: oneOf(n.labelPosition ?? r.labelPosition, LABEL_POSITIONS, `node ${id} labelPosition`),
+      mount: mountIn(n.mount, `node ${id} mount`),
       shadow: shadowIn(n.shadow, `node ${id} shadow`),
       gradient: gradientIn(n.gradient, `node ${id} gradient`),
       fillStyle: n.fillStyle === undefined || n.fillStyle === null ? undefined : fillIn(n.fillStyle, `node ${id} fillStyle`),
@@ -604,6 +641,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
       tail: oneOf(e.tail, ARROWHEADS, `edge ${id} tail`),
       cardinality: cardinalityIn(e.cardinality, `edge ${id} cardinality`),
       reply: e.reply === true ? true : undefined,
+      note: str(e.note, `edge ${e.id ?? `${e.from}->${e.to}`} note`),
       fromLabel: str(e.fromLabel ?? e.startLabel, `edge ${id} fromLabel`),
       toLabel: str(e.toLabel ?? e.endLabel, `edge ${id} toLabel`),
       jump: jumpIn(e.jump, `edge ${id} jump`),
@@ -642,6 +680,12 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
   }
   const views = viewsOf(r.views, new Set(nodes.map((n) => n.id)));
   const zoneIds = new Set(zones.map((z) => z.id));
+  for (const n of nodes) {
+    if (!n.mount) continue;
+    if (!zoneIds.has(n.mount.zone)) throw new Error(`node "${n.id}": mount zone "${n.mount.zone}" does not exist`);
+    // Laid out with the zone it sits on (so it lands near what it connects), then moved onto the outline.
+    if (!n.zone) n.zone = n.mount.zone;
+  }
   for (const n of nodes) if (n.zone && !zoneIds.has(n.zone)) throw new Error(`node "${n.id}": no zone "${n.zone}"`);
   for (const z of zones) if (z.parent && !zoneIds.has(z.parent)) throw new Error(`zone "${z.id}": no parent zone "${z.parent}"`);
 
@@ -668,6 +712,7 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     legendIcons: oneOf(r.legendIcons, ["auto", "all", "none"] as const, "legendIcons"),
     title: str(r.title, "title"),
     subtitle: str(r.subtitle, "subtitle"),
+    labelPosition: oneOf(r.labelPosition, LABEL_POSITIONS, "labelPosition"),
     steps: stepsOf(r.steps),
     look: oneOf(r.look, LOOKS_LIST, "look"),
     shadow: shadowIn(r.shadow, "shadow"),
@@ -677,6 +722,8 @@ export function normalizeSpec(raw: unknown): DiagramSpec {
     titleColor: color(r.titleColor, "titleColor"),
     autoIcons: r.autoIcons === false ? false : undefined,
     autoEmphasis: r.autoEmphasis === false ? false : undefined,
+    paper: oneOf(r.paper, PAPER_KINDS, "paper"),
+    lifelines: oneOf(r.lifelines, ["line", "column"] as const, "lifelines"),
     titleRule: typeof r.titleRule === "boolean" ? r.titleRule : r.titleRule === undefined || r.titleRule === null ? undefined : (() => { throw new Error("titleRule must be true or false"); })(),
   };
 }
@@ -880,10 +927,34 @@ export interface ZoneLook {
  * else a neutral slate by depth. Zones no longer take palette colours in turn: a rainbow of zones
  * says nothing about them.
  */
-export function zoneColors(zones: readonly DiagramZone[]): Map<string, ZoneLook> {
+/** Pale fills and soft borders a "pastel" zone palette (look whiteboard) gives zones in turn. */
+export const PASTEL_ZONES: readonly { fill: string; stroke: string }[] = [
+  { fill: "#fff9db", stroke: "#ffe066" },
+  { fill: "#ebfbee", stroke: "#b2f2bb" },
+  { fill: "#f3f0ff", stroke: "#d0bfff" },
+  { fill: "#fff4e6", stroke: "#ffd8a8" },
+  { fill: "#e3fafc", stroke: "#99e9f2" },
+  { fill: "#fff0f6", stroke: "#fcc2d7" },
+  { fill: "#e7f5ff", stroke: "#a5d8ff" },
+  { fill: "#f8f9fa", stroke: "#ced4da" },
+];
+
+/**
+ * Colours of every zone: its own colour, else its kind's (given or guessed from the label), else a
+ * neutral grey by depth. palette "pastel": a zone without a given kind or colour gets the next pale hue
+ * (kinds guessed from labels are not used: an engineer's working diagram colours groups, not tiers).
+ */
+export function zoneColors(zones: readonly DiagramZone[], palette: "kind" | "pastel" = "kind"): Map<string, ZoneLook> {
   const out = new Map<string, ZoneLook>();
   const depths = zoneDepths(zones);
+  let pastel = 0;
   for (const z of zones) {
+    const given0 = z.color && z.color !== "transparent" ? z.color : undefined;
+    if (palette === "pastel" && !z.kind && !given0 && !(z as unknown as Loose).grid) {
+      const p = PASTEL_ZONES[pastel++ % PASTEL_ZONES.length];
+      out.set(z.id, { stroke: p.stroke, fill: z.fill ?? p.fill, style: z.style ?? "solid" });
+      continue;
+    }
     const kind = z.kind ?? inferZoneKind(z.label);
     const base = kind ? ZONE_KIND_STYLES[kind] : neutralZoneStyle(depths.get(z.id) ?? 0);
     const given = z.color && z.color !== "transparent" ? z.color : undefined;

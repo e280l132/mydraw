@@ -1,6 +1,7 @@
 // Graph layout with ELK (Eclipse Layout Kernel, via elkjs). Pure: takes node sizes, zone nesting and
 // edges, returns absolute boxes and edge routes. Used by build_diagram, mermaid_to_scene,
 // apply_template and auto_layout. Runs in the renderer and in tests (Node).
+import { hubZonesLayout } from "./hubZones";
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import type { Box, Point } from "./geometry";
@@ -205,6 +206,11 @@ async function layoutOnce(input: LayoutInput): Promise<LayoutResult> {
   if (algorithm === "mindmap") return mindmapLayout(input);
   // Zones need ELK's compound layout; a flat graph gets rings that ignore arrow direction.
   if (algorithm === "radial" && !input.zones?.length) return radialLayout(input);
+  // With zones and a hub outside them (a network map): zones in the quadrants around the hub (shared/hubZones.ts).
+  if (algorithm === "radial") {
+    const hz = await hubZonesLayout(input, layoutOnce);
+    if (hz) return hz;
+  }
   if (algorithm === "timeline") return timelineLayout(input);
   const spacing = input.spacing ?? 60;
   const pad = input.zonePadding ?? 24;

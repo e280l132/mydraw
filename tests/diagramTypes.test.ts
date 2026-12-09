@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeSpec } from "../shared/diagram";
-import { applyTypePreset, cardinalityHeads, classifyRequest, dateKey, depthsOf, DIAGRAM_TYPES, isInfraType, rootsOf, TYPE_PRESETS, typeGuideLines, withoutPreset } from "../shared/diagramTypes";
+import { applyTypePreset, cardinalityHeads, classifyFeel, classifyRequest, dateKey, depthsOf, DIAGRAM_TYPES, isInfraType, rootsOf, TYPE_PRESETS, typeGuideLines, withoutPreset } from "../shared/diagramTypes";
 import { designCheck, type DesignEl } from "../shared/designCheck";
 import { resolveColor } from "../shared/palettes";
 import { ALGORITHMS } from "../shared/diagram";
@@ -128,5 +128,16 @@ describe("diagram types", () => {
     expect(rules("flowchart")).not.toContain("design-plain");
     expect(rules("flowchart")).not.toContain("design-hierarchy");
     expect(rules("mindmap")).not.toContain("design-title");
+  });
+});
+
+describe("classifyFeel", () => {
+  it("reads the style family from the words", () => {
+    expect(classifyFeel("a whiteboard view on grid paper")?.feel).toBe("whiteboard");
+    expect(classifyFeel("WAN topology with MPLS circuits")?.feel).toBe("netmap");
+    expect(classifyFeel("hand-drawn explainer of the payloads")?.feel).toBe("handdrawn");
+    expect(classifyFeel("formal reference architecture for the docs")?.feel).toBe("blueprint");
+    expect(classifyFeel("a slide for the board")?.feel).toBe("showcase");
+    expect(classifyFeel("our services")).toBeNull();
   });
 });

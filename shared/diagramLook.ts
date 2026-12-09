@@ -1,6 +1,9 @@
 // How generated diagrams look (pure, tests/diagramLook.test.ts): "polished" (the default:
 // professional type plus colour by node role (shared/nodeRoles.ts), firmer strokes and soft
-// shadows), "professional" (plain: crisp lines, white nodes, a type hierarchy in Inter / Montserrat /
+// shadows), "blueprint" (formal cloud / architecture documentation: crisp outlines, bare icons,
+// coloured container borders, dark main arrows, no shadows or cards), "whiteboard" (an engineer's
+// working diagram: grid paper, pastel groups, monospace text, thin blue arrows, curved dotted side
+// links, a title card), "professional" (plain: crisp lines, white nodes, a type hierarchy in Inter / Montserrat /
 // IBM Plex Mono) and "sketch" (hand-drawn: rough lines, Kalam / Caveat / Permanent Marker). A look fixes fonts, sizes, stroke
 // widths and roughness; arrow semantics (weight, arrowheads, kinds) map onto it here too.
 // Fonts are named; the renderer resolves names to Excalidraw font ids (web/src/fontRegistry.tsx)
@@ -8,7 +11,7 @@
 import type { Flow } from "./flow";
 import type { LineStyle } from "./diagram";
 
-export const LOOKS_LIST = ["polished", "professional", "sketch"] as const;
+export const LOOKS_LIST = ["polished", "professional", "sketch", "blueprint", "whiteboard"] as const;
 export type LookName = (typeof LOOKS_LIST)[number];
 
 export const EDGE_WEIGHTS = ["primary", "normal", "secondary"] as const;
@@ -86,10 +89,21 @@ export interface DiagramLook {
   autoLegend: boolean;
   /** Legend card shadow preset (null = none). */
   legendShadow: string | null;
+  /** Arrow colour when neither edge nor kind names one (null = the drawing's ink). */
+  edgeColor: string | null;
+  /** Connector of secondary arrows when neither edge nor spec names a routing (null = the diagram's). */
+  secondaryRouting: "curved" | null;
+  /** Zone colours: by kind (cloud / vpc / subnet ...), or "pastel" = each zone without a kind or colour its own pale hue. */
+  zonePalette: "kind" | "pastel";
+  /** Paper drawn behind the diagram (exports with it): grid lines, dots, or none. */
+  paper: "grid" | "dots" | null;
+  /** Title and subtitle sit on a tinted card (whiteboard), instead of free text. */
+  titleCard: boolean;
 }
 
 const PRO = (font: string, size: number): TextStyle => ({ font, fallback: "Nunito", size });
 const HAND = (font: string, size: number): TextStyle => ({ font, fallback: "Excalifont", size });
+const MONO = (font: string, size: number): TextStyle => ({ font, fallback: "Cascadia", size });
 
 export const LOOKS: Record<LookName, DiagramLook> = {
   professional: {
@@ -119,6 +133,11 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     secondaryStyle: "solid",
     autoLegend: false,
     legendShadow: null,
+    edgeColor: null,
+    secondaryRouting: null,
+    zonePalette: "kind",
+    paper: null,
+    titleCard: false,
   },
   sketch: {
     name: "sketch",
@@ -147,6 +166,11 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     secondaryStyle: "solid",
     autoLegend: false,
     legendShadow: null,
+    edgeColor: null,
+    secondaryRouting: null,
+    zonePalette: "kind",
+    paper: null,
+    titleCard: false,
   },
   polished: {
     name: "polished",
@@ -176,12 +200,83 @@ export const LOOKS: Record<LookName, DiagramLook> = {
     secondaryStyle: "dashed",
     autoLegend: true,
     legendShadow: "soft",
+    edgeColor: null,
+    secondaryRouting: null,
+    zonePalette: "kind",
+    paper: null,
+    titleCard: false,
+  },
+  blueprint: {
+    name: "blueprint",
+    roughness: 0,
+    title: { font: "Montserrat Bold", fallback: "Lilita One", size: 28 },
+    diagramSubtitle: PRO("Inter", 15),
+    zoneTitle: PRO("Inter SemiBold", 14),
+    nodeLabel: PRO("Inter SemiBold", 14),
+    nodeLabelBold: PRO("Inter Bold", 15),
+    caption: PRO("Inter SemiBold", 13),
+    nodeSubtitle: PRO("Inter", 12),
+    edgeLabel: PRO("Inter", 12),
+    zoneStroke: { outer: 2, inner: 1.5 },
+    nodeStroke: { normal: 1.5, primary: 2.5, muted: 1 },
+    edgeWidth: { primary: 3.5, normal: 2, secondary: 1.5 },
+    faded: 80,
+    muted: "#495057",
+    roleColors: false,
+    nodeShadow: null,
+    primaryShadow: null,
+    iconCards: false,
+    titleRule: false,
+    titleColor: "slate-900",
+    zoneGradient: false,
+    primaryGradient: false,
+    secondaryStyle: "dashed",
+    autoLegend: true,
+    legendShadow: null,
+    edgeColor: "#212529",
+    secondaryRouting: null,
+    zonePalette: "kind",
+    paper: null,
+    titleCard: false,
+  },
+  whiteboard: {
+    name: "whiteboard",
+    roughness: 0,
+    title: MONO("JetBrains Mono Bold", 24),
+    diagramSubtitle: MONO("JetBrains Mono", 14),
+    zoneTitle: MONO("JetBrains Mono Bold", 14),
+    nodeLabel: MONO("JetBrains Mono", 14),
+    nodeLabelBold: MONO("JetBrains Mono Bold", 14),
+    caption: MONO("JetBrains Mono Bold", 13),
+    nodeSubtitle: MONO("JetBrains Mono", 12),
+    edgeLabel: MONO("JetBrains Mono", 12),
+    zoneStroke: { outer: 1, inner: 1 },
+    nodeStroke: { normal: 1.25, primary: 2, muted: 1 },
+    edgeWidth: { primary: 2.5, normal: 1.5, secondary: 1.25 },
+    faded: 85,
+    muted: "#495057",
+    roleColors: false,
+    nodeShadow: null,
+    primaryShadow: null,
+    iconCards: false,
+    titleRule: false,
+    titleColor: "slate-900",
+    zoneGradient: false,
+    primaryGradient: false,
+    secondaryStyle: "dotted",
+    autoLegend: false,
+    legendShadow: null,
+    edgeColor: "#4c6ef5",
+    secondaryRouting: "curved",
+    zonePalette: "pastel",
+    paper: "grid",
+    titleCard: true,
   },
 };
 
-/** "sketch" and "professional" by name; anything else (or nothing) is the default, "polished". */
+/** A look by name; anything else (or nothing) is the default, "polished". */
 export function lookOf(name?: string | null): DiagramLook {
-  return name === "sketch" ? LOOKS.sketch : name === "professional" ? LOOKS.professional : LOOKS.polished;
+  return name && (LOOKS_LIST as readonly string[]).includes(name) ? LOOKS[name as LookName] : LOOKS.polished;
 }
 
 // ---------- typography ----------
@@ -297,7 +392,7 @@ export function edgeLook(e: EdgeLookInput, look: DiagramLook, kinds: ReadonlyMap
   const end = endPick === undefined ? "arrow" : endPick;
   const start = startPick === undefined ? null : startPick;
   return {
-    color: e.color ?? k.color ?? ink,
+    color: e.color ?? k.color ?? look.edgeColor ?? ink,
     style: e.style ?? k.style ?? (weight === "secondary" ? look.secondaryStyle : "solid"),
     width: e.width ?? look.edgeWidth[weight],
     opacity: weight === "secondary" ? look.faded : 100,

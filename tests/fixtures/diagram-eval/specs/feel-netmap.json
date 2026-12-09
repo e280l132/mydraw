@@ -1,0 +1,52 @@
+{
+  "title": "WAN — head office and regions",
+  "subtitle": "Core MPLS router with four regional sites",
+  "type": "network",
+  "algorithm": "radial",
+  "routing": "straight",
+  "look": "professional",
+  "nodes": [
+    { "id": "core", "label": "hq-core-01", "subtitle": "10.0.0.1", "icon": "Dashboard Icons/Other/Router.svg", "emphasis": "primary" },
+    { "id": "isp1", "label": "Carrier A", "shape": "cloud" },
+    { "id": "isp2", "label": "Carrier B", "shape": "cloud" },
+    { "id": "n-r", "label": "north-edge", "subtitle": "10.10.0.1", "icon": "Dashboard Icons/Other/Router.svg", "zone": "north" },
+    { "id": "n-s1", "label": "north-acc-1", "subtitle": "10.10.1.11", "icon": "Material Design Icons/Network/Switch.svg", "zone": "north" },
+    { "id": "n-s2", "label": "north-acc-2", "subtitle": "10.10.1.12", "icon": "Material Design Icons/Network/Switch.svg", "zone": "north" },
+    { "id": "e-r", "label": "east-edge", "subtitle": "10.20.0.1", "icon": "Dashboard Icons/Other/Router.svg", "zone": "east" },
+    { "id": "e-s1", "label": "east-acc-1", "subtitle": "10.20.1.11", "icon": "Material Design Icons/Network/Switch.svg", "zone": "east" },
+    { "id": "e-s2", "label": "east-acc-2", "subtitle": "10.20.1.12", "icon": "Material Design Icons/Network/Switch.svg", "zone": "east" },
+    { "id": "e-s3", "label": "east-acc-3", "subtitle": "10.20.1.13", "icon": "Material Design Icons/Network/Switch.svg", "zone": "east" },
+    { "id": "s-r", "label": "south-edge", "subtitle": "10.30.0.1", "icon": "Dashboard Icons/Other/Router.svg", "zone": "south" },
+    { "id": "s-s1", "label": "south-acc-1", "subtitle": "10.30.1.11", "icon": "Material Design Icons/Network/Switch.svg", "zone": "south" },
+    { "id": "s-s2", "label": "south-acc-2", "subtitle": "10.30.1.12", "icon": "Material Design Icons/Network/Switch.svg", "zone": "south" },
+    { "id": "w-r", "label": "west-edge", "subtitle": "10.40.0.1", "icon": "Dashboard Icons/Other/Router.svg", "zone": "west" },
+    { "id": "w-s1", "label": "west-acc-1", "subtitle": "10.40.1.11", "icon": "Material Design Icons/Network/Switch.svg", "zone": "west" },
+    { "id": "w-s2", "label": "west-acc-2", "subtitle": "10.40.1.12", "icon": "Material Design Icons/Network/Switch.svg", "zone": "west" }
+  ],
+  "zones": [
+    { "id": "north", "label": "North region", "color": "#e8a33d", "fill": "#fff4dc" },
+    { "id": "east", "label": "East region", "color": "#3bb3a8", "fill": "#e3f6f3" },
+    { "id": "south", "label": "South region", "color": "#e8a33d", "fill": "#fff4dc" },
+    { "id": "west", "label": "West region", "color": "#3bb3a8", "fill": "#e3f6f3" }
+  ],
+  "edges": [
+    { "from": "isp1", "to": "core", "kind": "10G fibre", "label": "10G" },
+    { "from": "isp2", "to": "core", "kind": "10G fibre", "label": "10G" },
+    { "from": "core", "to": "n-r", "kind": "MPLS 1G", "label": "1G" },
+    { "from": "core", "to": "e-r", "kind": "MPLS 1G", "label": "1G" },
+    { "from": "core", "to": "s-r", "kind": "MPLS 1G", "label": "1G" },
+    { "from": "core", "to": "w-r", "kind": "MPLS 1G", "label": "1G" },
+    { "from": "n-r", "to": "e-r", "kind": "IPsec backup" },
+    { "from": "s-r", "to": "w-r", "kind": "IPsec backup" },
+    { "from": "n-r", "to": "n-s1", "kind": "LAN" }, { "from": "n-r", "to": "n-s2", "kind": "LAN" },
+    { "from": "e-r", "to": "e-s1", "kind": "LAN" }, { "from": "e-r", "to": "e-s2", "kind": "LAN" }, { "from": "e-r", "to": "e-s3", "kind": "LAN" },
+    { "from": "s-r", "to": "s-s1", "kind": "LAN" }, { "from": "s-r", "to": "s-s2", "kind": "LAN" },
+    { "from": "w-r", "to": "w-s1", "kind": "LAN" }, { "from": "w-r", "to": "w-s2", "kind": "LAN" }
+  ],
+  "kinds": {
+    "10G fibre": { "color": "#7b1e1e", "weight": "primary" },
+    "MPLS 1G": { "color": "#c2255c", "weight": "primary" },
+    "IPsec backup": { "color": "#e8590c", "style": "dashed" },
+    "LAN": { "color": "#1c4fd8" }
+  }
+}
