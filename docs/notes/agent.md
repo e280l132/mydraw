@@ -17,7 +17,7 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 - **Keeping the MCP up to date**: tool list and schemas live only in `mcp/src/index.ts` (102 tools, 4 prompts `tidy_diagram`, `polish_diagram`, `document_diagram`, `image_to_diagram`; `get_conventions` is answered by the MCP server itself, from `shared/conventions.ts`); handlers are `case`s in `web/src/agent/executor.ts` (renderer) and `app/src/agent.ts` (main). A new agent parameter needs the zod schema + description there, the MCP `instructions` when it is a new capability, and a bump of `VERSION`. Internal methods without a tool: `open_files`, `ping`, `render_export`, `stencil_content`.
 
 ## How to drive mydraw (for Claude)
-0. A whole diagram: `build_diagram` (or `mermaid_to_scene`, `apply_template`); then refine with the steps below and `auto_layout` to tidy.
+0. A whole diagram: `build_diagram` (or `mermaid_to_scene`, `apply_template`) with the `type` that fits (`get_examples {type}` for an example spec); then refine with the steps below and `auto_layout` (optionally `{type}`) to tidy.
 1. `list_drawings` / `new_drawing` / `open_drawing`; `get_scene` for ids.
 2. Shapes with labels in one `add_elements` call (give your own ids like `"web1"` so you can refer to them); arrows as `{type:"arrow", from, to, label}` in the same call or via `connect`.
 3. Icons: `search_stencils "ec2"` → `place_stencil {id, right_of: "web1", label: "web-1"}`; connect to the returned `node` id. Zones: `create_zone {label, ids}`. Connectors: `routing: "elbow" | "curved"`.
