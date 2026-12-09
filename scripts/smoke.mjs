@@ -7706,7 +7706,7 @@ assert.doesNotMatch(wrapR.text, /\n/, "shrinking the font un-wraps the label (fo
 await page.keyboard.press("Escape");
 await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
 
-step("Edit label (context menu) on an arrow and a line; font size slider while editing a label keeps working");
+step("Label › (context menu): middle, start and end labels of an arrow, a line's label; font size slider while editing a label keeps working");
 {
   await call("add_elements", {
     elements: [
@@ -7717,7 +7717,7 @@ step("Edit label (context menu) on an arrow and a line; font size slider while e
   const s2v = (x, y) => page.evaluate(([x, y]) => { const s = window.__mydrawTest.api().getAppState(); return { x: (x + s.scrollX) * s.zoom.value + s.offsetLeft, y: (y + s.scrollY) * s.zoom.value + s.offsetTop }; }, [x, y]);
   await call("zoom_to_fit", { ids: ["elA", "elL"] });
   await sleep(800); // the zoom animates: read positions once it is done
-  const typeLabel = async (sx, sy, typed, menuLabel) => {
+  const typeLabel = async (sx, sy, typed, menuLabel, item = ".md-ctx-editlabel") => {
     const p = await s2v(sx, sy);
     await page.mouse.click(p.x, p.y);
     await sleep(400); // not a double-click
@@ -7726,9 +7726,10 @@ step("Edit label (context menu) on an arrow and a line; font size slider while e
       await page.screenshot({ path: path.join(shots, "editlabel-debug.png") });
       console.log("[editlabel]", p, await page.evaluate(() => ({ sel: Object.keys(window.__mydrawTest.api().getAppState().selectedElementIds), menu: [...document.querySelectorAll(".context-menu li")].map((l) => l.textContent.trim()).slice(0, 30) })));
     }
-    await page.waitForSelector(".md-ctx-editlabel");
-    assert.equal((await page.textContent(".md-ctx-editlabel")).trim(), menuLabel);
-    await page.click(".md-ctx-editlabel");
+    await page.hover(".context-menu .md-ctx-labelsub");
+    await page.waitForSelector(`.context-menu .md-ctx-labelsub ${item}`, { state: "visible" });
+    assert.equal((await page.textContent(`.context-menu ${item}`)).trim(), menuLabel);
+    await page.click(`.context-menu ${item}`);
     await page.waitForSelector("textarea.excalidraw-wysiwyg", { timeout: 5000 });
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type(typed);
@@ -7755,13 +7756,29 @@ step("Edit label (context menu) on an arrow and a line; font size slider while e
     return t && { text: t.text, grouped: t.groupIds.length > 0 && els.find((e) => e.id === "elL").groupIds[0] === t.groupIds[0] };
   });
   assert.deepEqual(lineLabel, { text: "fibre", grouped: true }, "a line gets a label grouped with it");
+  // Start and end labels of the arrow (shared/endLabels.ts), typed straight away.
+  await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
+  await typeLabel(1640, 300, "eth0", "Add start label", ".md-ctx-startlabel");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
+  await typeLabel(1640, 300, "1..*", "Add end label", ".md-ctx-endlabel");
+  await page.keyboard.press("Escape");
+  const ends = await page.evaluate(() =>
+    Object.fromEntries(window.__mydrawTest.api().getSceneElements().filter((e) => e.customData?.mydrawEndLabelOf?.arrow === "elA").map((e) => [e.customData.mydrawEndLabelOf.end, e.text])),
+  );
+  assert.deepEqual(ends, { start: "eth0", end: "1..*" }, "start and end labels typed from the menu");
   const again = await s2v(1600, 300);
   await page.evaluate(() => window.__mydrawTest.api().updateScene({ appState: { selectedElementIds: {} } }));
   await page.mouse.click(again.x, again.y);
   await sleep(400);
   await page.mouse.click(again.x, again.y, { button: "right" });
-  await page.waitForSelector(".md-ctx-editlabel");
-  assert.equal((await page.textContent(".md-ctx-editlabel")).trim(), "Edit label", "an arrow with a label: Edit label");
+  await page.hover(".context-menu .md-ctx-labelsub");
+  await page.waitForSelector(".context-menu .md-ctx-editlabel", { state: "visible" });
+  assert.deepEqual(
+    await page.evaluate(() => [".md-ctx-editlabel", ".md-ctx-startlabel", ".md-ctx-endlabel"].map((c) => document.querySelector(`.context-menu ${c}`)?.textContent.trim())),
+    ["Edit label", "Edit start label", "Edit end label"],
+    "an arrow with all three labels: Edit …",
+  );
   await page.keyboard.press("Escape");
   await call("delete_elements", { ids: ["elA", "elL"] });
 }

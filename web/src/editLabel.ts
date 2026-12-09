@@ -1,11 +1,13 @@
 // Edit label (context menu on one arrow or line): straight into typing its label. An arrow's label is
 // Excalidraw's own bound text (a double-click at its middle edits or adds it). Excalidraw binds no text
 // to a line, so a line's label is a text grouped with it (customData LINE_LABEL_KEY = the line's id),
-// added on first use and edited the same way.
+// added on first use and edited the same way. Start / End label: the end labels of shared/endLabels.ts
+// (free texts kept beside an end), added with a placeholder and opened for typing.
 import { CaptureUpdateAction, convertToExcalidrawElements, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { LINE_LABEL_KEY, polylineMidpoint } from "../../shared/lineLabel";
-import type { El } from "./agent/sceneOps";
+import { endLabelsOf, type ArrowEnd } from "../../shared/endLabels";
+import { setEndLabel, type El } from "./agent/sceneOps";
 import { commitElements } from "./uiActions";
 
 type Linear = El & { type: "arrow" | "line"; points: readonly (readonly [number, number])[] };
@@ -18,7 +20,8 @@ export function labelTarget(api: ExcalidrawImperativeAPI): Linear | null {
   if (linear.length !== 1) return null;
   const l = linear[0] as Linear;
   const isOwnLabel = (e: El) => e.type === "text" && ((e as { containerId?: string }).containerId === l.id || e.customData?.[LINE_LABEL_KEY] === l.id);
-  return els.every((e) => e === l || isOwnLabel(e)) ? l : null;
+  const isEndLabel = (e: El) => e.type === "text" && (e.customData?.mydrawEndLabelOf as { arrow?: string } | undefined)?.arrow === l.id;
+  return els.every((e) => e === l || isOwnLabel(e) || isEndLabel(e)) ? l : null;
 }
 
 /** The label the target already has: bound text of an arrow, the grouped text of a line. */
@@ -63,5 +66,29 @@ export function editLabel(api: ExcalidrawImperativeAPI): void {
     if (live.type === "text") return doubleClickAt(api, live.x + live.width / 2, live.y + live.height / 2);
     const mid = polylineMidpoint((live as Linear).points);
     doubleClickAt(api, live.x + mid.x, live.y + mid.y);
+  });
+}
+
+/** The text of the arrow's / line's start or end label, if it has one. */
+export function endLabelText(api: ExcalidrawImperativeAPI, l: Linear, end: ArrowEnd): string | undefined {
+  return endLabelsOf(l.id, api.getSceneElements() as never)[end]?.text;
+}
+
+/** Start / End label: add one (placeholder "Label", selected for typing) or edit the one there. */
+export function editEndLabel(api: ExcalidrawImperativeAPI, end: ArrowEnd): void {
+  const l = labelTarget(api);
+  if (!l) return;
+  let id = endLabelsOf(l.id, api.getSceneElements() as never)[end]?.id;
+  if (!id) {
+    const map = new Map((api.getSceneElementsIncludingDeleted() as unknown as El[]).map((e) => [e.id, e]));
+    const r = setEndLabel(l, end, "Label", map, api.getAppState() as AppState);
+    commitElements(api, r.changed, r.added);
+    id = r.added[0]?.id ?? r.changed[0]?.id;
+  }
+  if (!id) return;
+  api.updateScene({ appState: { editingGroupId: null, selectedElementIds: { [id]: true }, selectedGroupIds: {} } as Partial<AppState> as AppState, captureUpdate: CaptureUpdateAction.NEVER });
+  requestAnimationFrame(() => {
+    const t = (api.getSceneElements() as unknown as El[]).find((e) => e.id === id);
+    if (t) doubleClickAt(api, t.x + t.width / 2, t.y + t.height / 2);
   });
 }

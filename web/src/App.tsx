@@ -47,7 +47,7 @@ import { EditStyleDialog } from "./EditStyleDialog";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { canReplaceSelection, replaceTarget, replaceUnits } from "./replaceShape";
 import { editStyleTarget } from "./editStyle";
-import { editLabel, hasLabel, labelTarget } from "./editLabel";
+import { editEndLabel, editLabel, endLabelText, hasLabel, labelTarget } from "./editLabel";
 import type { El } from "./agent/sceneOps";
 import { applyPanelOrder, installPanelDrag, setArranging } from "./panelOrder";
 import { PanelFooter } from "./PanelFooter";
@@ -1428,14 +1428,18 @@ export function App() {
         }
         styles.before(...items);
       }
-      // Edit label / Add label for one arrow or line, beside Excalidraw's Edit arrow / Edit line.
+      // Label › Middle / Start / End for one arrow or line, beside Excalidraw's Edit arrow / Edit line.
       const labelOn = labelTarget(api);
       if (labelOn) {
-        const has = hasLabel(api, labelOn);
-        const item = make("md-ctx-editlabel", has ? "Edit label" : "Add label", "", () => editLabel(api), `Type the ${labelOn.type}'s label (a double-click on it does the same)`);
+        const word = (has: boolean, what: string) => `${has ? "Edit" : "Add"} ${what}`;
+        const item = ctxSubmenu(menu, "md-ctx-labelsub", "Label", [
+          make("md-ctx-editlabel", word(hasLabel(api, labelOn), "label"), "", () => editLabel(api), `Type the ${labelOn.type}'s label in the middle (a double-click on it does the same)`),
+          make("md-ctx-startlabel", word(endLabelText(api, labelOn, "start") !== undefined, "start label"), "", () => editEndLabel(api, "start"), "A label beside the start, e.g. a port or a cardinality"),
+          make("md-ctx-endlabel", word(endLabelText(api, labelOn, "end") !== undefined, "end label"), "", () => editEndLabel(api, "end"), "A label beside the end, e.g. a port or a cardinality"),
+        ]);
         const near = at(menu, "toggleLinearEditor") ?? at(menu, "duplicateSelection");
-        if (near?.getAttribute("data-testid") === "toggleLinearEditor") near.after(item);
-        else near?.before(item);
+        if (item && near?.getAttribute("data-testid") === "toggleLinearEditor") near.after(item);
+        else if (item) near?.before(item);
       }
       // Layers and flips -> Arrange ›; Add link / Copy link to object -> Link ›.
       const arrange = ctxSubmenu(menu, "md-ctx-arrange", "Arrange", [

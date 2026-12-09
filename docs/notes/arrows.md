@@ -45,7 +45,8 @@ Agent notes moved out of CLAUDE.md (read when working on this area).
 
 
 ## Edit label (context menu)
-- One arrow or line selected (its own label may be selected too): the right-click menu has **Add label** / **Edit label** (`.md-ctx-editlabel`) after Excalidraw's Edit arrow / Edit line (`web/src/editLabel.ts`: `labelTarget`, `hasLabel`, `editLabel`).
+- One arrow or line selected (its own labels may be selected too): the right-click menu has a **Label ›** submenu (`.md-ctx-labelsub`) after Excalidraw's Edit arrow / Edit line with **Add/Edit label** (`.md-ctx-editlabel`, middle), **Add/Edit start label** (`.md-ctx-startlabel`) and **Add/Edit end label** (`.md-ctx-endlabel`) (`web/src/editLabel.ts`: `labelTarget`, `hasLabel`, `editLabel`, `endLabelText`, `editEndLabel`).
+- Start / End: `editEndLabel` adds the end label with `setEndLabel` (placeholder "Label", one undo step) when there is none, selects it and double-clicks it, so Excalidraw's editor opens with the text selected; an empty submit deletes it.
 - Arrow: Excalidraw's bound text; `editLabel` selects the arrow and double-clicks the label's middle (or the arrow's midpoint, `polylineMidpoint` in `shared/lineLabel.ts`), which opens Excalidraw's editor.
 - Line: Excalidraw binds no text to lines, so the label is a free text "Label" (selected for typing) half way along, grouped with the line (new group `ll-<line id>`, or the line's own group) and marked `customData.mydrawLineLabelOf = <line id>` (`LINE_LABEL_KEY`). Adding it is one undo step, the typing another.
 - Smoke: "Edit label (context menu) on an arrow and a line".
