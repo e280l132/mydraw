@@ -509,12 +509,14 @@ export function siteHub(spec: Pick<DiagramSpec, "nodes" | "edges" | "zones">): s
   let best: string | null = null;
   let bestN = 2;
   for (const n of spec.nodes) {
-    if (n.zone) continue;
+    // A core outside every zone, or the core of its own site (the data centre's core switch).
+    const own = n.zone ? siteOf(n.id) : undefined;
+    if (n.zone && !own) continue;
     const reached = new Set<string>();
     for (const e of spec.edges ?? []) {
       const other = e.from === n.id ? e.to : e.to === n.id ? e.from : null;
       const site = other ? siteOf(other) : undefined;
-      if (site) reached.add(site);
+      if (site && site !== own) reached.add(site);
     }
     if (reached.size > bestN) {
       best = n.id;

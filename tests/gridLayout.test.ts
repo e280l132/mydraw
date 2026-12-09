@@ -39,12 +39,17 @@ describe("grid layout", () => {
     expect(lay.cells.get("public/a")!.width).toBe(lay.cells.get("app/a")!.width);
     expect(lay.nodes.get("nat-a")!.y).toBe(lay.nodes.get("nat-b")!.y);
   });
-  it("puts a row-spanning node between two AZ columns, level with the row", () => {
+  it("puts a row-spanning node across two AZ columns, level with the row, clear of the row's own nodes", () => {
     const alb = lay.nodes.get("alb")!;
     const a = lay.columns.get("a")!;
     const b = lay.columns.get("b")!;
-    expect(alb.x).toBeGreaterThanOrEqual(a.x + a.width);
-    expect(alb.x + alb.width).toBeLessThanOrEqual(b.x);
+    expect(alb.x).toBeLessThan(a.x + a.width);
+    expect(alb.x + alb.width).toBeGreaterThan(b.x);
+    for (const id of ["nat-a", "nat-b"]) {
+      const n = lay.nodes.get(id)!;
+      expect(n.x + n.width <= alb.x || alb.x + alb.width <= n.x, id).toBe(true);
+    }
+    expect(lay.straddling.has("alb")).toBe(true);
     expect(alb.y + alb.height / 2).toBeCloseTo(lay.nodes.get("nat-a")!.y + lay.nodes.get("nat-a")!.height / 2);
   });
   it("with an odd number of columns puts it in a strip above the row", () => {

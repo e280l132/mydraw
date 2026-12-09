@@ -96,7 +96,7 @@ export function straddlingCells(g: DiagramGrid, nodes: readonly { id: string; ro
   const nC = g.columns.length;
   const nR = g.rows.length;
   for (const n of nodes) {
-    if (n.row !== null && n.col === null && nC >= 2 && nC % 2 === 0 && !nodes.some((m) => m.row === n.row && m.col !== null)) out.set(n.id, { row: n.row, col: g.columns[nC / 2 - 1].id });
+    if (n.row !== null && n.col === null && nC >= 2 && nC % 2 === 0) out.set(n.id, { row: n.row, col: g.columns[nC / 2 - 1].id });
     if (n.col !== null && n.row === null && nR >= 2 && nR % 2 === 0 && !nodes.some((m) => m.col === n.col && m.row !== null)) out.set(n.id, { row: g.rows[nR / 2 - 1].id, col: n.col });
   }
   return out;
@@ -122,11 +122,12 @@ export function parseCell(cell: string, g: DiagramGrid): { row: string | null; c
  * columns, level with the row's nodes; with an odd number, in a strip above the row. Column-spanning
  * nodes likewise sit between the two middle rows, or in a strip at the top of the column.
  *
- * A row (or column) that holds nothing but spanning nodes "straddles" (`straddles`): its cells keep
- * their full size and the spanning nodes sit across the boundary of the two middle columns, on top of
- * both cells, the way AWS diagrams draw a load balancer across the public subnets of two AZs (the
- * renderer puts a backing behind them so the borders don't run through). A row that also has nodes in
- * its cells keeps a gap between the middle columns for its spanning nodes. With `edges`, the nodes of each cell are put in the
+ * With an even number of columns, row-spanning nodes "straddle": the row's cells keep their full size
+ * and the spanning nodes sit across the boundary of the two middle columns, on top of both cells, the
+ * way AWS diagrams draw a load balancer across the public subnets of two AZs (the renderer puts a
+ * backing behind them so the borders don't run through). The row's own nodes (NAT gateways) stay
+ * centred in their cells, which widen to keep room beside the load balancer. A column that holds
+ * nothing but spanning nodes straddles the two middle rows the same way. With `edges`, the nodes of each cell are put in the
  * order that keeps the arrows between them shortest and uncrossed (counterparts line up across AZs).
  */
 export function layoutGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridLayoutOptions): GridLayout {
@@ -309,7 +310,7 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
   const emptyCol = (c: string) => colSpan(c).length > 0 && g.rows.every((r) => !inCell(r.id, c).length);
   const shortH = (r: GridBand, c: GridBand) => o.titleHeight(cellTitle(r, c)) + pad + 8;
   // Spanning nodes across the middle boundary, on top of full-size cells (see above).
-  const straddleRow = (r: string) => midCol >= 0 && emptyRow(r);
+  const straddleRow = (r: string) => midCol >= 0 && rowSpan(r).length > 0;
   const straddleCol = (c: string) => midRow >= 0 && emptyCol(c);
 
   // Cell sizes (content only, without the inset).
@@ -360,13 +361,16 @@ export function placeGrid(g: DiagramGrid, nodes: readonly GridNodeIn[], o: GridL
   if (midCol >= 0) {
     for (const r of g.rows) {
       if (!rowSpan(r.id).length) continue;
-      if (!straddleRow(r.id)) {
-        colGaps[midCol] = Math.max(colGaps[midCol], lineWidth(rowSpan(r.id)) + spanMargin * 2);
-        continue;
+      // Straddling: each middle column keeps room beside the half of the line that lies on it; the
+      // row's own nodes there stay centred (lined up with the rows above and below) beside it.
+      const spanIn = lineWidth(rowSpan(r.id)) / 2 - colGap / 2 - inset; // the part inside one cell
+      for (const i of [midCol, midCol + 1]) {
+        const c = g.columns[i].id;
+        const L = contentW(r.id, c);
+        const lane = laneStart.get(c) ?? 0;
+        const cw = L ? Math.max(L + 2 * (gap + spanIn), lane + L + gap + spanIn) : spanIn + 90;
+        colW[i] = Math.max(colW[i], cw + inset * 2);
       }
-      // Straddling: each middle column keeps room beside the half of the line that lies on it.
-      const half = lineWidth(rowSpan(r.id)) / 2 - colGap / 2 + inset;
-      for (const i of [midCol, midCol + 1]) colW[i] = Math.max(colW[i], half + 90 + inset);
     }
   }
   const totalCols = () => colW.reduce((s, w) => s + w, 0) + colGaps.slice(0, nC - 1).reduce((s, w) => s + w, 0);

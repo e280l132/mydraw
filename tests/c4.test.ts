@@ -110,4 +110,14 @@ describe("siteHub (network of sites round a core)", () => {
     expect(siteHub(lan)).toBeNull();
     expect(applyTypePreset({ ...wan, algorithm: "layered" }).spec.algorithm).toBe("layered");
   });
+  it("finds a core inside its own site zone (the data centre's core switch)", () => {
+    const campus = normalizeSpec({
+      ...wan,
+      nodes: [{ id: "core", zone: "dc" }, { id: "fw", zone: "dc" }, { id: "a1", zone: "a" }, { id: "b1", zone: "b" }, { id: "c1", zone: "c" }, { id: "isp" }],
+      zones: [{ id: "dc", label: "Data centre" }, ...wan.zones!],
+      edges: [...wan.edges!, { from: "fw", to: "core" }],
+    });
+    expect(siteHub(campus)).toBe("core");
+    expect(applyTypePreset(campus).spec.algorithm).toBe("radial");
+  });
 });

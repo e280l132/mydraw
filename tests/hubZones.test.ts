@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hubOf, hubSlots } from "../shared/hubZones";
+import { hubOf, hubSlots, hubZoneOf } from "../shared/hubZones";
 import { layoutGraph, type LayoutInput } from "../shared/layout";
 
 const box = (id: string, zone?: string) => ({ id, width: 80, height: 50, ...(zone ? { zone } : {}) });
@@ -46,14 +46,34 @@ describe("hub with zones around it", () => {
     const zs = [...r.zones.values()];
     for (let i = 0; i < zs.length; i++) for (let j = 0; j < i; j++) expect(overlap(zs[i], zs[j])).toBe(false);
     for (const z of zs) expect(overlap(z, r.nodes.get("core")!)).toBe(false);
-    // Leaves fan away from the hub: a right-hand zone's switches are right of its router.
-    expect(r.nodes.get("ne-sw1")!.x).toBeGreaterThan(r.nodes.get("ne-rtr")!.x);
-    expect(r.nodes.get("nw-sw1")!.x).toBeLessThan(r.nodes.get("nw-rtr")!.x);
+    // Leaves fan away from the hub, in rows (corner zones flow up / down): a top zone's switches are above its router.
+    expect(r.nodes.get("ne-sw1")!.y).toBeLessThan(r.nodes.get("ne-rtr")!.y);
+    expect(r.nodes.get("sw-sw1")!.y).toBeGreaterThan(r.nodes.get("sw-rtr")!.y);
     // Every node sits inside its zone.
     for (const z of ["nw", "ne", "sw", "se"]) for (const n of ["rtr", "sw1", "sw2"]) {
       const b = r.nodes.get(`${z}-${n}`)!;
       const zb = r.zones.get(z)!;
       expect(b.x >= zb.x && b.y >= zb.y && b.x + b.width <= zb.x + zb.width && b.y + b.height <= zb.y + zb.height).toBe(true);
     }
+  });
+  it("puts the zone holding the core in the middle when the core sits in a zone (campus: data centre)", async () => {
+    const w = wan();
+    const input: LayoutInput = {
+      ...w,
+      nodes: w.nodes.map((n) => (n.id === "core" ? { ...n, zone: "dc" } : n)).concat([box("fw", "dc")]),
+      edges: [...(w.edges ?? []), { id: "fw", from: "fw", to: "core" }],
+      zones: [{ id: "dc", titleHeight: 30, minWidth: 100 }, ...(w.zones ?? [])],
+    };
+    expect(hubOf(input)).toBeNull();
+    expect(hubZoneOf(input)).toEqual({ node: "core", root: "dc" });
+    const r = await layoutGraph(input);
+    const mid = centre(r.zones.get("dc")!);
+    const q = (id: string) => {
+      const c = centre(r.zones.get(id)!);
+      return [Math.sign(c.x - mid.x), Math.sign(c.y - mid.y)];
+    };
+    expect([q("nw"), q("ne"), q("sw"), q("se")]).toEqual([[-1, -1], [1, -1], [-1, 1], [1, 1]]);
+    const all = [...r.zones.entries()];
+    for (const [a, za] of all) for (const [b, zb] of all) if (a < b) expect(overlap(za, zb), `${a} / ${b}`).toBe(false);
   });
 });

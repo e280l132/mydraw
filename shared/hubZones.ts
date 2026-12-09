@@ -3,7 +3,8 @@
 // each top-level zone (a region, a building, a site) is laid out on its own and placed in a quadrant
 // around the hub, its contents flowing away from the hub so the leaf devices fan outward; nodes outside
 // every zone (carriers, the internet, partner clouds) sit in a row above the hub. Used by the `radial`
-// algorithm when the graph has zones (shared/layout.ts); without a hub outside the zones it is not used.
+// algorithm when the graph has zones (shared/layout.ts). The hub is a node outside the zones, or else
+// (hubZoneOf) the zone holding a core linked to 3+ other zones, which then sits in the middle as a block.
 import type { Box } from "./geometry";
 import type { LayoutDirection, LayoutInput, LayoutResult } from "./layout";
 import { boundsOf, straightEdges } from "./mindmapLayout";
@@ -33,6 +34,38 @@ export function hubOf(input: LayoutInput): string | null {
   return best;
 }
 
+/**
+ * With no hub outside the zones: a node inside a top-level zone (the data centre's core) with arrows
+ * to 3+ other top-level zones (the most of any). Its zone becomes the middle block.
+ */
+export function hubZoneOf(input: LayoutInput): { node: string; root: string } | null {
+  const zones = input.zones ?? [];
+  const parentOf = new Map(zones.map((z) => [z.id, z.parent]));
+  const rootOf = (zone: string | undefined): string | undefined => {
+    let z = zone;
+    for (let i = 0; z && parentOf.get(z) && i < 32; i++) z = parentOf.get(z);
+    return z;
+  };
+  const rootOfNode = new Map(input.nodes.map((n) => [n.id, rootOf(n.zone)]));
+  let best: { node: string; root: string } | null = null;
+  let bestN = 2;
+  for (const n of input.nodes) {
+    const own = rootOfNode.get(n.id);
+    if (!own) continue;
+    const reached = new Set<string>();
+    for (const e of input.edges ?? []) {
+      const other = e.from === n.id ? e.to : e.to === n.id ? e.from : null;
+      const r = other ? rootOfNode.get(other) : undefined;
+      if (r && r !== own) reached.add(r);
+    }
+    if (reached.size > bestN) {
+      best = { node: n.id, root: own };
+      bestN = reached.size;
+    }
+  }
+  return best;
+}
+
 /** Slots around the hub for k blocks: unit directions, none straight up (that is where free nodes go), in reading order. */
 export function hubSlots(k: number): { dx: number; dy: number }[] {
   const out: { dx: number; dy: number }[] = [];
@@ -52,9 +85,6 @@ const shift = (b: Box, dx: number, dy: number): Box => ({ ...b, x: b.x + dx, y: 
 
 export async function hubZonesLayout(input: LayoutInput, layoutBlock: BlockLayout): Promise<LayoutResult | null> {
   const zones = input.zones ?? [];
-  const top = zones.filter((z) => !z.parent);
-  const hub = hubOf(input);
-  if (!hub || top.length < 2) return null;
   const gap = input.spacing ?? 60;
   const parentOf = new Map(zones.map((z) => [z.id, z.parent]));
   const rootOf = (zone: string | undefined): string | undefined => {
@@ -62,11 +92,31 @@ export async function hubZonesLayout(input: LayoutInput, layoutBlock: BlockLayou
     while (z && parentOf.get(z)) z = parentOf.get(z);
     return z;
   };
-  const hubNode = input.nodes.find((n) => n.id === hub)!;
   const nodes = new Map<string, Box>();
   const zoneBoxes = new Map<string, Box>();
-  const hubBox: Box = { x: -hubNode.width / 2, y: -hubNode.height / 2, width: hubNode.width, height: hubNode.height };
-  nodes.set(hub, hubBox);
+  // The middle: a hub node outside the zones, else the zone holding the core (laid out on its own).
+  const freeHub = hubOf(input);
+  const hubZone = freeHub ? null : hubZoneOf(input);
+  const hub = freeHub ?? hubZone?.node;
+  const top = zones.filter((z) => !z.parent && z.id !== hubZone?.root);
+  if (!hub || top.length < 2) return null;
+  let hubBox: Box;
+  if (hubZone) {
+    const inZones = new Set(zones.filter((z) => rootOf(z.id) === hubZone.root).map((z) => z.id));
+    const members = input.nodes.filter((n) => n.zone && inZones.has(n.zone));
+    const ids = new Set(members.map((n) => n.id));
+    const block = await layoutBlock({ ...input, algorithm: "layered", direction: "down", nodes: members, zones: zones.filter((z) => inZones.has(z.id)), edges: (input.edges ?? []).filter((e) => ids.has(e.from) && ids.has(e.to)), nested: false });
+    const b = block.zones.get(hubZone.root) ?? block.bounds;
+    const dx = -b.x - b.width / 2;
+    const dy = -b.y - b.height / 2;
+    for (const [id, box] of block.nodes) nodes.set(id, shift(box, dx, dy));
+    for (const [id, box] of block.zones) zoneBoxes.set(id, shift(box, dx, dy));
+    hubBox = shift(b, dx, dy);
+  } else {
+    const hubNode = input.nodes.find((n) => n.id === hub)!;
+    hubBox = { x: -hubNode.width / 2, y: -hubNode.height / 2, width: hubNode.width, height: hubNode.height };
+    nodes.set(hub, hubBox);
+  }
 
   // Each top-level zone with everything inside it, laid out on its own, flowing away from the hub.
   const slots = hubSlots(top.length);
@@ -76,15 +126,28 @@ export async function hubZonesLayout(input: LayoutInput, layoutBlock: BlockLayou
     const inZones = new Set(zones.filter((z) => rootOf(z.id) === root).map((z) => z.id));
     const members = input.nodes.filter((n) => n.zone && inZones.has(n.zone));
     const ids = new Set(members.map((n) => n.id));
-    const block = await layoutBlock({
-      ...input,
-      algorithm: "layered",
-      direction: flowFor(s),
-      nodes: members,
-      zones: zones.filter((z) => inZones.has(z.id)),
-      edges: (input.edges ?? []).filter((e) => ids.has(e.from) && ids.has(e.to)),
-      nested: false,
-    });
+    const blockFor = (direction: LayoutDirection) =>
+      layoutBlock({
+        ...input,
+        algorithm: "layered",
+        direction,
+        nodes: members,
+        zones: zones.filter((z) => inZones.has(z.id)),
+        edges: (input.edges ?? []).filter((e) => ids.has(e.from) && ids.has(e.to)),
+        nested: false,
+      });
+    let block = await blockFor(flowFor(s));
+    // A corner slot may flow sideways or up / down. Up / down (devices fanning out in a row, the
+    // network-map convention) unless that block is much flatter: flowing sideways, a switch's access
+    // switches stack into a tall column with bundled arrows.
+    if (Math.abs(s.dx) >= 0.3 && Math.abs(s.dy) >= 0.3) {
+      const other = await blockFor(s.dy > 0 ? "down" : "up");
+      const skew = (r: LayoutResult) => {
+        const b = r.zones.get(root) ?? r.bounds;
+        return Math.max(b.width, b.height) / Math.max(1, Math.min(b.width, b.height));
+      };
+      if (skew(other) <= skew(block) * 1.4) block = other;
+    }
     const b = block.zones.get(root) ?? block.bounds;
     // Beside the hub on the slot's side; centred on it along an axis the slot doesn't lean on.
     const x = s.dx > 0.3 ? hubBox.x + hubBox.width + gap * 1.5 : s.dx < -0.3 ? hubBox.x - gap * 1.5 - b.width : hubBox.x + hubBox.width / 2 - b.width / 2;
@@ -96,7 +159,7 @@ export async function hubZonesLayout(input: LayoutInput, layoutBlock: BlockLayou
   }
 
   // Blocks on the same side must not overlap: push the lower / outer one away.
-  const placed = top.map((z) => z.id);
+  const placed = [...(hubZone ? [hubZone.root] : []), ...top.map((z) => z.id)];
   const moveZone = (root: string, dx: number, dy: number) => {
     for (const [id, box] of zoneBoxes) if (rootOf(id) === root) zoneBoxes.set(id, shift(box, dx, dy));
     for (const n of input.nodes) if (n.zone && rootOf(n.zone) === root && nodes.has(n.id)) nodes.set(n.id, shift(nodes.get(n.id)!, dx, dy));
