@@ -48,6 +48,10 @@ function pinnedUnit(m: ExcalidrawElement, ix: LiveIndex): boolean {
  */
 const followed = new WeakMap<ExcalidrawImperativeAPI, Map<string, { x: number; y: number }>>();
 
+/** Positions at the last change event, per drawing: a zone's title is beside the zone as it was there. */
+const lastSeen = new WeakMap<ExcalidrawImperativeAPI, Positions>();
+export const lastPositions = (api: ExcalidrawImperativeAPI): Positions | undefined => lastSeen.get(api);
+
 export function snapshot(elements: readonly ExcalidrawElement[]): Positions {
   const out: Positions = new Map();
   for (const e of elements) if (!e.isDeleted) out.set(e.id, { x: e.x, y: e.y, w: e.width, h: e.height });
@@ -65,6 +69,7 @@ export function followZones(
   appState: AppState,
 ): Positions {
   const now = snapshot(elements);
+  lastSeen.set(api, now);
   const ours = followed.get(api);
   followed.delete(api);
   if (!prev?.size) return now;

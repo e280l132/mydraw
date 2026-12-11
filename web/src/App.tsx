@@ -136,7 +136,7 @@ import { PropertiesSection } from "./PropertiesSection";
 import { ToolbarExtras } from "./ToolbarExtras";
 import { ZoneSection } from "./ZoneSection";
 import { armZoneTool, editZoneTitle, zoneDrawDown } from "./zoneDraw";
-import { commitZone, fitZone, kindTitle, removeZone, selectedZone, selectZoneContents, setZoneKind, syncZoneMembership, zoneAroundSelection } from "./zoneOps";
+import { commitZone, duplicateZones, fitZone, kindTitle, removeZone, repairSharedZones, selectedZone, selectZoneContents, setZoneKind, syncZoneMembership, zoneAroundSelection } from "./zoneOps";
 import { HAND_ZONE_KINDS } from "../../shared/zoneMembership";
 import { LAYOUT_KINDS } from "../../shared/layoutKinds";
 import { isZoneKind } from "../../shared/zoneKinds";
@@ -228,7 +228,7 @@ function nextUntitled(): string {
 
 function initialDataFor(scene: Pick<LoadedScene, "elements" | "appState" | "files"> | null, style: DrawingStyle): ExcalidrawInitialDataState {
   return {
-    elements: scene?.elements ?? [],
+    elements: scene?.elements ? (repairSharedZones(scene.elements as readonly ExcalidrawElement[]) ?? scene.elements) : [],
     appState: { viewBackgroundColor: "#ffffff", ...scene?.appState, ...drawingStyleAppState(style) },
     files: scene?.files ?? {},
     scrollToContent: true,
@@ -332,6 +332,7 @@ const DrawingView = memo(function DrawingView({
             onApi(tab.id, api);
           }}
           initialData={tab.initialData}
+          onDuplicate={(next, prev) => duplicateZones(next, prev, apiRef.current) ?? (next as ExcalidrawElement[])}
           onChange={(elements, appState, files) => {
             layoutGrid.onSceneChange(appState);
             const flowing = elements.filter((e) => e.type === "arrow" && !e.isDeleted && flowOf(e) && !isHidden(e as never)) as unknown as FlowArrow[];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HAND_ZONE_KINDS, membershipChanges, unitsInBox, unitsOf, zoneAt, zoneBoxAround, zoneFamily, zoneHolding, zoneLinkFixes, type MemberEl } from "../shared/zoneMembership";
+import { HAND_ZONE_KINDS, membershipChanges, separateCopiedZones, unitsInBox, unitsOf, zoneAt, zoneBoxAround, zoneFamily, zoneHolding, zoneLinkFixes, type MemberEl } from "../shared/zoneMembership";
 import { ZONE_KINDS } from "../shared/zoneKinds";
 
 const el = (id: string, x: number, y: number, w: number, h: number, more: Partial<MemberEl> = {}): MemberEl => ({ id, type: "rectangle", x, y, width: w, height: h, groupIds: [], ...more });
@@ -127,5 +127,38 @@ describe("zones never end up inside each other", () => {
     const c = zone("c", 40, 60, 260, 200, "a");
     const p = parentAfter([vpc, a, c], ["c"]);
     expect(p.get("c")).toBe("vpc");
+  });
+});
+
+describe("a zone rectangle duplicated inside its own group", () => {
+  const az = { ...zone("az", 40, 60, 260, 200, "vpc"), groupIds: ["g-az", "outer"] };
+  const t = title("az.title", az);
+  const copy = { ...az, id: "copy", x: 50, y: 70 };
+  const ids = () => {
+    let n = 0;
+    return () => `new${++n}`;
+  };
+
+  it("gets its own group and a copy of the title; the original is untouched", () => {
+    const out = separateCopiedZones([az, t, copy], ids(), (id) => id === "copy")!;
+    expect(out.slice(0, 2)).toEqual([az, t]);
+    expect(out[0]).toBe(az);
+    expect(out[2].groupIds).toEqual(["new1", "outer"]);
+    expect(out[3]).toMatchObject({ id: "new2", x: t.x + 10, y: t.y + 10, groupIds: ["new1", "outer"], customData: { mydrawZoneTitle: "copy" } });
+    expect(separateCopiedZones(out, ids())).toBeNull();
+  });
+
+  it("keeps a title duplicated along with it", () => {
+    const ct = { ...t, id: "ct", x: t.x + 10 };
+    const out = separateCopiedZones([az, t, copy, ct], ids(), (id) => id === "copy" || id === "ct")!;
+    expect(out).toHaveLength(4);
+    expect(out[3]).toMatchObject({ id: "ct", groupIds: ["new1", "outer"], customData: { mydrawZoneTitle: "copy" } });
+  });
+
+  it("repairs a saved drawing: the zone with the title is the original", () => {
+    const out = separateCopiedZones([copy, az, t], ids())!;
+    expect(out.find((e) => e.id === "az")).toBe(az);
+    expect(out.find((e) => e.id === "copy")!.groupIds[0]).toBe("new1");
+    expect(separateCopiedZones([az, t], ids())).toBeNull();
   });
 });

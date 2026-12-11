@@ -4,6 +4,11 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.10.2
+
+- Fixed: after duplicating a zone (⌘D or Alt-drag), dragging one moved both. The copy is now a zone of its own, with its own title, and one undo removes it
+- Drawings saved with zones stuck together this way are repaired when you open them
+
 ## 0.10.1
 
 - Fixed: dragging a duplicated zone (⌘D on an availability zone inside a VPC, for example) could blank the window. Zones of the same size placed on one spot no longer end up inside each other, and dragging a zone can no longer loop

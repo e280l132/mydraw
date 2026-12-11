@@ -3197,6 +3197,56 @@ step("Zones by hand: a click on a zone title unlocks and selects the zone; drag 
   assert.equal((await state()).title.locked, true);
 }
 
+step("Zones by hand: a zone selected by its title and duplicated (⌘D, Alt-drag) is a zone of its own: dragging it leaves the original, it has its own title; one undo");
+{
+  await call("new_drawing", { title: "Zone copy" });
+  await call("create_zone", { drawing: "Zone copy", id: "zc_vpc", label: "VPC", kind: "vpc", x: 340, y: 300, width: 760, height: 440 });
+  await call("create_zone", { drawing: "Zone copy", id: "zc_az", label: "AZ", kind: "az", x: 380, y: 360, width: 200, height: 280 });
+  const zc = () => page.evaluate(() => window.__mydrawTest.api().getSceneElements().map((e) => ({ id: e.id, x: e.x, y: e.y, w: e.width, group: e.groupIds[0], zone: !!e.customData?.mydrawZone, kind: e.customData?.mydrawZoneKind, titleOf: e.customData?.mydrawZoneTitle })));
+  const at = (sx, sy) =>
+    page.evaluate(([x, y]) => {
+      const st = window.__mydrawTest.api().getAppState();
+      return { x: (x + st.scrollX) * st.zoom.value + st.offsetLeft, y: (y + st.scrollY) * st.zoom.value + st.offsetTop };
+    }, [sx, sy]);
+  for (const alt of [false, true]) {
+    await call("select", { drawing: "Zone copy", ids: [] });
+    const before = await zc();
+    const az = before.find((e) => e.id === "zc_az");
+    const title = before.find((e) => e.titleOf === "zc_az");
+    const tp = await at(title.x + title.w / 2, title.y + 8);
+    await page.mouse.click(tp.x, tp.y);
+    await waitFor(() => page.evaluate(() => !!window.__mydrawTest.api().getAppState().selectedElementIds.zc_az), "title click selects the zone");
+    await page.evaluate(() => document.querySelector('.md-drawing:not([style*="display: none"]) .excalidraw')?.focus());
+    if (!alt) {
+      await page.keyboard.press(`${MOD}+d`);
+      await waitFor(async () => (await zc()).length === before.length + 2, "the copy comes with its title");
+    }
+    const off = alt ? 0 : 10;
+    const p = await at(az.x + az.w + off, az.y + 150);
+    await page.mouse.move(p.x, p.y);
+    if (alt) await page.keyboard.down("Alt");
+    await page.mouse.down();
+    await page.mouse.move(p.x + 240, p.y, { steps: 10 });
+    await page.mouse.up();
+    if (alt) await page.keyboard.up("Alt");
+    await sleep(400);
+    const after = await zc();
+    const azs = after.filter((e) => e.kind === "az").sort((a, b) => a.x - b.x);
+    assert.equal(azs.length, 2, "two zones");
+    assert.equal(azs[0].x, az.x, "one stays where the original was");
+    assert.ok(azs[1].x - azs[0].x > 150, "the other is dragged away from it");
+    assert.notEqual(azs[0].group, azs[1].group, "each has its own group");
+    for (const z of azs) {
+      const own = after.filter((e) => e.titleOf === z.id);
+      assert.equal(own.length, 1, "each has one title");
+      assert.ok(Math.abs(own[0].x - z.x - (title.x - az.x)) < 1 && own[0].group === z.group, "...beside it, in its group");
+    }
+    if (!alt) await page.keyboard.press(`${MOD}+z`);
+    await page.keyboard.press(`${MOD}+z`);
+    await waitFor(async () => (await zc()).length === before.length, "undo removes the copy and its title");
+  }
+}
+
 step("Zones by hand: toolbar Zone picker + drag a box -> zone of that kind holding the shapes inside, title ready to type; shape dragged in joins, dragged out leaves; Zone kind / Fit / Select contents / Remove keep contents; Put selection in a zone; undo");
 {
   await call("new_drawing", { title: "Zone tool" });

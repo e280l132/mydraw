@@ -230,6 +230,58 @@ export function zoneLinkFixes(elements: readonly MemberEl[]): { id: string; cust
   return [...out].map(([id, customData]) => ({ id, customData }));
 }
 
+/** Zones that share their own (innermost) group with another zone, by that group. */
+function sharedZoneGroups<T extends MemberEl>(elements: readonly T[]): Map<string, T[]> {
+  const byGroup = new Map<string, T[]>();
+  for (const z of elements) {
+    if (!isZoneRect(z) || !z.groupIds[0]) continue;
+    const list = byGroup.get(z.groupIds[0]);
+    if (list) list.push(z);
+    else byGroup.set(z.groupIds[0], [z]);
+  }
+  for (const [g, list] of byGroup) if (list.length < 2) byGroup.delete(g);
+  return byGroup;
+}
+
+/**
+ * Gives every zone its own group and title. A click on a zone's title selects the rectangle inside
+ * the zone's group, and Excalidraw keeps the group being edited on what it duplicates there (⌘D,
+ * Alt-drag): the copy has no title and shares the original's group, so moving one moves both. Such a
+ * copy gets a new group and copies of the title and header icon. `isNew` tells the copies apart when
+ * known; else the zone that has a title is the original. `at` = where the original's rectangle was
+ * when its title was last beside it (mid-drag the title is a step behind). Null = nothing to do.
+ */
+export function separateCopiedZones<T extends MemberEl>(elements: readonly T[], newId: () => string, isNew: (id: string) => boolean = () => false, at: (zone: T) => { x: number; y: number } = (z) => z): T[] | null {
+  const shared = sharedZoneGroups(elements);
+  if (!shared.size) return null;
+  const links = (e: MemberEl, zone: string) => ZONE_LINK_KEYS.find((k) => e.customData?.[k] === zone);
+  const replaced = new Map<string, T>();
+  const added = new Map<string, T[]>();
+  for (const [group, zones] of shared) {
+    const old = zones.filter((z) => !isNew(z.id));
+    const pool = old.length ? old : zones;
+    const original = pool.find((z) => elements.some((e) => !e.isDeleted && e.groupIds[0] === group && links(e, z.id))) ?? pool[0];
+    const parts = elements.filter((e) => !e.isDeleted && e.groupIds[0] === group && links(e, original.id));
+    for (const z of zones) {
+      if (z === original) continue;
+      const g = newId();
+      const regroup = (e: T): T => ({ ...e, groupIds: [g, ...e.groupIds.slice(1)] });
+      replaced.set(z.id, regroup(z));
+      // Parts duplicated with the rectangle (or already its own) move to the new group; else copy the original's.
+      const own = elements.filter((e) => !e.isDeleted && e.groupIds[0] === group && !replaced.has(e.id) && (links(e, z.id) || (isNew(e.id) && links(e, original.id))));
+      for (const e of own) replaced.set(e.id, { ...regroup(e), customData: { ...e.customData, [links(e, z.id) ?? links(e, original.id)!]: z.id } });
+      if (own.length) continue;
+      added.set(
+        z.id,
+        parts
+          .filter((e) => !isNew(e.id))
+          .map((e) => ({ ...regroup(e), id: newId(), x: e.x + z.x - at(original).x, y: e.y + z.y - at(original).y, locked: z.locked, customData: { ...e.customData, [links(e, original.id)!]: z.id } })),
+      );
+    }
+  }
+  return elements.flatMap((e) => [replaced.get(e.id) ?? e, ...(added.get(e.id) ?? [])]);
+}
+
 /** Units inside a box (centre inside), for a zone drawn around existing shapes. Keys of units. */
 export function unitsInBox(elements: readonly MemberEl[], box: Box): Unit[] {
   return unitsOf(elements).filter((u) => inside(box, u.box.x + u.box.width / 2, u.box.y + u.box.height / 2));

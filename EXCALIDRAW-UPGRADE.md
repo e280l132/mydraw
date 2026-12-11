@@ -94,6 +94,7 @@ renders in a fallback font, and saved files keep the fonts they carry.
 
 | What mydraw relies on | Used by | Covered |
 |---|---|---|
+| Duplicating inside an open group keeps that group (`editingGroupId`) on the copies; `onDuplicate(next, prev)` runs for ⌘D and Alt-drag before the copies reach the scene, and Alt-drag leaves the copy in place while the original id is dragged **(smoke)** | `web/src/zoneOps.ts` `duplicateZones` | ⌘D and Alt-drag a zone selected by its title, drag it: only one moves |
 | Excalidraw's help is `appState.openDialog = {name: "help"}` (set by `?`, the corner `.help-icon` button and the menu's Help item); its dialog is `.HelpDialog` with a `.HelpDialog__header` of `.HelpDialog__btn` links | `web/src/App.tsx` (`openExcalidrawHelp`, the observer that adds the "mydraw Help Center" button to the header), `web/src/HelpCenter.tsx` | smoke ("?" opens it, both buttons switch dialogs) |
 | `[data-testid="button-undo"]` / `button-redo` exist in each tab's UI | `web/src/agent/executor.ts` (MCP undo/redo) | smoke |
 | `li[data-testid="addToLibrary"]`, `.sidebar-trigger`, `.default-sidebar-trigger` (hidden by CSS) | `web/src/styles.css` | by hand: no Library button, no "Add to library" |

@@ -7,10 +7,11 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import { requireColor } from "../../shared/palettes";
 import { tint } from "../../shared/diagram";
 import { inferZoneKind, isZoneKind, ZONE_KIND_STYLES, ZONE_KINDS, type ZoneKind } from "../../shared/zoneKinds";
-import { HAND_ZONE_KINDS, isZoneRect, membershipChanges, unitsInBox, unitsOf, zoneBoxAround, zoneFamily, zoneHolding, zoneLinkFixes, type Box, type MemberEl } from "../../shared/zoneMembership";
+import { HAND_ZONE_KINDS, isZoneRect, membershipChanges, unitsInBox, unitsOf, separateCopiedZones, zoneBoxAround, zoneFamily, zoneHolding, zoneLinkFixes, type Box, type MemberEl } from "../../shared/zoneMembership";
 import { DASH_KEY, isDashId } from "../../shared/dash";
 import { makeZone, zoneTitleSize } from "./agent/diagram";
 import { setLocked } from "./zoneEdit";
+import { lastPositions } from "./zoneFollow";
 import { bindTarget, boundsOf, isZone, measureText, randomId, withGroupsAndLabels, zoneOf, type El, type ElMap } from "./agent/sceneOps";
 import { AFTER_COMMIT } from "./afterCommit";
 
@@ -306,6 +307,34 @@ export function syncZoneMembership(api: ExcalidrawImperativeAPI, elements: reado
     });
     api.updateScene({ elements: all, captureUpdate: AFTER_COMMIT });
   }, 0);
+}
+
+/** New versions of what `separateCopiedZones` / `zoneLinkFixes` changed, so Excalidraw sees the change. */
+function bumped(next: readonly El[], before: ReadonlyMap<string, El>): El[] {
+  return next.map((e) => {
+    const was = before.get(e.id);
+    return was === e ? e : newElementWith(was ?? e, { groupIds: e.groupIds, customData: e.customData, ...(was ? {} : { seed: Math.floor(Math.random() * 2 ** 31) }) } as never);
+  });
+}
+
+/**
+ * Excalidraw's `onDuplicate` (⌘D and Alt-drag, before the copies reach the scene): a copied zone is
+ * a zone of its own at once, with its own group, title and header icon. Undone with the duplicate.
+ */
+export function duplicateZones(next: readonly El[], prev: readonly El[], api: ExcalidrawImperativeAPI | null): El[] | undefined {
+  if (!next.some((e) => isZone(e) || e.customData?.mydrawZoneTitle || e.customData?.mydrawZoneIcon)) return undefined;
+  const old = new Set(prev.map((e) => e.id));
+  const seen = api ? lastPositions(api) : undefined;
+  const split = (separateCopiedZones(next as unknown as MemberEl[], randomId, (id) => !old.has(id), (z) => seen?.get(z.id) ?? z) ?? next) as unknown as El[];
+  const links = new Map(zoneLinkFixes(split as unknown as MemberEl[]).map((f) => [f.id, f.customData]));
+  if (split === next && !links.size) return undefined;
+  return bumped(split.map((e) => (links.has(e.id) ? ({ ...e, customData: links.get(e.id) } as El) : e)), new Map(next.map((e) => [e.id, e])));
+}
+
+/** Drawings saved while copied zones still shared the original's group (0.10.1 and before): split them on open. */
+export function repairSharedZones(elements: readonly El[]): El[] | null {
+  const split = separateCopiedZones(elements as unknown as MemberEl[], randomId) as unknown as El[] | null;
+  return split && bumped(split, new Map(elements.map((e) => [e.id, e])));
 }
 
 /** Title font sizes offered for a zone (Excalidraw's S / M / L / XL). */
