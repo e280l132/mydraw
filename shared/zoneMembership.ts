@@ -118,6 +118,22 @@ export function zoneFamily(zones: readonly MemberEl[], id: string): Set<string> 
   return out;
 }
 
+/** A zone and every zone nested in it, from a zone -> parent map. */
+function familyOf(parentOf: ReadonlyMap<string, string | null>, id: string): Set<string> {
+  const out = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [z, p] of parentOf) {
+      if (p && out.has(p) && !out.has(z)) {
+        out.add(z);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
 export interface MembershipChange {
   ids: string[];
   zone: string | null;
@@ -143,12 +159,75 @@ export function membershipChanges(elements: readonly MemberEl[], changed: Readon
     // A unit whose zone is gone (deleted) with no zone under it: drop the stale reference.
     out.push({ ids: u.ids, zone: target });
   }
+  // Parents as they stand while this runs, so two zones changed together can never end up inside
+  // each other (moving one would then move the other back and forth without end).
+  const parentOf = new Map(zones.map((z) => [z.id, zoneOf(z)]));
   for (const z of zones) {
     if (!changed.has(z.id)) continue;
-    const parent = zoneHolding(zones, z, zoneFamily(zones, z.id))?.id ?? null;
+    const family = familyOf(parentOf, z.id);
+    // Only a strictly larger zone can hold it: two zones of one size on the same spot hold each other.
+    const area = z.width * z.height;
+    const bigger = zones.filter((o) => !family.has(o.id) && o.width * o.height > area + 0.5);
+    const parent = zoneHolding(bigger, z)?.id ?? null;
+    parentOf.set(z.id, parent);
     if (parent !== zoneOf(z)) out.push({ ids: [z.id], zone: parent });
   }
   return out;
+}
+
+/** Keys by which a title or header icon points at its zone; a copy carries them over unchanged. */
+const ZONE_LINK_KEYS = [ZONE_TITLE_KEY, "mydrawZoneIcon"] as const;
+const UNLOCKED = "mydrawZoneUnlocked";
+
+/**
+ * Titles and header icons copied with ⌘D, Alt-drag or copy / paste still point at the zone they
+ * were copied from, so one zone has two titles and the copied zone none. Returns new customData
+ * for each such element: pointed at the zone in its own group (a zone copied whole) when that zone
+ * has no title of its own yet, else unlinked (a title copied alone becomes plain text). A link is
+ * right when it is the only one for its zone or when it shares the zone's group.
+ */
+export function zoneLinkFixes(elements: readonly MemberEl[]): { id: string; customData: Record<string, unknown> }[] {
+  const live = elements.filter((e) => !e.isDeleted);
+  const zones = new Map(live.filter(isZoneRect).map((z) => [z.id, z]));
+  const zoneInGroup = new Map<string, MemberEl>();
+  for (const z of zones.values()) if (z.groupIds[0] && !zoneInGroup.has(z.groupIds[0])) zoneInGroup.set(z.groupIds[0], z);
+  const out = new Map<string, Record<string, unknown>>();
+  for (const key of ZONE_LINK_KEYS) {
+    const claims = new Map<string, MemberEl[]>();
+    for (const e of live) {
+      const v = e.customData?.[key];
+      if (typeof v !== "string") continue;
+      const list = claims.get(v);
+      if (list) list.push(e);
+      else claims.set(v, [e]);
+    }
+    if (!claims.size) continue;
+    const taken = new Set<string>();
+    // Extra claims on a live zone (relinked or unlinked) and claims on a zone that is gone (relinked
+    // only: the zone may come back with undo, and its title must still point at it then).
+    const wrong: { e: MemberEl; orphan: boolean }[] = [];
+    for (const [zid, list] of claims) {
+      const z = zones.get(zid);
+      const right = z && (list.length === 1 ? list[0] : (list.find((e) => !!e.groupIds[0] && e.groupIds[0] === z.groupIds[0]) ?? list[0]));
+      if (right) taken.add(zid);
+      for (const e of list) if (e !== right) wrong.push({ e, orphan: !z });
+    }
+    for (const { e, orphan } of wrong) {
+      const home = e.groupIds[0] ? zoneInGroup.get(e.groupIds[0]) : undefined;
+      const relink = !!home && !taken.has(home.id) && !claims.has(home.id);
+      if (!relink && orphan) continue;
+      const data: Record<string, unknown> = { ...(out.get(e.id) ?? e.customData ?? {}) };
+      if (relink) {
+        taken.add(home!.id);
+        data[key] = home!.id;
+      } else {
+        delete data[key];
+        delete data[UNLOCKED];
+      }
+      out.set(e.id, data);
+    }
+  }
+  return [...out].map(([id, customData]) => ({ id, customData }));
 }
 
 /** Units inside a box (centre inside), for a zone drawn around existing shapes. Keys of units. */

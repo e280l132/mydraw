@@ -40,6 +40,14 @@ function pinnedUnit(m: ExcalidrawElement, ix: LiveIndex): boolean {
   return g ? anyPinned(ix.byGroup.get(g) ?? []) : isPinned(owner);
 }
 
+/**
+ * Where the last follow put each element it moved, per drawing. A zone found there moved because it
+ * sits in a zone that moved, not because the user moved it: its contents were moved in that same
+ * pass, so it is not followed again (with zones inside each other by mistake, a follow would
+ * otherwise bounce between them without end).
+ */
+const followed = new WeakMap<ExcalidrawImperativeAPI, Map<string, { x: number; y: number }>>();
+
 export function snapshot(elements: readonly ExcalidrawElement[]): Positions {
   const out: Positions = new Map();
   for (const e of elements) if (!e.isDeleted) out.set(e.id, { x: e.x, y: e.y, w: e.width, h: e.height });
@@ -57,6 +65,8 @@ export function followZones(
   appState: AppState,
 ): Positions {
   const now = snapshot(elements);
+  const ours = followed.get(api);
+  followed.delete(api);
   if (!prev?.size) return now;
   const live = elements.filter((e) => !e.isDeleted);
   const moves: Array<{ id: string; dx: number; dy: number }> = [];
@@ -66,6 +76,8 @@ export function followZones(
   for (const z of live.filter(isZone)) {
     const p = prev.get(z.id);
     if (!p) continue;
+    const o = ours?.get(z.id);
+    if (o && Math.abs(z.x - o.x) < 0.01 && Math.abs(z.y - o.y) < 0.01) continue;
     const dx = z.x - p.x;
     const dy = z.y - p.y;
     if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
@@ -96,6 +108,7 @@ export function followZones(
   }
   const r = applyUpdates(moves, live, appState);
   const byId = new Map(r.changed.map((e) => [e.id, e]));
+  followed.set(api, new Map(r.changed.map((e) => [e.id, { x: e.x, y: e.y }])));
   const all = api.getSceneElementsIncludingDeleted().map((e) => byId.get(e.id) ?? e);
   // During a drag: EVENTUALLY, recorded together with the drag Excalidraw commits at its end. After a
   // change that is already committed (an arrow-key nudge, a palette command): AFTER_COMMIT

@@ -7,7 +7,7 @@ import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/t
 import { requireColor } from "../../shared/palettes";
 import { tint } from "../../shared/diagram";
 import { inferZoneKind, isZoneKind, ZONE_KIND_STYLES, ZONE_KINDS, type ZoneKind } from "../../shared/zoneKinds";
-import { HAND_ZONE_KINDS, isZoneRect, membershipChanges, unitsInBox, unitsOf, zoneBoxAround, zoneFamily, zoneHolding, type Box, type MemberEl } from "../../shared/zoneMembership";
+import { HAND_ZONE_KINDS, isZoneRect, membershipChanges, unitsInBox, unitsOf, zoneBoxAround, zoneFamily, zoneHolding, zoneLinkFixes, type Box, type MemberEl } from "../../shared/zoneMembership";
 import { DASH_KEY, isDashId } from "../../shared/dash";
 import { makeZone, zoneTitleSize } from "./agent/diagram";
 import { setLocked } from "./zoneEdit";
@@ -290,12 +290,15 @@ export function syncZoneMembership(api: ExcalidrawImperativeAPI, elements: reado
     const foldedIds = new Set(all0.filter((e) => e.customData?.mydrawFolded).map((e) => e.id));
     const scene = hiddenNow.size || foldedIds.size ? all0.filter((e) => !hiddenNow.has(e.id) && !foldedIds.has(e.id) && !foldedIds.has(e.customData?.mydrawZoneTitle as string)) : all0;
     const moves = membershipChanges(scene as unknown as MemberEl[], changed);
-    if (!moves.length) return;
+    // A zone or title copied (⌘D, Alt-drag, paste) still points at the original: relink or unlink it.
+    const links = new Map(zoneLinkFixes(all0 as unknown as MemberEl[]).map((f) => [f.id, f.customData]));
+    if (!moves.length && !links.size) return;
     const to = new Map<string, string | null>();
     for (const m of moves) for (const id of m.ids) to.set(id, m.zone);
     const all = api.getSceneElementsIncludingDeleted().map((e) => {
-      if (!to.has(e.id)) return e;
-      const data: Loose = { ...(e.customData ?? {}) };
+      if (!to.has(e.id) && !links.has(e.id)) return e;
+      const data: Loose = { ...(links.get(e.id) ?? e.customData ?? {}) };
+      if (!to.has(e.id)) return newElementWith(e, { customData: data } as never);
       const z = to.get(e.id);
       if (z) data.mydrawZoneId = z;
       else delete data.mydrawZoneId;

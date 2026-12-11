@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HAND_ZONE_KINDS, membershipChanges, unitsInBox, unitsOf, zoneAt, zoneBoxAround, zoneFamily, zoneHolding, type MemberEl } from "../shared/zoneMembership";
+import { HAND_ZONE_KINDS, membershipChanges, unitsInBox, unitsOf, zoneAt, zoneBoxAround, zoneFamily, zoneHolding, zoneLinkFixes, type MemberEl } from "../shared/zoneMembership";
 import { ZONE_KINDS } from "../shared/zoneKinds";
 
 const el = (id: string, x: number, y: number, w: number, h: number, more: Partial<MemberEl> = {}): MemberEl => ({ id, type: "rectangle", x, y, width: w, height: h, groupIds: [], ...more });
@@ -58,5 +58,74 @@ describe("zone membership by hand", () => {
 
   it("offers only real zone kinds", () => {
     for (const k of HAND_ZONE_KINDS) expect(ZONE_KINDS as readonly string[]).toContain(k.kind);
+  });
+});
+
+describe("copied zone titles (⌘D, Alt-drag, paste)", () => {
+  const az = zone("az", 40, 60, 260, 200, "vpc");
+  const azTitle = title("az.title", az);
+  const unlocked = { mydrawZoneUnlocked: true };
+
+  it("leaves a drawing without copies alone", () => {
+    expect(zoneLinkFixes([az, azTitle])).toEqual([]);
+  });
+
+  it("points a copied zone's title at the copy", () => {
+    const copy = el("c", 50, 70, 260, 200, { groupIds: ["g-c"], customData: { mydrawZone: true, mydrawZoneId: "vpc", ...unlocked } });
+    const copyTitle = el("ct", 58, 76, 60, 20, { type: "text", groupIds: ["g-c"], customData: { mydrawZoneTitle: "az", ...unlocked } });
+    expect(zoneLinkFixes([az, azTitle, copy, copyTitle])).toEqual([{ id: "ct", customData: { mydrawZoneTitle: "c", ...unlocked } }]);
+    // the copy listed first in the scene changes nothing
+    expect(zoneLinkFixes([copy, copyTitle, az, azTitle])).toEqual([{ id: "ct", customData: { mydrawZoneTitle: "c", ...unlocked } }]);
+  });
+
+  it("unlinks a title copied without its zone", () => {
+    const lone = el("lt", 58, 76, 60, 20, { type: "text", groupIds: ["g-x"], customData: { mydrawZoneTitle: "az", ...unlocked, keep: 1 } });
+    expect(zoneLinkFixes([az, azTitle, lone])).toEqual([{ id: "lt", customData: { keep: 1 } }]);
+  });
+
+  it("relinks a zone pasted without the original, keeps the title of a deleted zone for undo", () => {
+    const pasted = el("p", 0, 0, 100, 100, { groupIds: ["g-p"], customData: { mydrawZone: true } });
+    const pastedTitle = el("pt", 8, 6, 60, 20, { type: "text", groupIds: ["g-p"], customData: { mydrawZoneTitle: "gone" } });
+    expect(zoneLinkFixes([pasted, pastedTitle])).toEqual([{ id: "pt", customData: { mydrawZoneTitle: "p" } }]);
+    expect(zoneLinkFixes([azTitle])).toEqual([]);
+    expect(zoneLinkFixes([{ ...az, isDeleted: true }, azTitle])).toEqual([]);
+  });
+
+  it("fixes header icons the same way", () => {
+    const icon = el("i", 48, 66, 20, 20, { type: "image", groupIds: az.groupIds, customData: { mydrawZoneIcon: "az" } });
+    const copy = el("c", 50, 70, 260, 200, { groupIds: ["g-c"], customData: { mydrawZone: true } });
+    const copyIcon = el("ci", 58, 76, 20, 20, { type: "image", groupIds: ["g-c"], customData: { mydrawZoneIcon: "az" } });
+    expect(zoneLinkFixes([az, icon, copy, copyIcon])).toEqual([{ id: "ci", customData: { mydrawZoneIcon: "c" } }]);
+  });
+});
+
+describe("zones never end up inside each other", () => {
+  const vpc = zone("vpc", 0, 0, 800, 600);
+  const parentAfter = (els: MemberEl[], changed: string[]) => {
+    const p = new Map(els.map((e) => [e.id, (e.customData?.mydrawZoneId as string | undefined) ?? null]));
+    for (const c of membershipChanges(els, new Set(changed))) for (const id of c.ids) p.set(id, c.zone);
+    return p;
+  };
+
+  it("two zones of one size on the same spot do not hold each other", () => {
+    const a = zone("a", 40, 60, 260, 200, "vpc");
+    const c = zone("c", 40, 60, 260, 200, "vpc");
+    const p = parentAfter([vpc, a, c], ["a", "c"]);
+    expect([p.get("a"), p.get("c")]).toEqual(["vpc", "vpc"]);
+    expect(parentAfter([vpc, a, c], ["c"]).get("c")).toBe("vpc");
+  });
+
+  it("two zones changed together nest one way only", () => {
+    const big = zone("big", 40, 60, 300, 250, "vpc");
+    const small = zone("small", 60, 100, 200, 150, "vpc");
+    const p = parentAfter([vpc, big, small], ["big", "small"]);
+    expect([p.get("big"), p.get("small")]).toEqual(["vpc", "big"]);
+  });
+
+  it("a zone pair stored inside each other is untangled when one is moved", () => {
+    const a = zone("a", 40, 60, 260, 200, "c");
+    const c = zone("c", 40, 60, 260, 200, "a");
+    const p = parentAfter([vpc, a, c], ["c"]);
+    expect(p.get("c")).toBe("vpc");
   });
 });
