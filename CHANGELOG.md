@@ -4,6 +4,11 @@ Versions are major.minor (0.1, 0.2, …); a third number marks a bug-fix build (
 section below becomes the release notes of that version (`npm run release`), which the app shows
 under "What's new" when it offers the update.
 
+## 0.10.1
+
+- Fixed: dragging a duplicated zone (⌘D on an availability zone inside a VPC, for example) could blank the window. Zones of the same size placed on one spot no longer end up inside each other, and dragging a zone can no longer loop
+- Fixed: a zone duplicated with ⌘D, Alt-drag or copy / paste kept its title tied to the original zone; the copy now has its own title, and a title copied on its own becomes plain text
+
 ## 0.10
 
 - Ask Claude asks before drawing: when a request for a new diagram is vague, Claude shows a short outline and a few questions as clickable choices (the style as picture cards), with its own pick preselected; **Build** draws it. **Ask me first** always asks, "just draw it" skips the questions, and Preferences → **Ask before drawing** sets When unclear / Always / Never
